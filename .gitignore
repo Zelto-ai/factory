@@ -1,0 +1,5 @@
+/target/
+/.factory/
+.DS_Store
+.env
+.env.*

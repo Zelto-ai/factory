@@ -1,0 +1,64 @@
+{
+  "pipelines": [
+    {
+      "id": "release-notes",
+      "name": "Release notes",
+      "steps": [
+        {
+          "name": "Collect changes",
+          "kind": "template",
+          "template": "Changes in this release\n\n{{input}}"
+        },
+        {
+          "name": "Write release notes",
+          "kind": "agent",
+          "session": "manual",
+          "prompt": "Turn the changes into concise release notes for our users. Group related updates under short headings. Lead with the user benefit and preserve any issue references."
+        },
+        {
+          "name": "Review copy",
+          "kind": "review",
+          "prompt": "Check accuracy, tone and issue references. Remove internal details before approving."
+        },
+        {
+          "name": "Send to distribution",
+          "kind": "handoff",
+          "target": "distribution"
+        }
+      ]
+    },
+    {
+      "id": "distribution",
+      "name": "Distribution",
+      "steps": [
+        {
+          "name": "Format newsletter",
+          "kind": "template",
+          "template": "Subject: What's new this week\n\n{{input}}\n\nThanks for reading!"
+        },
+        {
+          "name": "Approve newsletter",
+          "kind": "review",
+          "prompt": "Verify the subject and final copy. Approval completes the draft locally. No email will be sent."
+        }
+      ]
+    },
+    {
+      "id": "issue-triage",
+      "name": "Issue triage",
+      "steps": [
+        {
+          "name": "Classify issue",
+          "kind": "agent",
+          "session": "manual",
+          "prompt": "Classify this issue as a bug, question or feature request. Explain the classification and suggest one next action."
+        },
+        {
+          "name": "Confirm priority",
+          "kind": "review",
+          "prompt": "Confirm the category and add a priority."
+        }
+      ]
+    }
+  ]
+}

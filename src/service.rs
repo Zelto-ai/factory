@@ -239,15 +239,15 @@ impl Service {
             if paused.contains(&ws.id) {
                 continue;
             }
-            for (a, t) in ws.triggers().filter(|(a, _)| a.enabled) {
+            for (_, t) in ws.triggers().filter(|(a, _)| a.enabled) {
                 if let Some(slot) = triggers::due(t, at) {
-                    let key = format!("schedule:{}:{slot}", t.id);
                     let input = if t.task.is_empty() {
                         "Scheduled run"
                     } else {
                         &t.task
                     };
-                    self.runtime.run(ws, &a.id, input, Some(&key))?;
+                    self.runtime
+                        .run_triggered(ws, &t.id, input, &slot.to_string())?;
                 }
             }
         }

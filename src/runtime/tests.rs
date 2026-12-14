@@ -396,3 +396,44 @@ fn first_start_is_safe_across_concurrent_clients() {
         assert_eq!(ids.len(), 1);
     });
 }
+
+#[test]
+fn trigger_history_identifies_the_source_without_disclosing_delivery_keys() {
+    let rt = Runtime::open(":memory:").unwrap();
+    let mut config = fixture();
+    let ws = &mut config.workspaces[0];
+    let worker = &mut ws.factories[0].agents[0];
+    worker.watches.clear();
+    for kind in ["webhook", "slack"] {
+        worker.triggers.push(crate::model::Trigger {
+            id: format!("inbound-{kind}"),
+            kind: kind.into(),
+            secret_env: "FACTORY_HOOK_TICKET".into(),
+            channel: "C01".into(),
+            ..Default::default()
+        });
+    }
+    ws.validate().unwrap();
+    for (trigger, source) in [("inbound-webhook", "Webhook"), ("inbound-slack", "Slack")] {
+        let submit = || {
+            rt.run_triggered(ws, trigger, "Issue", "sensitive-delivery-id")
+                .unwrap()
+        };
+        let t = submit();
+        assert_eq!(t.id, submit().id);
+        assert_eq!(t.agent, "writer");
+        assert_eq!(t.history[0].text, format!("{source} · {trigger}"));
+        assert!(
+            !serde_json::to_string(&t)
+                .unwrap()
+                .contains("sensitive-delivery-id")
+        );
+    }
+    assert_eq!(rt.tasks().unwrap().len(), 2);
+    ws.factories[0].agents[0].triggers[0].enabled = false;
+    assert!(
+        rt.run_triggered(ws, "inbound-webhook", "Issue", "2")
+            .is_err()
+    );
+    assert!(rt.run_triggered(ws, "inbound-slack", "Issue", "").is_err());
+}

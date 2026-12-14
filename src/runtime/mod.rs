@@ -79,14 +79,14 @@ fn now() -> u64 {
 }
 
 impl Task {
-    fn new(workspace: &str, input: &str) -> Self {
+    fn new(workspace: &str, input: &str, source: &str) -> Self {
         let mut task = Self {
             workspace: workspace.into(),
             input: input.into(),
             created: now(),
             ..Self::default()
         };
-        task.transition(Status::Queued, "Submitted");
+        task.transition(Status::Queued, source);
         task
     }
 
@@ -180,7 +180,7 @@ impl Task {
             .map(|board| Self {
                 parent: self.id.clone(),
                 board: board.clone(),
-                ..Self::new(&self.workspace, &self.output)
+                ..Self::new(&self.workspace, &self.output, "Board handoff")
             })
     }
 }
@@ -226,12 +226,44 @@ impl Runtime {
         if !ws.boards.iter().any(|b| b.id == board) {
             return Err(format!("Unknown board '{board}' in workspace '{}'.", ws.id));
         }
-        let mut task = Task::new(&ws.id, input);
+        let mut task = Task::new(&ws.id, input, "Board submission");
         task.board = board.into();
         self.boards.submit(task, key)
     }
 
     pub fn run(&self, ws: &Workspace, agent: &str, input: &str, key: Option<&str>) -> Result<Task> {
+        self.boards
+            .submit(Self::direct(ws, agent, input, "Direct run")?, key)
+    }
+
+    /// The caller verifies the signed delivery or computes the due schedule
+    /// slot. History shows only the source, never the external delivery key.
+    pub fn run_triggered(
+        &self,
+        ws: &Workspace,
+        trigger: &str,
+        input: &str,
+        event: &str,
+    ) -> Result<Task> {
+        let (worker, source) = ws
+            .triggers()
+            .find(|(_, t)| t.enabled && t.id == trigger)
+            .ok_or("Unknown or disabled trigger.")?;
+        if event.trim().is_empty() {
+            return Err("Provide a stable delivery ID or schedule slot.".into());
+        }
+        let kind = match source.kind.as_str() {
+            "webhook" => "Webhook",
+            "schedule" => "Schedule",
+            "slack" => "Slack",
+            _ => return Err("Unknown trigger kind.".into()),
+        };
+        let key = format!("{}:{trigger}:{event}", source.kind);
+        let task = Self::direct(ws, &worker.id, input, &format!("{kind} · {trigger}"))?;
+        self.boards.submit(task, Some(&key))
+    }
+
+    fn direct(ws: &Workspace, agent: &str, input: &str, source: &str) -> Result<Task> {
         check_text(input)?;
         let (factory, worker) = ws
             .factories
@@ -241,9 +273,9 @@ impl Runtime {
         if !worker.enabled {
             return Err(format!("Agent '{agent}' is disabled."));
         }
-        let mut task = Task::new(&ws.id, input);
+        let mut task = Task::new(&ws.id, input, source);
         task.bind(factory, worker);
-        self.boards.submit(task, key)
+        Ok(task)
     }
 
     pub fn decide(

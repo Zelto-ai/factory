@@ -50,7 +50,7 @@ async fn hook(
         )
     })?;
     let ws = cfg.workspace(&workspace).map_err(|_| unavailable())?;
-    let (agent, t) = ws
+    let (_, t) = ws
         .triggers()
         .find(|(a, t)| a.enabled && t.id == id)
         .ok_or_else(unavailable)?;
@@ -60,10 +60,9 @@ async fn hook(
         Delivery::Challenge(challenge) => Ok(challenge.into_response()),
         Delivery::Ignore => Ok(StatusCode::OK.into_response()),
         Delivery::Task { id, input } => {
-            let key = format!("{}:{}:{id}", t.kind, t.id);
             let task = app
                 .runtime
-                .run(ws, &agent.id, &input, Some(&key))
+                .run_triggered(ws, &t.id, &input, &id)
                 .map_err(|_| {
                     (
                         StatusCode::SERVICE_UNAVAILABLE,
@@ -97,6 +96,18 @@ async fn local(State(port): State<u16>, req: axum::extract::Request, next: Next)
 
 fn router(app: Shared, port: u16) -> Router {
     let api = Router::new()
+        .route("/", get(crate::editor::file))
+        .route("/fonts.txt", get(crate::editor::file))
+        .route(
+            "/favicon.ico",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml")],
+                    include_str!("../assets/icon.svg"),
+                )
+            }),
+        )
+        .route("/assets/{name}", get(crate::editor::file))
         .route("/api/v1/state", get(state))
         .route("/api/v1/command", post(command))
         .layer(DefaultBodyLimit::max(12 * 1024 * 1024))
@@ -111,7 +122,10 @@ async fn worker(app: Shared) {
     loop {
         match app.config() {
             Ok(cfg) => match app.runtime.tick(&cfg, &app.sessions).await {
-                Ok(true) => continue,
+                Ok(true) => {
+                    tokio::task::yield_now().await;
+                    continue;
+                }
                 Ok(false) => {}
                 Err(e) => {
                     eprintln!("Worker paused: {e}");

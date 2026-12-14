@@ -145,7 +145,7 @@ impl BoardProvider for SqliteBoard {
 
     fn claim(&self, config: &Config) -> Result<Option<Task>> {
         self.write(|db| {
-            expire(db)?;
+            expire(db, config)?;
             let Some(task) = next(db, config)? else {
                 return Ok(None);
             };
@@ -180,7 +180,7 @@ impl BoardProvider for SqliteBoard {
     }
 }
 
-fn expire(db: &Connection) -> rusqlite::Result<()> {
+fn expire(db: &Connection, config: &Config) -> rusqlite::Result<()> {
     let expired = db
         .prepare(
             "SELECT data FROM factory_tasks WHERE status='running' AND lease_until<=unixepoch()",
@@ -188,6 +188,9 @@ fn expire(db: &Connection) -> rusqlite::Result<()> {
         .query_map([], read)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for mut task in expired {
+        if config.workspace(&task.workspace).is_err() {
+            continue;
+        }
         task.fail("Worker lease expired. Check for external side effects before retrying.".into());
         db.execute(
             "UPDATE factory_tasks SET data=?1, lease_until=NULL WHERE id=?2",

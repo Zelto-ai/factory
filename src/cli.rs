@@ -1,11 +1,12 @@
 use clap::{Parser, Subcommand};
 use factory::{
-    model::{Config, render},
+    model::{Config, Workspace, render},
+    runtime::{Status, Task},
     service::{Action, Service},
     triggers,
 };
 use serde_json::{Value, json};
-use std::{io::Write, path::PathBuf};
+use std::{collections::HashMap, io::Write, path::PathBuf};
 
 #[derive(Parser)]
 #[command(version, about = "Zelto Factory • Build and run workspaces of agents")]
@@ -29,6 +30,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Open the original factory.json pipeline editor on port 4141
+    Legacy,
     /// Serve Factory tools over MCP stdio (use serve separately for background workers)
     Mcp {
         /// Expose only state, schema, validation, preview and simulation
@@ -56,12 +59,12 @@ enum Command {
         #[arg(long)]
         key: Option<String>,
     },
-    /// Process available tasks until idle, without running the scheduler
+    /// Process queued tasks without the scheduler. Use -w to limit the workspace
     Work {
         #[arg(long, default_value_t = 100)]
         limit: usize,
     },
-    /// List tasks or inspect one task with history and its definition snapshot
+    /// List task previews or inspect one task. Add --json for full history and snapshot
     #[command(alias = "status")]
     Tasks { task: Option<String> },
     /// Release a reviewed result, optionally editing it
@@ -111,13 +114,22 @@ struct Review {
 
 pub async fn run() -> Result<(), String> {
     let machine = std::env::args_os().any(|a| a == "--json");
-    let cli = match Cli::try_parse() {
+    let args = std::env::args_os().collect::<Vec<_>>();
+    let use_legacy = std::path::Path::new("factory.json").exists()
+        && (!crate::editor::embedded() || !std::path::Path::new("factory.yaml").exists())
+        && std::env::var_os("FACTORY_CONFIG").is_none();
+    let default = if use_legacy { "legacy" } else { "serve" };
+    let fallback = (args.len() == 1).then(|| std::ffi::OsString::from(default));
+    let cli = match Cli::try_parse_from(args.into_iter().chain(fallback)) {
         Ok(cli) => cli,
         Err(e) if machine && e.use_stderr() => {
             return Err(json!({"error":e.to_string()}).to_string());
         }
         Err(e) => e.exit(),
     };
+    if matches!(cli.command, Command::Legacy) {
+        return crate::legacy().await.map_err(|e| e.to_string());
+    }
     if let Command::Mcp { read_only } = cli.command {
         return crate::mcp::start(Service::open(&cli.config)?, read_only).await;
     }
@@ -224,6 +236,12 @@ async fn execute(cli: &Cli) -> Output {
                         }
                     }
                 }
+                let labels = idle_boards(w);
+                for board in &w.boards {
+                    if let Some(reason) = labels.get(board.id.as_str()) {
+                        lines.push(format!("  #{} · {reason} · tasks stay queued", board.id));
+                    }
+                }
             }
             Ok((
                 json!({"version":config.version,"workspaces":ws}),
@@ -242,12 +260,17 @@ async fn execute(cli: &Cli) -> Output {
             ))
         }
         Command::Work { limit } => {
-            if selected.is_some() {
-                return Err("Work polls all unpaused workspaces. Remove -w to continue.".into());
-            }
             let app = Service::open(&cli.config)?;
             let mut processed = 0;
-            while processed < *limit && app.runtime.tick(&app.config()?, &app.sessions).await? {
+            while processed < *limit {
+                let mut current = app.config()?;
+                if let Some(scope) = selected {
+                    current.workspace(&scope.id)?;
+                    current.workspaces.retain(|ws| ws.id == scope.id);
+                }
+                if !app.runtime.tick(&current, &app.sessions).await? {
+                    break;
+                }
                 processed += 1;
             }
             Ok((
@@ -259,12 +282,13 @@ async fn execute(cli: &Cli) -> Output {
             let ws = selected
                 .or_else(|| (config.workspaces.len() == 1).then(|| &config.workspaces[0]))
                 .ok_or("Select a workspace with -w <id>. See factory plan.")?;
-            operate(cli, Service::open(&cli.config)?, ws.id.clone())
+            operate(cli, Service::open(&cli.config)?, ws)
         }
     }
 }
 
-fn operate(cli: &Cli, app: Service, workspace: String) -> Output {
+fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
+    let workspace = ws.id.clone();
     use self::Command::*;
     let decision = |d: &Review| factory::service::Decision {
         workspace: workspace.clone(),
@@ -293,7 +317,13 @@ fn operate(cli: &Cli, app: Service, workspace: String) -> Output {
         Answer(d) => Action::Answer(decision(d)),
         Retry(d) => Action::Retry(decision(d)),
         Tasks { task: Some(id) } => {
-            return Ok((json!(app.runtime.task(&workspace, id)?), String::new()));
+            let task = app.runtime.task(&workspace, id)?;
+            let plain = if cli.json {
+                String::new()
+            } else {
+                detail(cli, ws, &app, &task)?
+            };
+            return Ok((json!(task), plain));
         }
         Tasks { task: None } => {
             let tasks: Vec<_> = app
@@ -302,24 +332,12 @@ fn operate(cli: &Cli, app: Service, workspace: String) -> Output {
                 .into_iter()
                 .filter(|t| t.workspace == workspace)
                 .collect();
-            let mut rows = vec![format!(
-                "{:32}  {:4} {:10} {:14} {}",
-                "TASK", "VER", "STATUS", "BOARD", "AGENT"
-            )];
-            for t in &tasks {
-                rows.push(format!(
-                    "{}  {:<4} {:10} {:14} {}",
-                    t.id,
-                    t.version,
-                    json!(t.status).as_str().unwrap(),
-                    t.board,
-                    t.agent
-                ));
-            }
-            if tasks.is_empty() {
-                rows.push("No tasks yet. Use factory enqueue or factory run.".into());
-            }
-            return Ok((json!(tasks), rows.join("\n")));
+            let plain = if cli.json {
+                String::new()
+            } else {
+                list(cli, ws, &tasks)
+            };
+            return Ok((json!(tasks), plain));
         }
         _ => unreachable!(),
     };
@@ -336,4 +354,194 @@ fn operate(cli: &Cli, app: Service, workspace: String) -> Output {
         "Workspace resumed.".into()
     };
     Ok((value, plain))
+}
+
+// Task text may come from a webhook. Keep terminal control characters and
+// bidirectional overrides out of human output. JSON retains the original data.
+fn display_text(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\n' => c,
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => ' ',
+            _ if c.is_control() => ' ',
+            _ => c,
+        })
+        .collect()
+}
+
+fn prefix(cli: &Cli, workspace: &str) -> String {
+    let mut command = "factory".to_owned();
+    if cli.config != std::path::Path::new("factory.yaml") {
+        let path = display_text(&cli.config.to_string_lossy()).replace('\'', "'\\''");
+        command.push_str(&format!(" --config='{path}'"));
+    }
+    format!("{command} --workspace={workspace}")
+}
+
+fn status(status: Status) -> &'static str {
+    match status {
+        Status::Queued => "Queued",
+        Status::Running => "Running",
+        Status::Answer => "Needs answer",
+        Status::Review => "Review",
+        Status::Completed => "Completed",
+        Status::Rejected => "Rejected",
+        Status::Failed => "Failed",
+    }
+}
+
+// A terminal board is an intentional place to collect results. A board
+// with disabled consumers will resume delivery when one is enabled again.
+fn idle_boards(ws: &Workspace) -> HashMap<&str, &'static str> {
+    let mut labels: HashMap<_, _> = ws
+        .boards
+        .iter()
+        .map(|b| (b.id.as_str(), "terminal board · no watchers"))
+        .collect();
+    for a in ws.agents() {
+        for id in &a.watches {
+            if a.enabled {
+                labels.remove(id.as_str());
+            } else if let Some(label) = labels.get_mut(id.as_str()) {
+                *label = "all watchers disabled";
+            }
+        }
+    }
+    labels
+}
+
+fn list(cli: &Cli, ws: &Workspace, tasks: &[Task]) -> String {
+    let workspace = &ws.id;
+    let command = prefix(cli, workspace);
+    let labels = idle_boards(ws);
+    if tasks.is_empty() {
+        return format!(
+            "No tasks in {workspace}. See available boards and agents with {command} plan."
+        );
+    }
+    let mut lines = vec![];
+    for task in tasks {
+        let title = display_text(&task.input)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut chars = title.chars();
+        let mut preview: String = chars.by_ref().take(64).collect();
+        if chars.next().is_some() {
+            preview.push('…');
+        }
+        let mut route = vec![];
+        if !task.board.is_empty() {
+            let mut board = format!("#{}", task.board);
+            if task.agent.is_empty()
+                && let Some(reason) = labels.get(task.board.as_str())
+            {
+                board.push_str(&format!(" · {reason}"));
+            }
+            route.push(board);
+        } else if let Some(source) = task.history.first() {
+            route.push(display_text(&source.text));
+        }
+        if !task.agent.is_empty() {
+            route.push(task.agent.clone());
+        }
+        lines.push(format!(
+            "{:<12}  {preview}\n              {} · v{} · {}",
+            status(task.status),
+            task.id,
+            task.version,
+            route.join(" → ")
+        ));
+    }
+    lines.push(format!("\nInspect a task with {command} tasks <id>"));
+    lines.join("\n")
+}
+
+fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<String, String> {
+    let command = prefix(cli, &ws.id);
+    let revision = format!("{} --version {}", task.id, task.version);
+    let mut lines = vec![format!(
+        "{} · {} · v{} · {}",
+        ws.id,
+        task.id,
+        task.version,
+        status(task.status)
+    )];
+    if let Some(event) = task.history.first() {
+        lines.push(display_text(&event.text));
+    }
+    if !task.board.is_empty() {
+        lines.push(format!("Board    #{}", task.board));
+    }
+    if !task.parent.is_empty() {
+        lines.push(format!("Parent   {command} tasks {}", task.parent));
+    }
+    if let Some(worker) = &task.snapshot {
+        lines.push(format!(
+            "Agent    {} / {} · {} · attempts {}",
+            task.factory,
+            task.agent,
+            display_text(&worker.provider),
+            task.attempt
+        ));
+        if !worker.outputs.is_empty() {
+            lines.push(format!("Outputs  {}", worker.outputs.join(", ")));
+        }
+        if task.status == Status::Answer {
+            lines.push(format!(
+                "\nInstructions\n{}",
+                display_text(&worker.instructions)
+            ));
+        }
+    }
+    lines.push(format!("\nInput\n{}", display_text(&task.input)));
+    for (label, text) in [
+        ("Requested changes", &task.feedback),
+        (
+            if task.status == Status::Review {
+                "Draft"
+            } else {
+                "Output"
+            },
+            &task.output,
+        ),
+        ("Error", &task.error),
+    ] {
+        if !text.is_empty() {
+            lines.push(format!("\n{label}\n{}", display_text(text)));
+        }
+    }
+    match task.status {
+        Status::Review => lines.push(format!(
+            "\n{command} approve {revision}\n{command} changes {revision} \"Describe the changes\"\n{command} reject {revision}"
+        )),
+        Status::Answer => lines.push(format!("\n{command} answer {revision} \"Your answer\"")),
+        Status::Failed => lines.push(format!("\nCheck for external effects before retrying.\n{command} retry {revision}")),
+        Status::Rejected => {
+            if let Some(event) = task.history.last().filter(|e| !e.text.is_empty()) {
+                lines.push(format!("\nRejection reason\n{}",display_text(&event.text)));
+            }
+        }
+        Status::Queued => {
+            if app.runtime.paused()?.contains(&ws.id) {
+                lines.push(format!("\nWorkspace paused. Resume with {command} resume"));
+            } else if !task.agent.is_empty() && !ws.agent(&task.agent).is_ok_and(|a| a.enabled) {
+                lines.push(format!("\nRestore or enable agent '{}' to process this task.",task.agent));
+            } else if task.agent.is_empty() && !ws.boards.iter().any(|b| b.id == task.board) {
+                lines.push(format!("\nRestore board #{} to make this task available.", task.board));
+            } else if task.agent.is_empty() && let Some(label) = idle_boards(ws).get(task.board.as_str()) {
+                lines.push(format!("\n#{} · {label} · tasks stay queued", task.board));
+            } else {
+                lines.push(format!("\nProcess pending work with {command} work"));
+            }
+        }
+        Status::Completed if task.snapshot.as_ref().is_some_and(|a| !a.outputs.is_empty()) => {
+            lines.push("\nHandoffs".into());
+            for child in app.runtime.tasks()?.iter().filter(|t| t.workspace == ws.id && t.parent == task.id) {
+                lines.push(format!("#{} · {} · {command} tasks {}",child.board,status(child.status),child.id));
+            }
+        }
+        _ => {}
+    }
+    Ok(lines.join("\n"))
 }

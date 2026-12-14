@@ -1,0 +1,163 @@
+import type { Agent, Board, Factory, Workspace } from './api'
+
+export type Point = { x: number; y: number }
+export type Annotation = Point & { id: string } & (
+    { type: 'pen'; points: [number, number][] } | { type: 'note' | 'text'; text: string }
+  )
+export type Layout = {
+  positions?: Record<string, Point>
+  annotations?: Annotation[]
+}
+export type Station =
+  | { type: 'board'; board: Board }
+  | { type: 'agent'; agent: Agent }
+  | { type: 'annotation'; annotation: Annotation }
+export type Wire = { from: string; to: string }
+
+export const boardKey = (id: string) => 'board:' + id
+export const agentKey = (id: string) => 'agent:' + id
+export const annotationKey = (id: string) => 'annotation:' + id
+
+export function uniqueId(label: string, used: { id: string }[], fallback: string) {
+  const prefix =
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 42) || fallback
+  const taken = new Set(used.map((s) => s.id))
+  let candidate = prefix
+  for (let i = 2; taken.has(candidate); i++) candidate = prefix + '-' + i
+  return candidate
+}
+
+function point(p: unknown): p is Point {
+  return (
+    !!p && typeof p === 'object' && 'x' in p && 'y' in p && Number.isFinite(p.x) && Number.isFinite(p.y)
+  )
+}
+
+function annotation(a: unknown): a is Annotation {
+  if (!point(a) || !('id' in a) || typeof a.id !== 'string' || !('type' in a)) return false
+  if (a.type === 'pen')
+    return (
+      'points' in a &&
+      Array.isArray(a.points) &&
+      a.points.length > 0 &&
+      a.points.length <= 10000 &&
+      a.points.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+    )
+  return ['text', 'note'].includes(String(a.type)) && 'text' in a && typeof a.text === 'string'
+}
+
+// Factories can be authored outside the editor. Treat layout as optional and
+// ignore foreign metadata when rendering. Preserve it when saving edits.
+export function readLayout(factory: Factory): Required<Layout> {
+  const raw = factory.layout
+  return {
+    positions: Object.fromEntries(Object.entries(raw?.positions ?? {}).filter(([, p]) => point(p))),
+    annotations: Array.isArray(raw?.annotations) ? raw.annotations.filter(annotation) : [],
+  }
+}
+
+export function stations(workspace: Workspace, factory: Factory) {
+  const { positions, annotations } = readLayout(factory)
+  const used = new Set(factory.agents.flatMap((a) => [...a.watches, ...a.outputs]))
+  const nodes = new Map<string, Station>()
+  for (const board of workspace.boards) {
+    const id = boardKey(board.id)
+    if (used.has(board.id) || positions[id]) nodes.set(id, { type: 'board', board })
+  }
+  const wires: Wire[] = []
+  for (const agent of factory.agents) {
+    const key = agentKey(agent.id)
+    nodes.set(key, { type: 'agent', agent })
+    for (const board of agent.watches) wires.push({ from: boardKey(board), to: key })
+    for (const board of agent.outputs) wires.push({ from: key, to: boardKey(board) })
+  }
+  const auto = arrange([...nodes.keys()], wires)
+  const locations: Record<string, Point> = {}
+  for (const key of nodes.keys()) locations[key] = positions[key] ?? auto[key]
+  for (const a of annotations) {
+    const key = annotationKey(a.id)
+    nodes.set(key, { type: 'annotation', annotation: a })
+    locations[key] = { x: a.x, y: a.y }
+  }
+  return { nodes, wires, locations, auto }
+}
+
+// Assign layers in topological order. When a graph contains a cycle, break it
+// only for positioning, leaving all runtime connections intact.
+export function arrange(ids: string[], wires: Wire[]) {
+  const pending = new Set(ids)
+  const columns = new Map<string, number>()
+  const inbound = new Map<string, string[]>()
+  for (const { from, to } of wires) {
+    if (!inbound.has(to)) inbound.set(to, [])
+    inbound.get(to)!.push(from)
+  }
+  const layers: string[][] = []
+  while (pending.size) {
+    const ready = [...pending].filter((id) => !inbound.get(id)?.some((source) => pending.has(source)))
+    if (!ready.length) ready.push(pending.values().next().value!)
+    for (const id of ready) {
+      const col = Math.max(0, ...(inbound.get(id) ?? []).map((source) => (columns.get(source) ?? -1) + 1))
+      columns.set(id, col)
+      ;(layers[col] ??= []).push(id)
+      pending.delete(id)
+    }
+  }
+  const positions: Record<string, Point> = {}
+  layers.forEach((layer, col) =>
+    layer.forEach((id, row) => {
+      positions[id] = { x: col * 330, y: (row - (layer.length - 1) / 2) * 250 }
+    }),
+  )
+  return positions
+}
+
+export function position(factory: Factory, key: string, p: Point) {
+  const xy = { x: Math.round(p.x), y: Math.round(p.y) }
+  const layout = (factory.layout ??= {})
+  if (key.startsWith('annotation:')) {
+    const item = layout.annotations?.find((a) => a && annotationKey(a.id) === key)
+    if (item) Object.assign(item, xy)
+  } else {
+    ;(layout.positions ??= {})[key] = xy
+  }
+}
+
+export function editWire(factory: Factory, { from, to }: Wire, connect: boolean) {
+  const watching = from.startsWith('board:')
+  const agent = factory.agents.find((a) => agentKey(a.id) === (watching ? to : from))
+  const field = watching ? 'watches' : 'outputs'
+  const board = (watching ? from : to).slice('board:'.length)
+  if (!agent) return
+  const next = new Set(agent[field])
+  if (connect) next.add(board)
+  else next.delete(board)
+  agent[field] = [...next]
+}
+
+export function removeStation(factory: Factory, key: string) {
+  if (key.startsWith('agent:')) factory.agents = factory.agents.filter((a) => agentKey(a.id) !== key)
+  if (key.startsWith('board:')) {
+    for (const a of factory.agents) {
+      a.watches = a.watches.filter((b) => boardKey(b) !== key)
+      a.outputs = a.outputs.filter((b) => boardKey(b) !== key)
+    }
+  }
+  if (key.startsWith('annotation:') && factory.layout?.annotations) {
+    factory.layout.annotations = factory.layout.annotations.filter((a) => !a || annotationKey(a.id) !== key)
+  }
+  if (factory.layout?.positions) delete factory.layout.positions[key]
+}
+
+export function peers(workspace: Workspace, board: string, except: string) {
+  return workspace.factories.filter(
+    (f) =>
+      f.id !== except &&
+      (readLayout(f).positions[boardKey(board)] ||
+        f.agents.some((a) => a.watches.includes(board) || a.outputs.includes(board))),
+  )
+}

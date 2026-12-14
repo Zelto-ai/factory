@@ -43,8 +43,10 @@ fn main() {
                 "{route:?} => Some(({mime:?}, include_bytes!({file:?}))),\n"
             ));
         }
+        source.push_str("_=>None,}}");
+    } else {
+        source = "fn asset(_: &str) -> Option<(&'static str, &'static [u8])> { None }".into();
     }
-    source.push_str("_=>None,}}");
     fs::write(
         PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("editor.rs"),
         source,

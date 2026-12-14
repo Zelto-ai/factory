@@ -1,0 +1,112 @@
+import type { Layout } from './graph'
+
+export interface Named {
+  id: string
+  name: string
+}
+export interface Config {
+  version: number
+  workspaces: Workspace[]
+}
+export interface Workspace extends Named {
+  boards: Board[]
+  factories: Factory[]
+}
+export type Board = Named
+export interface Factory extends Named {
+  agents: Agent[]
+  layout: Layout | null
+}
+export interface Agent extends Named {
+  instructions: string
+  provider: string
+  model: string
+  repo: string
+  environment: string
+  watches: string[]
+  outputs: string[]
+  approval: boolean
+  enabled: boolean
+  triggers: Trigger[]
+}
+export interface Trigger {
+  id: string
+  kind: 'schedule' | 'webhook' | 'slack'
+  enabled: boolean
+  cron: string
+  timezone: string
+  task: string
+  secret_env: string
+  channel: string
+}
+export type Status = 'queued' | 'running' | 'answer' | 'review' | 'completed' | 'rejected' | 'failed'
+export interface Task {
+  id: string
+  workspace: string
+  board: string
+  agent: string
+  factory: string
+  input: string
+  output: string
+  error: string
+  status: Status
+  parent: string
+  feedback: string
+  created: number
+  updated: number
+  attempt: number
+  version: number
+  snapshot?: Agent | null
+  history: { at: number; status: string; text: string }[]
+}
+export interface Snapshot {
+  config: Config
+  tasks: Task[]
+  providers: string[]
+  paused: string[]
+  schedules: { workspace: string; trigger: string; next: string }[]
+}
+
+export const statusText: Record<Status, string> = {
+  queued: 'Queued',
+  running: 'Running',
+  answer: 'Needs an answer',
+  review: 'Needs review',
+  completed: 'Completed',
+  rejected: 'Rejected',
+  failed: 'Failed',
+}
+
+export type Decision = 'approve' | 'reject' | 'changes' | 'answer' | 'retry'
+export type Work =
+  | { action: 'enqueue'; key?: string; board: string; input: string }
+  | { action: 'run' | 'simulate'; key?: string; agent: string; input: string }
+  | { action: Decision; task: string; text: string; version: number }
+
+type Command =
+  | { action: 'schema' }
+  | { action: 'validate'; config: Config }
+  | { action: 'save'; base: Config; config: Config }
+  | { action: 'preview'; cron: string; timezone: string }
+  | { action: 'pause' | 'resume'; workspace: string }
+  | (Work & { workspace: string })
+
+export async function request<T>(command?: Command, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(command ? '/api/v1/command' : '/api/v1/state', {
+    method: command ? 'POST' : 'GET',
+    headers: command ? { 'Content-Type': 'application/json' } : {},
+    body: command ? JSON.stringify(command) : undefined,
+    signal: signal ?? AbortSignal.timeout(15000),
+  })
+  if (!response.ok) {
+    const message = await response.text()
+    let detail
+    try {
+      detail = JSON.parse(message).error
+    } catch {
+      /* Non-JSON transport error. */
+    }
+    throw new Error(detail || message.slice(0, 240) || 'Factory returned HTTP ' + response.status)
+  }
+  return response.json()
+}

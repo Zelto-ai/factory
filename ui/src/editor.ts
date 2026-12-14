@@ -1,0 +1,46 @@
+import { createContext, useContext } from 'react'
+import type { Config, Factory, Snapshot, Task, Workspace } from './api'
+import type { Point, Wire, stations } from './graph'
+import type { useFactory } from './store'
+
+export type Tool = 'select' | 'pan' | 'agent' | 'board' | 'note' | 'text' | 'pen'
+export type Panel =
+  | { kind: 'create'; item: 'workspace' | 'factory' | 'board' | 'agent'; at?: Point; name?: string }
+  | { kind: 'rename'; item: 'factory' | 'workspace' | 'board'; id: string }
+  | { kind: 'annotation'; id?: string; type?: 'note' | 'text'; at?: Point }
+  | { kind: 'agent'; id: string; trigger?: string }
+  | { kind: 'board' | 'task'; id: string }
+  | { kind: 'wire'; wire: Wire }
+  | { kind: 'run'; agent?: string; board?: string; input?: string }
+  | { kind: 'activity' | 'help' | 'definition' }
+export type Selection = { workspace: string; factory?: string }
+export type Mutation = (factory: Factory, workspace: Workspace, config: Config) => void
+
+export type Editor = ReturnType<typeof useFactory> & {
+  snapshot: Snapshot
+  workspace: Workspace
+  factory: Factory
+  tasks: Task[]
+  graph: ReturnType<typeof stations>
+  paused: boolean
+  tool: Tool
+  setTool: (next: Tool) => void
+  panel?: Panel
+  open: (next?: Panel) => void
+  navigate: (ws: string, factory?: string, panel?: Panel) => void
+  switchFactory: (id: string, panel?: Panel) => void
+  change: (apply: Mutation, base?: Config) => Promise<boolean | undefined>
+  panTo: (id: string) => void
+  nextPosition: () => Point
+  palette: () => void
+  dirty: (hasChanges: boolean) => void
+}
+
+export const EditorContext = createContext<Editor | null>(null)
+export function useEditor() {
+  const value = useContext(EditorContext)
+  if (!value) throw new Error('Editor unavailable')
+  return value
+}
+
+export const shortcut = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'

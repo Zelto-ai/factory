@@ -1,0 +1,309 @@
+import { useState, type PointerEvent } from 'react'
+import {
+  Background,
+  BackgroundVariant,
+  ConnectionMode,
+  MarkerType,
+  Position,
+  ReactFlow,
+  useReactFlow,
+  useViewport,
+  type Edge,
+  type XYPosition,
+} from '@xyflow/react'
+import {
+  Bot,
+  Hand,
+  Hash,
+  LayoutGrid,
+  Maximize,
+  Minus,
+  MousePointer2,
+  Pencil,
+  Plus,
+  Redo2,
+  StickyNote,
+  Type,
+  Undo2,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
+import { Icon } from './controls'
+import { useEditor, type Tool } from './editor'
+import { editWire, position, type Point } from './graph'
+import { StationNode, stationName, type FlowStation } from './Stations'
+
+const nodeTypes = { station: StationNode }
+const tools: [Tool, LucideIcon, string, string][] = [
+  ['select', MousePointer2, 'Select', 'V'],
+  ['pan', Hand, 'Pan', 'H'],
+  ['board', Hash, 'Add board', 'B'],
+  ['agent', Bot, 'Add agent', 'A'],
+  ['note', StickyNote, 'Sticky note', 'N'],
+  ['text', Type, 'Text', 'T'],
+  ['pen', Pencil, 'Draw', 'P'],
+]
+export const fit = { maxZoom: 1.2, padding: { x: '7%', top: '14%', bottom: '24%' } } as const
+
+function Toolbar() {
+  const { tool, setTool, graph, canUndo, canRedo, history, busy, change, notify } = useEditor()
+  const flow = useReactFlow()
+  const { zoom } = useViewport()
+  const active = tools.find(([key]) => key === tool)!
+  async function arrange() {
+    const ok = await change((f) => {
+      for (const [key, p] of Object.entries(graph.auto)) position(f, key, p)
+    })
+    if (ok) {
+      notify('Arranged boards and agents')
+      requestAnimationFrame(() => void flow.fitView({ ...fit, duration: 220 }))
+    }
+  }
+  return (
+    <>
+      <div className="tools panel" role="group" aria-label="Canvas tools">
+        {tools.map(([id, Symbol, name, shortcut]) => (
+          <Icon
+            key={id}
+            label={name + ' (' + shortcut + ')'}
+            aria-pressed={tool === id}
+            onClick={() => setTool(tool === id ? 'select' : id)}
+          >
+            <Symbol />
+          </Icon>
+        ))}
+        <span className="sep" />
+        <Icon label="Auto-arrange" disabled={!Object.keys(graph.auto).length || busy} onClick={arrange}>
+          <LayoutGrid />
+        </Icon>
+      </div>
+      {!['select', 'pan'].includes(tool) && (
+        <div className="tool-tip" role="status">
+          {tool === 'pen'
+            ? 'Drag to draw'
+            : 'Click the canvas to place ' + active[2].replace('Add ', '').toLowerCase()}
+          <Icon label="Cancel tool" onClick={() => setTool('select')}>
+            <X />
+          </Icon>
+        </div>
+      )}
+      <div className="undo panel">
+        <Icon disabled={!canUndo || busy} label="Undo" onClick={() => history('undo')}>
+          <Undo2 />
+        </Icon>
+        <Icon disabled={!canRedo || busy} label="Redo" onClick={() => history('redo')}>
+          <Redo2 />
+        </Icon>
+      </div>
+      <div className="zoom panel">
+        <Icon label="Zoom out" onClick={() => flow.zoomOut()}>
+          <Minus />
+        </Icon>
+        <button type="button" title="Actual size" onClick={() => flow.zoomTo(1)}>
+          {Math.round(zoom * 100)}%
+        </button>
+        <Icon label="Zoom in" onClick={() => flow.zoomIn()}>
+          <Plus />
+        </Icon>
+        <span className="sep" />
+        <Icon label="Fit canvas (F)" onClick={() => flow.fitView({ ...fit, duration: 200 })}>
+          <Maximize />
+        </Icon>
+      </div>
+    </>
+  )
+}
+
+function Sketch() {
+  const { busy, change } = useEditor()
+  const { screenToFlowPosition } = useReactFlow()
+  const { zoom, x, y } = useViewport()
+  const [points, setPoints] = useState<Point[]>([])
+  function point(e: PointerEvent) {
+    const p = screenToFlowPosition({ x: e.clientX, y: e.clientY })
+    return { x: Math.round(p.x), y: Math.round(p.y) }
+  }
+  async function finish() {
+    setPoints([])
+    if (points.length < 2) return
+    const x = Math.min(...points.map((p) => p.x)) - 3
+    const y = Math.min(...points.map((p) => p.y)) - 3
+    await change((f) => {
+      const layout = (f.layout ??= {})
+      ;(layout.annotations ??= []).push({
+        type: 'pen',
+        id: crypto.randomUUID(),
+        x,
+        y,
+        points: points.map((p) => [p.x - x, p.y - y]),
+      })
+    })
+  }
+  return (
+    <svg
+      className="sketch"
+      onPointerDown={(e) => {
+        if (busy || !e.isPrimary) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        setPoints([point(e)])
+      }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId) || points.length >= 10000) return
+        const next = point(e)
+        setPoints((old) => [...old, next])
+      }}
+      onPointerUp={finish}
+      onPointerCancel={() => setPoints([])}
+    >
+      {points.length > 0 && (
+        <polyline
+          transform={'translate(' + x + ' ' + y + ') scale(' + zoom + ')'}
+          points={points.map((p) => p.x + ',' + p.y).join(' ')}
+        />
+      )}
+    </svg>
+  )
+}
+
+function ports(source: Point, target: Point) {
+  const dx = target.x - source.x,
+    dy = target.y - source.y
+  if (Math.abs(dx) > Math.abs(dy))
+    return dx > 0 ? [Position.Right, Position.Left] : [Position.Left, Position.Right]
+  return dy > 0 ? [Position.Bottom, Position.Top] : [Position.Top, Position.Bottom]
+}
+
+export function Canvas() {
+  const { graph, tasks, panel, open, tool, setTool, change, busy, notify, factory } = useEditor()
+  const flow = useReactFlow()
+  const [drag, setDrag] = useState<{ id: string; position: XYPosition }>()
+  const moving = (key: string) => (drag?.id === key ? drag.position : graph.locations[key])
+  const nodes: FlowStation[] = [...graph.nodes].map(([id, station]) => ({
+    id,
+    type: 'station',
+    data: { station },
+    position: moving(id),
+    origin: station.type === 'annotation' && station.annotation.type === 'pen' ? [0, 0] : undefined,
+    ariaLabel: stationName(station),
+  }))
+  const edges: Edge[] = graph.wires.map(({ from, to }) => {
+    const [sourceHandle, targetHandle] = ports(moving(from), moving(to))
+    const a = graph.nodes.get(from)!,
+      b = graph.nodes.get(to)!
+    const active = panel?.kind === 'wire' && panel.wire.from === from && panel.wire.to === to
+    const movingWork = tasks.some((t) =>
+      a.type === 'board'
+        ? t.board === a.board.id && ['queued', 'running'].includes(t.status)
+        : a.type === 'agent' && t.agent === a.agent.id && t.status === 'running',
+    )
+    const color = active ? '#ffe39d' : movingWork ? '#7cf4ca' : '#a7cdff'
+    const width = Math.abs(moving(from).x - moving(to).x)
+    return {
+      id: from + '-' + to,
+      source: from,
+      target: to,
+      sourceHandle,
+      targetHandle,
+      markerEnd: { type: MarkerType.ArrowClosed, color, width: 12, height: 12 },
+      style: { stroke: color, strokeWidth: 2 },
+      animated: movingWork,
+      interactionWidth: 28,
+      ariaLabel: stationName(a) + ' to ' + stationName(b),
+      label: width > 330 && a.type === 'agent' && a.agent.approval ? 'On approval' : undefined,
+      labelStyle: { fill: '#d8e9ff', fontSize: 11, fontWeight: 500 },
+      labelBgStyle: { fill: '#12376c', stroke: '#4c78ad' },
+      labelBgBorderRadius: 5,
+    }
+  })
+
+  function inspect(id: string) {
+    const item = graph.nodes.get(id)!
+    if (item.type === 'agent') open({ kind: 'agent', id: item.agent.id })
+    else if (item.type === 'board') open({ kind: 'board', id: item.board.id })
+    else open({ kind: 'annotation', id: item.annotation.id })
+  }
+
+  return (
+    <div className={'canvas tool-' + tool} aria-label="Factory canvas">
+      <ReactFlow<FlowStation>
+        fitView
+        fitViewOptions={fit}
+        minZoom={0.15}
+        maxZoom={2.75}
+        nodeTypes={nodeTypes}
+        nodes={nodes}
+        edges={edges}
+        nodeOrigin={[0.5, 0.5]}
+        elementsSelectable={false}
+        deleteKeyCode={null}
+        zoomOnDoubleClick={false}
+        nodesDraggable={tool === 'select' && !busy}
+        panOnDrag={tool === 'select' || tool === 'pan'}
+        nodesConnectable={tool === 'select' && !busy}
+        connectionMode={ConnectionMode.Loose}
+        connectionRadius={26}
+        connectionLineStyle={{ stroke: '#fed078', strokeWidth: 2 }}
+        isValidConnection={({ source, target }) =>
+          !!source &&
+          !!target &&
+          ((source.startsWith('board:') && target.startsWith('agent:')) ||
+            (source.startsWith('agent:') && target.startsWith('board:'))) &&
+          !graph.wires.some((w) => w.from === source && w.to === target)
+        }
+        onConnect={async ({ source, target }) => {
+          const ok = await change((f) => editWire(f, { from: source, to: target }, true))
+          if (ok)
+            notify(source.startsWith('board:') ? 'Agent is watching this board' : 'Output board connected')
+        }}
+        onNodeDrag={(_, n) => setDrag({ id: n.id, position: n.position })}
+        onNodeDragStop={async (_, n) => {
+          await change((f) => position(f, n.id, n.position))
+          setDrag(undefined)
+        }}
+        onNodeClick={(e, n) => {
+          if (tool !== 'pan' && !(e.target as Element).closest('button')) inspect(n.id)
+        }}
+        onEdgeClick={(_, edge) => open({ kind: 'wire', wire: { from: edge.source, to: edge.target } })}
+        onPaneClick={(e) => {
+          const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+          if (tool === 'agent' || tool === 'board') open({ kind: 'create', item: tool, at })
+          else if (tool === 'note' || tool === 'text' || (tool === 'select' && e.detail === 2))
+            open({ kind: 'annotation', type: tool === 'note' ? 'note' : 'text', at })
+          else open()
+          if (tool !== 'pan') setTool('select')
+        }}
+      >
+        <Background id="minor" variant={BackgroundVariant.Lines} gap={20} lineWidth={1} color="#d5eaff0b" />
+        <Background
+          id="major"
+          variant={BackgroundVariant.Lines}
+          gap={100}
+          lineWidth={1}
+          color="#d5eaff14"
+        />
+      </ReactFlow>
+      {tool === 'pen' && <Sketch />}
+      {!nodes.length && tool === 'select' && !panel && (
+        <div className="empty-canvas">
+          <h2>{factory.id ? 'Build your first connection' : 'Create a factory'}</h2>
+          {!factory.id ? (
+            <button className="primary" onClick={() => open({ kind: 'create', item: 'factory' })}>
+              <Plus /> New factory
+            </button>
+          ) : (
+            <>
+              <p>Add a board, then connect it to an agent.</p>
+              <button className="primary" onClick={() => open({ kind: 'create', item: 'board' })}>
+                <Hash /> Add board
+              </button>
+              <button className="secondary" onClick={() => open({ kind: 'create', item: 'agent' })}>
+                <Bot /> Add agent
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {factory.id && <Toolbar />}
+    </div>
+  )
+}

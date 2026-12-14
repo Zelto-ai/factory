@@ -1,0 +1,67 @@
+version: 1
+workspaces:
+  - id: studio
+    name: Studio
+    boards:
+      - {id: inbox, name: Support inbox}
+      - {id: specs, name: Approved specs}
+      - {id: resolved, name: Resolved}
+    factories:
+      - id: support
+        name: Customer support
+        agents:
+          - id: writer
+            name: Spec writer
+            provider: mock
+            instructions: |-
+              Customer report — {{input}}
+
+              Reproduce the issue, add a regression test and verify the fix.
+            watches: [inbox]
+            outputs: [specs]
+            approval: true
+            triggers:
+              - id: morning
+                kind: schedule
+                enabled: false
+                cron: '0 9 * * 1-5'
+                timezone: America/Los_Angeles
+                task: Review overnight support requests
+              - id: ticket
+                kind: webhook
+                enabled: false
+                secret_env: FACTORY_HOOK_TICKET
+        layout:
+          positions:
+            board:inbox: {x: 0, y: 0}
+            agent:writer: {x: 360, y: 0}
+            board:specs: {x: 720, y: 0}
+          annotations:
+            - id: start
+              type: note
+              text: Add a task to Support inbox. Approve the draft to send it to Engineering.
+              x: 0
+              y: -220
+      - id: engineering
+        name: Engineering
+        agents:
+          - id: developer
+            name: Developer
+            provider: mock
+            instructions: |-
+              Simulated fix for the approved spec
+
+              {{input}}
+            watches: [specs]
+            outputs: [resolved]
+  - id: sandbox
+    name: Sandbox
+    boards:
+      - {id: inbox, name: Inbox}
+    factories:
+      - id: playground
+        name: Playground
+        agents: []
+        layout:
+          positions:
+            board:inbox: {x: 0, y: 0}

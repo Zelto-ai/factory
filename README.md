@@ -1,4 +1,19 @@
-# Factory
+# Zelto Factory
+
+## Design a factory headlessly
+
+Install stable Rust. Run these commands from the repository root. The example connects Customer support and Engineering through an approved-specs board. The mock simulation makes no network calls.
+
+```sh
+cargo run --locked -- validate
+cargo run --locked -- plan -w studio
+cargo run --locked -- simulate -w studio writer "CSV export is blank"
+cargo run --locked -- preview "0 9 * * 1-5" --timezone America/Los_Angeles
+```
+
+Use `--json` for automation, `--config PATH` to select a file and `factory init` to create a starter in an empty directory. See the [definition format](SPEC.md), [architecture](ARCHITECTURE.md) and [vision](VISION.md). This first layer validates triggers offline. The existing pipeline editor uses its own JSON format.
+
+## Original pipeline editor
 
 Build a pipeline for work that follows the same steps every time. Connect model sessions, text templates and human reviews on a visual canvas. Pass the approved result into another pipeline and track the workflow in Git.
 

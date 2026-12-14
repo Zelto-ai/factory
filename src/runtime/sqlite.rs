@@ -4,7 +4,7 @@ use std::{
     collections::HashSet,
     path::Path,
     sync::{Mutex, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 // The local session timeout is 120 seconds. A stopped worker cannot publish
@@ -40,9 +40,20 @@ fn insert(db: &Connection, mut task: Task, key: Option<&str>) -> rusqlite::Resul
 impl SqliteBoard {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let db = Connection::open(path).map_err(storage)?;
-        db.busy_timeout(Duration::from_secs(5)).map_err(storage)?;
-        db.execute_batch("PRAGMA journal_mode=WAL;")
-            .map_err(storage)?;
+        let timeout = Duration::from_secs(5);
+        db.busy_timeout(timeout).map_err(storage)?;
+        // Concurrent first opens can both hold read locks while switching to
+        // WAL. SQLite may skip the busy handler for this lock upgrade. Retry
+        // only that idempotent setup step, never a submission or a decision.
+        let started = Instant::now();
+        while let Err(error) = db.execute_batch("PRAGMA journal_mode=WAL;") {
+            if error.sqlite_error_code() != Some(rusqlite::ErrorCode::DatabaseBusy)
+                || started.elapsed() >= timeout
+            {
+                return Err(storage(error));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         db.execute_batch(include_str!("schema.sql"))
             .map_err(storage)?;
         Ok(Self { db: Mutex::new(db) })

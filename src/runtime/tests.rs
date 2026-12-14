@@ -370,3 +370,29 @@ async fn a_partial_handoff_rolls_back_both_children_and_parent() {
     assert!(rt.boards.settle(stale).is_err());
     assert_eq!(rt.tasks().unwrap().len(), 3);
 }
+
+#[test]
+fn first_start_is_safe_across_concurrent_clients() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fresh.sqlite");
+    let c = fixture();
+    let gate = Barrier::new(8);
+    std::thread::scope(|scope| {
+        let clients: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    gate.wait();
+                    let rt = Runtime::open(&path).unwrap();
+                    rt.enqueue(&c.workspaces[0], "inbox", "Hello", Some("first"))
+                        .unwrap()
+                        .id
+                })
+            })
+            .collect();
+        let ids: std::collections::HashSet<_> = clients
+            .into_iter()
+            .map(|client| client.join().unwrap())
+            .collect();
+        assert_eq!(ids.len(), 1);
+    });
+}

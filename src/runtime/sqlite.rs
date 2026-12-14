@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-// The local session timeout is 120 seconds. A stopped worker cannot publish
+// Active workers renew periodically. A stopped worker cannot publish
 // after its lease, and a lost external command needs an explicit retry.
 const LEASE_SECS: i64 = 150;
 
@@ -155,6 +155,18 @@ impl BoardProvider for SqliteBoard {
             )?;
             Ok(Some(task))
         })
+    }
+
+    fn renew(&self, task: &Task) -> Result<()> {
+        let count=self.connection()?.execute(
+            "UPDATE factory_tasks SET lease_until=unixepoch()+?1
+             WHERE workspace=?2 AND id=?3 AND version=?4 AND status='running' AND lease_until>unixepoch()",
+             params![LEASE_SECS,task.workspace,task.id, i64::try_from(task.version).map_err(|_| "Invalid task version.")?]
+        ).map_err(storage)?;
+        if count != 1 {
+            return Err("Lost the task claim. Inspect the provider before retrying.".into());
+        }
+        Ok(())
     }
 
     fn settle(&self, task: Task) -> Result<Task> {

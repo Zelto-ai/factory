@@ -437,3 +437,34 @@ fn trigger_history_identifies_the_source_without_disclosing_delivery_keys() {
     );
     assert!(rt.run_triggered(ws, "inbound-slack", "Issue", "").is_err());
 }
+
+#[test]
+fn renewal_extends_a_live_claim_but_cannot_revive_an_expired_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("board.sqlite3");
+    let config = fixture();
+    let board = Arc::new(SqliteBoard::open(&path).unwrap());
+    let runtime = Runtime::with_provider(board.clone());
+    runtime
+        .run(&config.workspaces[0], "writer", "Long job", None)
+        .unwrap();
+    let claim = board.claim(&config).unwrap().unwrap();
+    let db = Connection::open(path).unwrap();
+    db.execute("UPDATE factory_tasks SET lease_until=unixepoch()+10", [])
+        .unwrap();
+    let mut stale = claim.clone();
+    stale.version -= 1;
+    assert!(board.renew(&stale).is_err());
+    board.renew(&claim).unwrap();
+    let remaining: i64 = db
+        .query_row(
+            "SELECT lease_until-unixepoch() FROM factory_tasks",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(remaining > 120);
+    db.execute("UPDATE factory_tasks SET lease_until=unixepoch()-1", [])
+        .unwrap();
+    assert!(board.renew(&claim).is_err());
+}

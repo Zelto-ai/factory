@@ -36,7 +36,7 @@ The spec and development tasks are complete. The final result waits in the unsta
 - `factory pause -w studio` stops new claims and scheduled starts. Existing work finishes and incoming events can still queue. Use `factory resume -w studio` to continue.
 - `factory work` is a bounded drain of all unpaused workspaces, useful with the server stopped. Use `factory work -w studio` to process just Studio. It skips the scheduler. The default maximum is 100 claims.
 - `factory answer` supplies a manual result. `changes` requests a revision. `reject` closes a review. `retry` requeues a failed task. All require a workspace, ID and expected version.
-- Each agent runs one task at a time. A command has 120 seconds. If a worker disappears its claim expires after 150 seconds. The next worker marks it failed. Check for external side effects before retrying.
+- Each agent runs one task at a time. A command has 120 seconds by default. Set FACTORY_SESSION_TIMEOUT_SECS to 1–86400 for a different process-wide agent timeout. A running worker renews its claim every 45 seconds. If it disappears, its claim expires 150 seconds after the last renewal. The next worker marks it failed. Check for external side effects before retrying.
 - Decisions, attempts, snapshots and input and output text live in plaintext under `.factory/tasks.sqlite3`. A custom filename instead of factory.yaml gets its own subdirectory. Keep IDs stable. Deleting a resource hides or strands its pending work until its ID is restored.
 
 ## Local control API
@@ -52,6 +52,8 @@ Use `save` with the complete previous `base` configuration and a new `config`. T
 
 ## Trusted providers
 
-Set `FACTORY_SESSIONS` to an absolute path outside your project containing a JSON map such as `{"echo":["cat"]}`. Set an agent's `provider` to `echo` for a local smoke test. Commands receive instructions, a blank line and the input on stdin. UTF-8 stdout becomes the result. Model, repository and environment metadata are passed as FACTORY_MODEL, FACTORY_REPO and FACTORY_ENVIRONMENT along with FACTORY_WORKSPACE and FACTORY_AGENT. A wrapper must implement any provisioning or isolation. The runtime itself does not clone a repository or create a sandbox.
+Set `FACTORY_SESSIONS` to an absolute path outside your project containing a JSON map such as `{"echo":["cat"]}`. Set an agent's `provider` to `echo` for a local smoke test. Commands receive instructions, a blank line and the input on stdin. UTF-8 stdout becomes the result. Model, repository and environment metadata are passed as FACTORY_MODEL, FACTORY_REPO and FACTORY_ENVIRONMENT along with FACTORY_WORKSPACE, FACTORY_AGENT, FACTORY_TASK_ID and FACTORY_ATTEMPT. A wrapper must implement any provisioning or isolation. The runtime itself does not clone a repository or create a sandbox.
 
 Only enable trusted commands for reviewed workflows. A worker inherits your OS permissions and environment except for FACTORY_HOOK_* signing keys. A review holds output delivery and cannot undo actions the command has already taken. Keep untrusted message content out of shell arguments. Use the mock or manual provider for untrusted examples.
+
+A trusted adapter can print `FACTORY_ERROR: ` followed by a short user-facing diagnostic as its first stderr line and exit with nonzero status. Keep it under 500 bytes and free of secrets. Other stderr output is drained and discarded. Local process timeouts cannot guarantee cancellation of remote work. The [T3 adapter](../integrations/t3/README.md) keeps private receipts so an operator can check interrupted attempts before retrying.

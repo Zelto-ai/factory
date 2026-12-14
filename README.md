@@ -56,6 +56,7 @@ Inspect a draft with `factory tasks -w studio TASK_ID`. Approve the revision you
 | Write a typed client | [TypeScript SDK and runnable example](sdk/README.md) |
 | Schedule an agent or receive webhook and Slack events | [Trigger setup and local signing example](docs/triggers.md) |
 | Connect Vercel Board text tasks and publish results | [Optional Board bridge](integrations/vercel-board/README.md) |
+| Start one T3 thread per task in an approved worktree | [Opt-in T3 host adapter](integrations/t3/README.md) |
 | Reopen an earlier factory.json pipeline | [Original editor](docs/legacy.md) via `factory legacy` |
 
 Factory is a local operator tool. Workspaces isolate routing inside one trusted project. A caller with access to the control API can manage every workspace. Keep the API private. Local task history is plaintext in `.factory/` and should stay out of Git. Review commands and credentials before connecting real workers.

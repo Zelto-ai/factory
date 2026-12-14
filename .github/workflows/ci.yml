@@ -20,3 +20,7 @@ jobs:
       - name: Check the Vercel Board bridge against a local board
         working-directory: integrations/vercel-board
         run: npm ci && npm test && npm run smoke
+      - run: python3 scripts/check-mcp.py
+      - name: Check the TypeScript SDK against the Rust server
+        working-directory: sdk
+        run: npm ci && npm test && npm run test:live

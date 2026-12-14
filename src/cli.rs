@@ -29,6 +29,12 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Serve Factory tools over MCP stdio (use serve separately for background workers)
+    Mcp {
+        /// Expose only state, schema, validation, preview and simulation
+        #[arg(long)]
+        read_only: bool,
+    },
     /// Serve the local API, signed hooks, schedules and workers
     Serve {
         #[arg(long, default_value_t = 4141)]
@@ -112,6 +118,9 @@ pub async fn run() -> Result<(), String> {
         }
         Err(e) => e.exit(),
     };
+    if let Command::Mcp { read_only } = cli.command {
+        return crate::mcp::start(Service::open(&cli.config)?, read_only).await;
+    }
     match execute(&cli).await {
         Ok((value, plain)) => {
             if cli.json {

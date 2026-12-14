@@ -1,5 +1,6 @@
 mod cli;
 mod git;
+mod mcp;
 mod server;
 use factory::{engine, session};
 

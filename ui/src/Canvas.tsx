@@ -177,11 +177,15 @@ export function Canvas() {
   const { graph, tasks, panel, open, tool, setTool, change, busy, notify, factory } = useEditor()
   const flow = useReactFlow()
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>()
+  // Controlled nodes keep their measured size across polls and panel changes.
+  // Otherwise React Flow temporarily hides them, dropping keyboard focus.
+  const [sizes, setSizes] = useState<Record<string, FlowStation['measured']>>({})
   const moving = (key: string) => (drag?.id === key ? drag.position : graph.locations[key])
   const nodes: FlowStation[] = [...graph.nodes].map(([id, station]) => ({
     id,
     type: 'station',
     data: { station },
+    measured: sizes[id],
     position: moving(id),
     origin: station.type === 'annotation' && station.annotation.type === 'pen' ? [0, 0] : undefined,
     ariaLabel: stationName(station),
@@ -232,6 +236,13 @@ export function Canvas() {
         maxZoom={2.75}
         nodeTypes={nodeTypes}
         nodes={nodes}
+        onNodesChange={(changes) => {
+          const updates: typeof sizes = {}
+          for (const change of changes) {
+            if (change.type === 'dimensions' && change.dimensions) updates[change.id] = change.dimensions
+          }
+          if (Object.keys(updates).length) setSizes((old) => ({ ...old, ...updates }))
+        }}
         edges={edges}
         nodeOrigin={[0.5, 0.5]}
         elementsSelectable={false}

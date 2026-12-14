@@ -1,0 +1,312 @@
+//! The durable board is the coordination boundary. A worker holds a versioned
+//! claim, never a database lock, while it waits for an external process.
+mod sqlite;
+
+use crate::{
+    engine::{Sessions, check_text},
+    model::{Agent, Config, Workspace},
+};
+use serde::{Deserialize, Serialize};
+use std::{path::Path, sync::Arc, time::SystemTime};
+
+pub use crate::model::render as simulate;
+pub use sqlite::SqliteBoard;
+type Result<T> = std::result::Result<T, String>;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    #[default]
+    Queued,
+    Running,
+    Answer,
+    Review,
+    Completed,
+    Rejected,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Event {
+    pub at: u64,
+    pub status: Status,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub workspace: String,
+    pub board: String,
+    pub agent: String,
+    pub factory: String,
+    pub parent: String,
+    pub input: String,
+    pub output: String,
+    pub feedback: String,
+    pub error: String,
+    pub status: Status,
+    pub created: u64,
+    pub updated: u64,
+    pub attempt: u32,
+    pub version: u64,
+    pub history: Vec<Event>,
+    // A directed run binds immediately. Board work binds on the first claim.
+    // Retries, edited approvals and delayed answers all use the original wiring.
+    pub snapshot: Option<Agent>,
+}
+
+/// Providers must isolate all operations by workspace. Submission keys are
+/// unique per workspace. A claim must durably bind a single worker and advance
+/// the version before returning. Settling version N requires a live claim or
+/// human decision on version N-1, and publishes all successors atomically with
+/// completion. A remote provider can use blocked child tasks released on commit.
+pub trait BoardProvider: Send + Sync {
+    fn submit(&self, task: Task, key: Option<&str>) -> Result<Task>;
+    fn tasks(&self) -> Result<Vec<Task>>;
+    fn task(&self, workspace: &str, id: &str) -> Result<Task>;
+    fn paused(&self) -> Result<Vec<String>>;
+    fn set_paused(&self, workspace: &str, paused: bool) -> Result<()>;
+    fn claim(&self, config: &Config) -> Result<Option<Task>>;
+    fn settle(&self, task: Task) -> Result<Task>;
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+impl Task {
+    fn new(workspace: &str, input: &str) -> Self {
+        let mut task = Self {
+            workspace: workspace.into(),
+            input: input.into(),
+            created: now(),
+            ..Self::default()
+        };
+        task.transition(Status::Queued, "Submitted");
+        task
+    }
+
+    fn transition(&mut self, status: Status, text: impl Into<String>) {
+        self.version += 1;
+        self.updated = now();
+        self.status = status;
+        self.history.push(Event {
+            at: self.updated,
+            status,
+            text: text.into(),
+        });
+    }
+
+    fn bind(&mut self, factory: &str, agent: &Agent) {
+        self.agent = agent.id.clone();
+        self.factory = factory.into();
+        self.snapshot = Some(agent.clone());
+    }
+
+    fn worker(&self) -> Result<&Agent> {
+        self.snapshot
+            .as_ref()
+            .ok_or_else(|| "Missing worker snapshot.".into())
+    }
+
+    fn start(&mut self, factory: &str, agent: &Agent) {
+        if self.snapshot.is_none() {
+            self.bind(factory, agent);
+        }
+        self.attempt += 1;
+        self.transition(
+            Status::Running,
+            format!("{} · attempt {}", self.agent, self.attempt),
+        );
+    }
+
+    fn fail(&mut self, error: String) {
+        self.error = error;
+        self.transition(Status::Failed, self.error.clone());
+    }
+
+    fn finish(&mut self, output: String) -> Result<()> {
+        check_text(&output)?;
+        let status = if self.worker()?.approval {
+            Status::Review
+        } else {
+            Status::Completed
+        };
+        self.output = output;
+        self.transition(status, self.output.clone());
+        Ok(())
+    }
+
+    fn decide(&mut self, action: &str, text: &str) -> Result<()> {
+        match (self.status, action) {
+            (Status::Answer, "answer") => self.finish(text.into())?,
+            (Status::Review, "approve") => {
+                if !text.is_empty() {
+                    check_text(text)?;
+                    self.output = text.into();
+                }
+                self.transition(Status::Completed, self.output.clone());
+            }
+            (Status::Review, "reject") => {
+                if !text.is_empty() {
+                    check_text(text)?;
+                }
+                self.transition(Status::Rejected, text);
+            }
+            (Status::Review, "changes") => {
+                check_text(text)?;
+                self.feedback = text.into();
+                self.transition(Status::Queued, text);
+            }
+            (Status::Failed, "retry") => {
+                self.error.clear();
+                self.transition(Status::Queued, "Retry requested");
+            }
+            _ => return Err("That action does not match the current task status.".into()),
+        }
+        Ok(())
+    }
+
+    /// Allocate one board task at a time, even for large fan-outs.
+    pub fn successors(&self) -> impl Iterator<Item = Task> + '_ {
+        self.snapshot
+            .iter()
+            .filter(|_| self.status == Status::Completed)
+            .flat_map(|agent| &agent.outputs)
+            .map(|board| Self {
+                parent: self.id.clone(),
+                board: board.clone(),
+                ..Self::new(&self.workspace, &self.output)
+            })
+    }
+}
+
+#[derive(Clone)]
+pub struct Runtime {
+    boards: Arc<dyn BoardProvider>,
+}
+
+impl Runtime {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        Ok(Self::with_provider(Arc::new(SqliteBoard::open(path)?)))
+    }
+
+    pub fn with_provider(boards: Arc<dyn BoardProvider>) -> Self {
+        Self { boards }
+    }
+
+    pub fn tasks(&self) -> Result<Vec<Task>> {
+        self.boards.tasks()
+    }
+
+    pub fn task(&self, workspace: &str, id: &str) -> Result<Task> {
+        self.boards.task(workspace, id)
+    }
+
+    pub fn paused(&self) -> Result<Vec<String>> {
+        self.boards.paused()
+    }
+
+    pub fn set_paused(&self, workspace: &str, paused: bool) -> Result<()> {
+        self.boards.set_paused(workspace, paused)
+    }
+
+    pub fn enqueue(
+        &self,
+        ws: &Workspace,
+        board: &str,
+        input: &str,
+        key: Option<&str>,
+    ) -> Result<Task> {
+        check_text(input)?;
+        if !ws.boards.iter().any(|b| b.id == board) {
+            return Err(format!("Unknown board '{board}' in workspace '{}'.", ws.id));
+        }
+        let mut task = Task::new(&ws.id, input);
+        task.board = board.into();
+        self.boards.submit(task, key)
+    }
+
+    pub fn run(&self, ws: &Workspace, agent: &str, input: &str, key: Option<&str>) -> Result<Task> {
+        check_text(input)?;
+        let (factory, worker) = ws
+            .factories
+            .iter()
+            .find_map(|f| f.agents.iter().find(|a| a.id == agent).map(|a| (&f.id, a)))
+            .ok_or_else(|| format!("Unknown agent '{agent}' in workspace '{}'.", ws.id))?;
+        if !worker.enabled {
+            return Err(format!("Agent '{agent}' is disabled."));
+        }
+        let mut task = Task::new(&ws.id, input);
+        task.bind(factory, worker);
+        self.boards.submit(task, key)
+    }
+
+    pub fn decide(
+        &self,
+        workspace: &str,
+        task: &str,
+        action: &str,
+        text: &str,
+        version: u64,
+    ) -> Result<Task> {
+        let mut current = self.task(workspace, task)?;
+        if current.version != version {
+            return Err("Task has changed. Reload before deciding.".into());
+        }
+        current.decide(action, text)?;
+        self.boards.settle(current)
+    }
+
+    /// Process at most one claim. Agent failures become durable task history,
+    /// while storage failures propagate to the worker loop.
+    pub async fn tick(&self, config: &Config, sessions: &Sessions) -> Result<bool> {
+        let Some(mut task) = self.boards.claim(config)? else {
+            return Ok(false);
+        };
+        if task.worker()?.provider == "manual" {
+            task.transition(Status::Answer, "Waiting for a manual answer");
+        } else if let Err(error) = execute(&task, sessions)
+            .await
+            .and_then(|out| task.finish(out))
+        {
+            task.fail(error);
+        }
+        self.boards.settle(task)?;
+        Ok(true)
+    }
+}
+
+async fn execute(task: &Task, sessions: &Sessions) -> Result<String> {
+    let worker = task.worker()?;
+    let mut input = task.input.clone();
+    if !task.feedback.is_empty() {
+        if worker.provider != "mock" {
+            input.push_str("\n\nPrevious draft:\n");
+            input.push_str(&task.output);
+        }
+        input.push_str("\n\nRequested changes:\n");
+        input.push_str(&task.feedback);
+    }
+    if worker.provider == "mock" {
+        return simulate(worker, &input);
+    }
+    let command = sessions
+        .get(&worker.provider)
+        .ok_or_else(|| format!("Session '{}' is unavailable.", worker.provider))?;
+    crate::session::invoke_agent(
+        command,
+        &worker.instructions,
+        &input,
+        &task.workspace,
+        worker,
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests;

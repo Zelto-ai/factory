@@ -164,7 +164,7 @@ async fn execute(cli: &Cli) -> Output {
         Command::Init => {
             let mut f = std::fs::File::create_new(&cli.config)
                 .map_err(|e| format!("{}: {e}", cli.config.display()))?;
-            f.write_all(include_bytes!("../factory.yaml"))
+            f.write_all(include_bytes!("../examples/support/factory.yaml"))
                 .map_err(|e| e.to_string())?;
             return Ok((
                 json!({"path":cli.config}),
@@ -201,6 +201,21 @@ async fn execute(cli: &Cli) -> Output {
                 }
                 ws.push(w);
                 lines.push(format!("{}  /  {}", w.name, w.id));
+                for board in &w.boards {
+                    for t in &board.triggers {
+                        let detail = if t.kind == "schedule" {
+                            format!("{} · {}", t.cron, t.timezone)
+                        } else {
+                            format!("/hooks/{}/{}", w.id, t.id)
+                        };
+                        lines.push(format!(
+                            "  {} · {detail}{} → #{}",
+                            t.kind,
+                            if t.enabled { "" } else { " [off]" },
+                            board.id
+                        ));
+                    }
+                }
                 for f in &w.factories {
                     lines.push(format!("  {}", f.name));
                     for a in &f.agents {

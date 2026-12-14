@@ -12,16 +12,26 @@ export function factoryApi(port, signal) {
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
     throw Error("Use a Factory port between 1 and 65535.");
   }
+  // Keep the validator and its read-only snapshot together per connection.
+  let cached;
   async function request(path, body) {
+    const previous = body ? undefined : cached;
     const res = await fetch(`http://127.0.0.1:${port}/api/v1/${path}`, {
       method: body ? "POST" : "GET",
-      headers: body ? { "Content-Type": "application/json" } : {},
+      headers: body ? { "Content-Type": "application/json" } :
+        previous ? { "If-None-Match": previous.tag } : {},
       body: body && JSON.stringify(body),
       redirect: "error",
       signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
     });
+    if (res.status === 304 && previous) return previous.state;
     if (!res.ok) throw Error(`Factory ${path} failed (HTTP ${res.status}).`);
-    return res.json();
+    const value = await res.json();
+    if (!body) {
+      const tag = res.headers.get("ETag");
+      cached = tag ? { tag, state: value } : undefined;
+    }
+    return value;
   }
   return {
     state: () => request("state"),

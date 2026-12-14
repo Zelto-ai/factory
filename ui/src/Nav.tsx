@@ -35,7 +35,11 @@ function WorkspaceMenu() {
       if (e.target instanceof Node && !ref.current?.contains(e.target)) setShow(false)
     }
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShow(false)
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setShow(false)
+        ref.current?.querySelector('button')?.focus()
+      }
     }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', escape)
@@ -51,13 +55,13 @@ function WorkspaceMenu() {
         aria-expanded={show}
         onClick={() => setShow(!show)}
       >
-        <span className="initial">{workspace.name[0]?.toUpperCase()}</span>
+        <span className="initial" aria-hidden="true" data-initial={workspace.name[0]?.toUpperCase()} />
         <span>{workspace.name}</span>
         <ChevronDown />
       </button>
       {show && (
         <div className="menu panel" onClick={() => setShow(false)}>
-          <h3>Workspaces</h3>
+          <h2>Workspaces</h2>
           {snapshot.config.workspaces.map((ws) => (
             <button key={ws.id} onClick={() => navigate(ws.id)}>
               <Layers />
@@ -90,6 +94,7 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
   }
   return (
     <header>
+      <h1 className="sr-only">{factory.name || workspace.name} · Zelto Factory</h1>
       <div className="brand">
         <svg viewBox="0 0 28 28" aria-hidden="true">
           <path
@@ -120,17 +125,17 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
         <Icon label="Commands" className="mobile-search" onClick={palette}>
           <Search />
         </Icon>
-        <button
-          title={paused ? 'Resume workspace' : 'Pause workspace'}
-          aria-label={paused ? 'Resume workspace' : 'Pause workspace'}
-          className="pause"
-          disabled={busy || !!offline}
-          onClick={pause}
-        >
+        <div className="pause">
           <span className={'lamp ' + (offline ? 'offline' : paused ? 'paused' : '')} />
-          <span>{offline ? 'Offline' : paused ? 'Paused' : 'Live'}</span>
-          {paused ? <Play /> : <Pause />}
-        </button>
+          <span role="status">{offline ? 'Offline' : paused ? 'Paused' : 'Live'}</span>
+          <Icon
+            label={paused ? 'Resume workspace' : 'Pause workspace'}
+            disabled={busy || !!offline}
+            onClick={pause}
+          >
+            {paused ? <Play /> : <Pause />}
+          </Icon>
+        </div>
         <button className="primary" disabled={!!offline || !canRun} onClick={() => open({ kind: 'run' })}>
           <Plus /> New task
         </button>
@@ -145,7 +150,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
   return (
     <nav className="sidebar" aria-label="Workspace">
       <div className="top-links">
-        <button onClick={palette} className="search" aria-label="Commands">
+        <button onClick={palette} className="search" aria-keyshortcuts="Control+K Meta+K">
           <Search />
           Commands<kbd>{shortcut} K</kbd>
         </button>
@@ -163,7 +168,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
       </button>
       <div className="sidebar-scroll">
         <div className="group-title">
-          <h3>Factories</h3>
+          <h2>Factories</h2>
           <Icon label="New factory" onClick={() => open({ kind: 'create', item: 'factory' })}>
             <Plus />
           </Icon>
@@ -180,7 +185,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
           </button>
         ))}
         <div className="group-title">
-          <h3>Workspace boards</h3>
+          <h2>Workspace boards</h2>
           <Icon
             label="New board"
             disabled={!factory.id}
@@ -214,7 +219,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
         {factory.id && (
           <>
             <div className="group-title">
-              <h3>Agents</h3>
+              <h2>Agents</h2>
               <Icon label="New agent" onClick={() => open({ kind: 'create', item: 'agent' })}>
                 <Plus />
               </Icon>
@@ -238,7 +243,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
         {reviews.length > 0 && (
           <>
             <div className="group-title">
-              <h3>Needs attention</h3>
+              <h2>Needs attention</h2>
             </div>
             {reviews.slice(0, 4).map((t) => (
               <button key={t.id} className="nav-item" onClick={() => open({ kind: 'task', id: t.id })}>

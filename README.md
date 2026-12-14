@@ -21,7 +21,7 @@ Open [127.0.0.1:4141](http://127.0.0.1:4141). The starter uses local mock agents
 2. Open the spec draft. Request a change, edit the revised text and approve it.
 3. Follow the handoff from **Approved specs** to Engineering. The developer picks up the reviewed text from the same board.
 4. Open **Resolved** to read the simulated result. It stays queued there because the board has no downstream worker.
-5. Select **Spec writer** and open **Triggers**. Preview a weekday schedule or configure a signed endpoint. Both start disabled.
+5. Select **Spec writer** and open **Triggers**. Preview a weekday schedule or configure a signed endpoint. Both start disabled. Choose a board’s **Triggers** tab to queue incoming events for whichever worker is available.
 
 Press **⌘K** or **Ctrl+K** for commands. Use **B** for boards, **A** for agents, **N** for notes, **P** for freehand drawing and **F** to fit. Drag a connection from a board to an agent to watch it. Connect an agent to more than one board for independent outputs.
 
@@ -43,6 +43,8 @@ factory enqueue -w studio inbox "CSV exports skip the last row" --key ticket-42
 factory work -w studio
 factory tasks -w studio
 ```
+
+The built-in [starter](examples/support/factory.yaml) keeps both agents on the mock provider and disables incoming triggers. Editing the project at the repository root does not change what `factory init` installs.
 
 Inspect a draft with `factory tasks -w studio TASK_ID`. Approve the revision you saw with `factory approve -w studio TASK_ID --version VERSION`. Run `factory work -w studio` again to process the handoff. Add `--json` to automate the same commands. Use `factory serve` for continuous workers and schedules.
 

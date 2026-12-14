@@ -62,6 +62,12 @@ pub struct Task {
 /// human decision on version N-1, and publishes all successors atomically with
 /// completion. A remote provider can use blocked child tasks released on commit.
 pub trait BoardProvider: Send + Sync {
+    /// Optional opaque token covering all visible task and pause changes,
+    /// including commits by other clients. Never reuse after reopening a store.
+    fn revision(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
+
     fn submit(&self, task: Task, key: Option<&str>) -> Result<Task>;
     fn tasks(&self) -> Result<Vec<Task>>;
     fn task(&self, workspace: &str, id: &str) -> Result<Task>;
@@ -201,6 +207,10 @@ impl Runtime {
         Self { boards }
     }
 
+    pub(crate) fn revision(&self) -> Result<Option<String>> {
+        self.boards.revision()
+    }
+
     pub fn tasks(&self) -> Result<Vec<Task>> {
         self.boards.tasks()
     }
@@ -247,9 +257,9 @@ impl Runtime {
         input: &str,
         event: &str,
     ) -> Result<Task> {
-        let (worker, source) = ws
+        let (destination, source) = ws
             .triggers()
-            .find(|(_, t)| t.enabled && t.id == trigger)
+            .find(|(dest, t)| dest.enabled() && t.enabled && t.id == trigger)
             .ok_or("Unknown or disabled trigger.")?;
         if event.trim().is_empty() {
             return Err("Provide a stable delivery ID or schedule slot.".into());
@@ -261,7 +271,16 @@ impl Runtime {
             _ => return Err("Unknown trigger kind.".into()),
         };
         let key = format!("{}:{trigger}:{event}", source.kind);
-        let task = Self::direct(ws, &worker.id, input, &format!("{kind} · {trigger}"))?;
+        let label = format!("{kind} · {trigger}");
+        let task = match destination {
+            crate::model::Destination::Agent(a) => Self::direct(ws, &a.id, input, &label)?,
+            crate::model::Destination::Board(board) => {
+                check_text(input)?;
+                let mut task = Task::new(&ws.id, input, &label);
+                task.board = board.id.clone();
+                task
+            }
+        };
         self.boards.submit(task, Some(&key))
     }
 

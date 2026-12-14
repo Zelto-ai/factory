@@ -1,6 +1,24 @@
-# Start an agent on a timer or event
+# Start work on a timer or incoming event
 
-Each trigger belongs to one agent. It starts a task for that agent even if the agent has no incoming board. The agent's ordinary approvals and output boards still apply. A trigger ID must be unique in its workspace.
+Open **Triggers** on either a board or an agent. Add a schedule, webhook or Slack source, configure it, then enable it. New canvas triggers start paused. Each ID must be unique across boards and agents in the workspace.
+
+- **Board** creates an unassigned task, even when the queue has no available worker. The first eligible agent claims it. A shared board has one set of triggers across every factory where it appears.
+- **Agent** starts a task assigned to that agent even without an incoming board. Its review and output rules still apply.
+
+For example, to put Slack messages on the Support inbox, edit the existing inbox entry under `workspaces[].boards`. Replace the example channel ID and follow the Slack setup below.
+
+```yaml
+- id: inbox
+  name: Support inbox
+  triggers:
+    - id: inbox-slack
+      kind: slack
+      channel: C01234567
+      secret_env: FACTORY_HOOK_INBOX_SLACK
+      enabled: false
+```
+
+Set the example endpoint to `/hooks/studio/inbox-slack`. Configure a source only once for a given route. Two different trigger IDs represent two independent deliveries. A paused workspace still accepts signed events, but new claims and schedules wait for resume.
 
 The [starter](../factory.yaml) gives the `writer` agent in `studio` two disabled triggers. Start by validating and inspecting the definition.
 

@@ -81,6 +81,7 @@ export class Factory {
   readonly #url: string;
   readonly #fetch: typeof globalThis.fetch;
   readonly #timeout: number;
+  #cached?: { tag: string; state: State };
 
   constructor(options: FactoryOptions = {}) {
     this.#url = (options.baseUrl ?? "http://127.0.0.1:4141").replace(
@@ -93,13 +94,19 @@ export class Factory {
 
   async #request<T>(command?: Command, signal?: AbortSignal): Promise<T> {
     const url = this.#url + (command ? "/api/v1/command" : "/api/v1/state");
+    const previous = command ? undefined : this.#cached;
     const response = await this.#fetch(url, {
       method: command ? "POST" : "GET",
-      headers: command ? { "Content-Type": "application/json" } : undefined,
+      headers: command
+        ? { "Content-Type": "application/json" }
+        : previous
+          ? { "If-None-Match": previous.tag }
+          : undefined,
       body: command ? JSON.stringify(command) : undefined,
       signal: deadline(this.#timeout, signal),
       redirect: "error",
     });
+    if (response.status === 304 && previous) return previous.state as T;
     const body = await response.text();
     let data;
     try {
@@ -116,6 +123,10 @@ export class Factory {
         response.status,
       );
     }
+    if (!command) {
+      const tag = response.headers.get("ETag");
+      this.#cached = tag ? { tag, state: data } : undefined;
+    }
     return data;
   }
 
@@ -127,8 +138,9 @@ export class Factory {
     return this.#request(command, signal);
   }
 
-  state(signal?: AbortSignal): Promise<State> {
-    return this.#request(undefined, signal);
+  async state(signal?: AbortSignal): Promise<State> {
+    // Never let a caller mutate the private snapshot behind the validator.
+    return structuredClone(await this.#request<State>(undefined, signal));
   }
 
   schema() {
@@ -152,7 +164,7 @@ export class Factory {
   async edit(
     change: (draft: ConfigInput) => void | Promise<void>,
   ): Promise<Config> {
-    const { config: base } = await this.state();
+    const { config: base } = await this.#request<State>();
     const draft = structuredClone(base);
     await change(draft);
     return this.save(base, draft);
@@ -170,7 +182,7 @@ export class Factory {
   }
 
   async task(ref: TaskRef, signal?: AbortSignal) {
-    const { tasks } = await this.state(signal);
+    const { tasks } = await this.#request<State>(undefined, signal);
     const task = tasks.find(
       (t) => t.workspace === ref.workspace && t.id === ref.id,
     );
@@ -178,7 +190,7 @@ export class Factory {
       throw new FactoryError(
         `Unknown task '${ref.id}' in workspace '${ref.workspace}'.`,
       );
-    return task;
+    return structuredClone(task);
   }
 
   /** Poll up to 30s by default. A board without a consumer can stay queued indefinitely. */

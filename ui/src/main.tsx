@@ -1,12 +1,13 @@
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import { AlertCircle, CheckCircle2, LoaderCircle, X } from 'lucide-react'
 import '@xyflow/react/dist/style.css'
 import './style.css'
-import type { Factory, Snapshot } from './api'
+import type { Factory, Snapshot, Workspace } from './api'
 import { Canvas, fit } from './Canvas'
 import { EditorContext, type Editor, type Panel, type Selection, type Tool } from './editor'
+import { selectionFromHash, selectionHash } from './location'
 import { position, stations } from './graph'
 import { Header, Palette, Sidebar } from './Nav'
 import { MobileOverview } from './MobileOverview'
@@ -15,6 +16,7 @@ import { describe, useFactory } from './store'
 import { Icon } from './controls'
 
 const empty: Factory = { id: '', name: '', layout: {}, agents: [] }
+const unavailableWorkspace: Workspace = { id: '', name: 'Unavailable', boards: [], factories: [] }
 const narrow = () => matchMedia('(max-width: 880px)').matches
 const shortcuts: Record<string, Tool> = {
   v: 'select',
@@ -28,11 +30,12 @@ const shortcuts: Record<string, Tool> = {
 
 function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; snapshot: Snapshot }) {
   const flow = useReactFlow()
-  const [selection, setSelection] = useState<Selection>()
   const { config } = snapshot
-  const workspace = config.workspaces.find((w) => w.id === selection?.workspace) ?? config.workspaces[0]
-  const factory =
-    workspace.factories.find((f) => f.id === selection?.factory) ?? workspace.factories[0] ?? empty
+  const [selection, setSelection] = useState<Selection>(() => selectionFromHash(location.hash, config))
+  const workspace = config.workspaces.find((w) => w.id === selection.workspace) ?? unavailableWorkspace
+  const factory = workspace.factories.find((f) => f.id === selection.factory) ?? empty
+  const unavailable = !workspace.id || (selection.factory !== undefined && !factory.id)
+  const previousFocus = useRef<HTMLElement | SVGElement | null>(null)
   const paused = snapshot.paused.includes(workspace.id)
   const tasks = useMemo(
     () => snapshot.tasks.filter((t) => t.workspace === workspace.id).sort((a, b) => b.updated - a.updated),
@@ -70,7 +73,20 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     edits.current = false
     return true
   }
+  // Restore focus as soon as the inspector unmounts. Waiting for an animation
+  // frame could steal focus from the next node or connection a user selects.
+  useLayoutEffect(() => {
+    if (panel) return
+    previousFocus.current?.focus({ preventScroll: true })
+    previousFocus.current = null
+  }, [panel])
   function display(next?: Panel) {
+    if (
+      !panel &&
+      next &&
+      (document.activeElement instanceof HTMLElement || document.activeElement instanceof SVGElement)
+    )
+      previousFocus.current = document.activeElement
     setPanel(next)
     if (next) setTool('select')
     if (narrow()) setSidebar(false)
@@ -79,13 +95,44 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     if (next && JSON.stringify(next) === JSON.stringify(panel)) return
     if (canLeave()) display(next)
   }
-  function navigate(ws: string, id?: string, next?: Panel) {
-    if (!canLeave()) return
-    if (ws !== workspace.id) store.clearHistory()
-    setSelection({ workspace: ws, factory: id })
+  function visit(target: Selection, next?: Panel) {
+    if (target.workspace !== workspace.id) store.clearHistory()
+    setSelection(target)
+    setPalette(false)
     setTool('select')
     display(next)
   }
+  function navigate(ws: string, id?: string, next?: Panel) {
+    if (!canLeave()) return
+    const target = {
+      workspace: ws,
+      factory: id || config.workspaces.find((w) => w.id === ws)?.factories[0]?.id,
+    }
+    const hash = selectionHash(target)
+    if (hash !== location.hash) history.pushState(null, '', hash)
+    visit(target, next)
+  }
+  useEffect(() => {
+    // Pin default selections too, so reordering the YAML never redirects a reload.
+    if (!unavailable) {
+      const hash = selectionHash(selection)
+      if (location.hash !== hash) history.replaceState(null, '', hash)
+    } else {
+      setPanel(undefined)
+      setPalette(false)
+    }
+  }, [selection, unavailable])
+  useEffect(() => {
+    function changed() {
+      if (!canLeave()) {
+        history.replaceState(null, '', selectionHash(selection))
+        return
+      }
+      visit(selectionFromHash(location.hash, config))
+    }
+    window.addEventListener('hashchange', changed)
+    return () => window.removeEventListener('hashchange', changed)
+  })
   function panTo(id: string) {
     if (narrow()) return
     requestAnimationFrame(() => {
@@ -179,9 +226,10 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (palette || e.defaultPrevented) return
+      if (unavailable || palette || e.defaultPrevented) return
       if (e.key === 'Escape') {
-        if (tool !== 'select') setTool('select')
+        if (narrow() && sidebar) setSidebar(false)
+        else if (tool !== 'select') setTool('select')
         else open()
         return
       }
@@ -223,6 +271,19 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     }
   })
 
+  if (unavailable)
+    return (
+      <main className="loading recovery">
+        <AlertCircle />
+        <h1>{workspace.id ? 'Factory unavailable' : 'Workspace unavailable'}</h1>
+        <p>The requested destination is missing from this definition. Choose where to continue.</p>
+        {config.workspaces.map((ws) => (
+          <button className="secondary" key={ws.id} onClick={() => navigate(ws.id)}>
+            Open {ws.name} <span className="meta">{ws.id}</span>
+          </button>
+        ))}
+      </main>
+    )
   const context: Editor = {
     ...store,
     history(direction) {
@@ -263,8 +324,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
               <Sidebar hide={() => setSidebar(false)} />
             </>
           )}
-          <Canvas key={editorId} />
-          {phone && <MobileOverview />}
+          <Canvas key={editorId} inert={Boolean((phone && panel) || (narrow() && sidebar))} />
+          {phone && <MobileOverview inert={!!panel || sidebar} />}
           {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
         </main>
         {palette && <Palette close={() => setPalette(false)} />}

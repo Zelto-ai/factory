@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, Clock3, Hash, Plus, Trash2, Webhook } from 'lucide-react'
 import { request, type Trigger } from './api'
-import { useEditor } from './editor'
+import { useEditor, type TriggerOwner } from './editor'
 import { scheduleLabel } from './Stations'
 import { CopyText, Toggle } from './controls'
 import { uniqueId } from './graph'
@@ -201,21 +201,25 @@ function WebhookFields({ value, update }: FieldProps) {
 export function Triggers({
   triggers,
   setTriggers,
-  agentId,
+  owner,
   initial,
 }: {
   initial?: string
   triggers: Trigger[]
   setTriggers: (next: Trigger[]) => void
-  agentId: string
+  owner: TriggerOwner
 }) {
   const { workspace } = useEditor()
   const [expanded, setExpanded] = useState<number | undefined>(() =>
     initial ? triggers.findIndex((t) => t.id === initial) : undefined,
   )
   function add(kind: Trigger['kind']) {
-    const taken = workspace.factories.flatMap((f) => f.agents.flatMap((a) => a.triggers))
-    const id = uniqueId(agentId + '-' + kind, [...taken, ...triggers], kind)
+    const taken = [
+      ...workspace.factories.flatMap((f) => f.agents.flatMap((a) => a.triggers)),
+      ...workspace.boards.flatMap((b) => b.triggers ?? []),
+      ...triggers,
+    ]
+    const id = uniqueId(owner.id + '-' + kind, taken, kind)
     setExpanded(triggers.length)
     setTriggers([
       ...triggers,
@@ -236,7 +240,12 @@ export function Triggers({
   }
   return (
     <section className="trigger-list">
-      <p>Triggers start a task directly on this agent, even without a board. New triggers start paused.</p>
+      <p>
+        {owner.kind === 'board'
+          ? 'Events create a task on this workspace board. One available agent claims it, even if multiple factories watch the board.'
+          : 'Triggers start a task directly on this agent, even without a board.'}{' '}
+        New triggers start paused.
+      </p>
       {triggers.map((trigger, i) => {
         const TypeIcon = kinds[trigger.kind].icon
         const update = (patch: Partial<Trigger>) => change(i, patch)

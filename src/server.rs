@@ -9,7 +9,7 @@ use axum::{
     routing::{get, post},
 };
 use factory::{
-    service::{Action, Service, now},
+    service::{Action, Service, StateRead, now},
     triggers::{self, Delivery},
 };
 use serde_json::{Value, json};
@@ -21,8 +21,31 @@ type ApiError = (StatusCode, Json<Value>);
 fn bad(error: String) -> ApiError {
     (StatusCode::BAD_REQUEST, Json(json!({"error":error})))
 }
-async fn state(State(app): State<Shared>) -> Result<Json<Value>, ApiError> {
-    app.state().map(Json).map_err(bad)
+async fn state(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
+    state_response(&app, &headers, now())
+}
+
+fn state_response(app: &Service, headers: &HeaderMap, at: i64) -> Result<Response, ApiError> {
+    let matches = |token: &str| {
+        let quoted = format!("\"{token}\"");
+        headers
+            .get_all(header::IF_NONE_MATCH)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .map(str::trim)
+            .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == quoted)
+    };
+    let (mut response, revision) = match app.conditional_state(at, matches).map_err(bad)? {
+        StateRead::Unchanged(tag) => (StatusCode::NOT_MODIFIED.into_response(), Some(tag)),
+        StateRead::Fresh { body, revision } => (Json(body).into_response(), revision),
+    };
+    if let Some(token) = revision {
+        response
+            .headers_mut()
+            .insert(header::ETAG, format!("W/\"{token}\"").parse().unwrap());
+    }
+    Ok(response)
 }
 async fn command(
     State(app): State<Shared>,
@@ -52,7 +75,7 @@ async fn hook(
     let ws = cfg.workspace(&workspace).map_err(|_| unavailable())?;
     let (_, t) = ws
         .triggers()
-        .find(|(a, t)| a.enabled && t.id == id)
+        .find(|(dest, t)| dest.enabled() && t.id == id)
         .ok_or_else(unavailable)?;
     match triggers::receive(&ws.id, t, &headers, &body, now())
         .map_err(|(status, e)| (status, Json(json!({"error":e}))))?
@@ -164,4 +187,69 @@ pub async fn serve(service: Service, port: u16, workers: u8) -> Result<(), Strin
         })
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[tokio::test]
+    async fn state_validators_track_http_external_file_clock_and_restart_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("factory.yaml");
+        let yaml = "version: 1\nworkspaces: [{id: test, name: Demo}]\n";
+        fs::write(&path, yaml).unwrap();
+        let app = Service::open(&path).unwrap();
+        let other = Service::open(&path).unwrap();
+        let at = 1_800_000_000;
+        let mut headers = HeaderMap::new();
+        let refresh = |service: &Service, headers: &mut HeaderMap, time| {
+            let response = state_response(service, headers, time).unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let tag = response.headers()[header::ETAG].clone();
+            assert_ne!(headers.get(header::IF_NONE_MATCH), Some(&tag));
+            headers.insert(header::IF_NONE_MATCH, tag);
+        };
+        refresh(&app, &mut headers, at);
+        let response = state_response(&app, &headers, at + 59).unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(
+            response.headers()[header::ETAG],
+            headers[header::IF_NONE_MATCH]
+        );
+        assert!(
+            axum::body::to_bytes(response.into_body(), 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        app.runtime.set_paused("test", true).unwrap();
+        refresh(&app, &mut headers, at);
+        other.runtime.set_paused("test", false).unwrap();
+        refresh(&app, &mut headers, at);
+        fs::write(&path, yaml.replace("Demo", "Live")).unwrap();
+        refresh(&app, &mut headers, at);
+        refresh(&app, &mut headers, at + 60);
+        let reopened = Service::open(&path).unwrap();
+        refresh(&reopened, &mut headers, at + 60);
+        fs::write(&path, "invalid").unwrap();
+        assert!(state_response(&reopened, &headers, at + 60).is_err());
+    }
+
+    #[test]
+    fn concurrent_change_suppresses_the_validator_for_a_mixed_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("factory.yaml");
+        fs::write(&path, "version: 1\nworkspaces: [{id: test, name: Demo}]\n").unwrap();
+        let app = Service::open(&path).unwrap();
+        let read = app
+            .conditional_state(now(), |_| {
+                app.runtime.set_paused("test", true).unwrap();
+                false
+            })
+            .unwrap();
+        assert!(matches!(read, StateRead::Fresh { revision: None, .. }));
+    }
 }

@@ -151,3 +151,36 @@ test("transport errors and malformed responses are explicit", async () => {
   );
   await assert.rejects(down.state(), { status: 503, message: "Unavailable" });
 });
+
+test("conditional reads isolate callers from cached state and drop old validators", async () => {
+  const sent = [];
+  const client = new Factory({
+    fetch: async (_, options) => {
+      sent.push(new Headers(options.headers).get("If-None-Match"));
+      if (options.method === "POST") return Response.json({ paused: true });
+      if ([2, 3].includes(sent.length))
+        return new Response(null, { status: 304 });
+      return Response.json(
+        { tasks: [draft] },
+        { headers: sent.length === 1 ? { ETag: 'W/"first"' } : {} },
+      );
+    },
+  });
+  const first = await client.state();
+  first.tasks[0].output = "local edit";
+  const second = await client.task(draft);
+  assert.equal(second.output, "spec");
+  second.output = "another local edit";
+  assert.deepEqual(await client.waitFor(draft), draft);
+  await client.workspace("demo").pause();
+  await client.state();
+  await client.state();
+  assert.deepEqual(sent, [
+    null,
+    'W/"first"',
+    'W/"first"',
+    null,
+    'W/"first"',
+    null,
+  ]);
+});

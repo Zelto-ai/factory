@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from 'react'
+import { useState, type KeyboardEvent, type PointerEvent } from 'react'
 import {
   Background,
   BackgroundVariant,
@@ -46,7 +46,8 @@ const tools: [Tool, LucideIcon, string, string][] = [
 export const fit = { maxZoom: 1.2, padding: { x: '7%', top: '14%', bottom: '24%' } } as const
 
 function Toolbar() {
-  const { tool, setTool, graph, canUndo, canRedo, history, busy, change, notify } = useEditor()
+  const { tool, setTool, graph, canUndo, canRedo, history, busy, change, notify, open, nextPosition } =
+    useEditor()
   const flow = useReactFlow()
   const { zoom } = useViewport()
   const active = tools.find(([key]) => key === tool)!
@@ -67,7 +68,19 @@ function Toolbar() {
             key={id}
             label={name + ' (' + shortcut + ')'}
             aria-pressed={tool === id}
-            onClick={() => setTool(tool === id ? 'select' : id)}
+            onClick={(event) => {
+              if (event.detail === 0) {
+                if (id === 'agent' || id === 'board') {
+                  open({ kind: 'create', item: id })
+                  return
+                }
+                if (id === 'note' || id === 'text') {
+                  open({ kind: 'annotation', type: id, at: nextPosition() })
+                  return
+                }
+              }
+              setTool(tool === id ? 'select' : id)
+            }}
           >
             <Symbol />
           </Icon>
@@ -173,7 +186,7 @@ function ports(source: Point, target: Point) {
   return dy > 0 ? [Position.Bottom, Position.Top] : [Position.Top, Position.Bottom]
 }
 
-export function Canvas() {
+export function Canvas({ inert }: { inert: boolean }) {
   const { graph, tasks, panel, open, tool, setTool, change, busy, notify, factory } = useEditor()
   const flow = useReactFlow()
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>()
@@ -227,9 +240,43 @@ export function Canvas() {
     else open({ kind: 'annotation', id: item.annotation.id })
   }
 
+  function key(e: KeyboardEvent<HTMLDivElement>) {
+    if (!(e.target instanceof Element) || e.altKey || e.ctrlKey || e.metaKey) return
+    const id = e.target.getAttribute('data-id')
+    if (!id) return
+    const node = graph.nodes.has(id)
+    if (e.key === 'Enter' || e.key === ' ') {
+      const edge = edges.find((item) => item.id === id)
+      if (!node && !edge) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (edge) open({ kind: 'wire', wire: { from: edge.source, to: edge.target } })
+      else inspect(id)
+      return
+    }
+    if (!node || tool !== 'select' || busy) return
+    const offsets: Record<string, [number, number]> = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    }
+    const delta = offsets[e.key]
+    if (!delta) return
+    e.preventDefault()
+    e.stopPropagation()
+    const point = moving(id)
+    const step = e.shiftKey ? 50 : 10
+    void change((f) => position(f, id, { x: point.x + delta[0] * step, y: point.y + delta[1] * step }))
+  }
   return (
-    <div className={'canvas tool-' + tool} aria-label="Factory canvas">
+    <div inert={inert} className={'canvas tool-' + tool} aria-label="Factory canvas" onKeyDownCapture={key}>
       <ReactFlow<FlowStation>
+        ariaLabelConfig={{
+          'node.a11yDescription.default':
+            'Press Enter to inspect. Move a selected item with the arrow keys. Hold Shift for larger steps.',
+          'edge.a11yDescription.default': 'Press Enter to inspect this connection.',
+        }}
         fitView
         fitViewOptions={fit}
         minZoom={0.15}

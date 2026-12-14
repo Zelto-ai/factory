@@ -57,3 +57,7 @@ Set `FACTORY_SESSIONS` to an absolute path outside your project containing a JSO
 Only enable trusted commands for reviewed workflows. A worker inherits your OS permissions and environment except for FACTORY_HOOK_* signing keys. A review holds output delivery and cannot undo actions the command has already taken. Keep untrusted message content out of shell arguments. Use the mock or manual provider for untrusted examples.
 
 A trusted adapter can print `FACTORY_ERROR: ` followed by a short user-facing diagnostic as its first stderr line and exit with nonzero status. Keep it under 500 bytes and free of secrets. Other stderr output is drained and discarded. Local process timeouts cannot guarantee cancellation of remote work. The [T3 adapter](../integrations/t3/README.md) keeps private receipts so an operator can check interrupted attempts before retrying.
+
+## Conditional state reads
+
+For repeated GETs, keep the weak ETag from the last successful state response and send it as If-None-Match. A 304 has no body. Reuse the snapshot you already have. On a fresh 200 replace your snapshot and discard the previous validator if the new response has none. The server invalidates on configuration changes, task writes, other processes committing changes, restart and minute boundaries for schedules. The editor, SDK and Board bridge handle these reads automatically. A fresh snapshot still includes complete history.

@@ -81,3 +81,7 @@ cargo test --locked
 The visual handoffs and human checkpoints were inspired by Agustin Suarez's [Factory Floor](https://github.com/S4M3R/factory-floor).
 
 [MIT license](LICENSE)
+
+## Vercel Board
+
+The optional [Board bridge](integrations/vercel-board/README.md) claims text tasks from a Vercel Board channel, waits through Factory reviews and posts results to explicitly mapped output channels. Test the complete round trip locally with `cargo build --locked`, then `npm ci && npm test && npm run smoke` from `integrations/vercel-board` using Node 24. The Rust engine continues to own local task state.

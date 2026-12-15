@@ -445,6 +445,7 @@ impl Service {
                         a.environment,
                         a.instructions,
                         a.outputs,
+                        a.agent_routing,
                         ws.boards
                             .iter()
                             .filter(|b| b.review && a.outputs.contains(&b.id))

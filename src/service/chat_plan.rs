@@ -14,6 +14,7 @@ Use only these operations, at most 64. Use stable existing IDs exactly. New IDs 
 {"op":"add_board","id":"ideas","name":"Ideas"}
 {"op":"add_board","id":"drafts","name":"Drafts","factory":"editorial","review":true}
 {"op":"set_board_review","id":"ideas","review":true}
+Use agentRouting:true on add_agent or update_agent for selective delivery or separate tasks per channel. Omit it for broadcast. Describe each channel’s purpose in the instructions.
 Reviews happen exclusively on channels (boards). Use review:true on the relevant output board whenever a human should approve, edit or reject work before pickup or publishing. Never create an agent just to approve work. One shared board can collect many researchers' outputs. Connect the next agent directly to that reviewed board. Use set_board_review for an existing board. Never turn off review unless explicitly asked. Leave user subscriptions to workspace members.
 {"op":"detach_board","factory":"editorial","id":"ideas"}
 {"op":"place_board","factory":"editorial","id":"ideas"}
@@ -77,6 +78,8 @@ enum Change {
         watches: Vec<String>,
         #[serde(default)]
         outputs: Vec<String>,
+        #[serde(rename = "agentRouting")]
+        agent_routing: Option<bool>,
         approval: Option<bool>,
     },
     UpdateAgent {
@@ -84,6 +87,8 @@ enum Change {
         instructions: Option<String>,
         watches: Option<Vec<String>>,
         outputs: Option<Vec<String>>,
+        #[serde(rename = "agentRouting")]
+        agent_routing: Option<bool>,
         approval: Option<bool>,
     },
     Rename {
@@ -216,7 +221,7 @@ pub fn context(ws: &Workspace) -> Value {
             if !push(
                 "agents",
                 json!({"id":a.id,"name":short(&a.name),"factory":f.id,"provider":provider,
-                "watches":a.watches,"outputs":a.outputs,"enabled":a.enabled,"protected":locked(a,&protected)}),
+                "watches":a.watches,"outputs":a.outputs,"agentRouting":a.agent_routing,"enabled":a.enabled,"protected":locked(a,&protected)}),
             ) {
                 break 'agents;
             }
@@ -499,6 +504,7 @@ impl Change {
                 instructions,
                 watches,
                 outputs,
+                agent_routing,
                 approval,
             } => {
                 crate::engine::check_text(&instructions)?;
@@ -510,7 +516,7 @@ impl Change {
                     instructions,
                     watches,
                     outputs,
-
+                    agent_routing: agent_routing.unwrap_or_default(),
                     ..Default::default()
                 };
                 if !local(&a) {
@@ -533,7 +539,15 @@ impl Change {
                     a.id,
                     f.id,
                     links(&a.watches),
-                    links(&a.outputs),
+                    format_args!(
+                        "{}{}",
+                        links(&a.outputs),
+                        if a.agent_routing {
+                            " (agent chooses)"
+                        } else {
+                            ""
+                        }
+                    ),
                     legacy
                 );
                 assign_avatar(&ws.id, f, &a.id)?;
@@ -545,6 +559,7 @@ impl Change {
                 instructions,
                 watches,
                 outputs,
+                agent_routing,
                 approval,
             } => {
                 let a = editable(ws, &id, protected)?;
@@ -557,6 +572,17 @@ impl Change {
                 if let Some(inputs) = watches.filter(|v| v != &a.watches) {
                     changes.push(format!("inputs {}", links(&inputs)));
                     a.watches = inputs;
+                }
+                if let Some(mode) = agent_routing.filter(|v| *v != a.agent_routing) {
+                    a.agent_routing = mode;
+                    changes.push(
+                        if mode {
+                            "let agent choose destinations"
+                        } else {
+                            "copy to every output"
+                        }
+                        .into(),
+                    );
                 }
                 if let Some(out) = outputs.filter(|v| v != &a.outputs) {
                     changes.push(format!("outputs {}", links(&out)));
@@ -894,6 +920,19 @@ mod tests {
         .unwrap();
         assert!(after.factories[1].layout["positions"]["board:ideas"]["x"].is_number());
         assert_eq!(after.factories[0].layout, before.factories[0].layout);
+    }
+
+    #[test]
+    fn proposes_routing_as_an_explicit_agent_change() {
+        let ws = sample();
+        let id = ws.agents().next().unwrap().id.clone();
+        let (_, summary, draft) = propose(
+            &ws,
+            &reply(json!([{"op":"update_agent","id":id,"agentRouting":true}])),
+        )
+        .unwrap();
+        assert!(draft.agent(&id).unwrap().agent_routing);
+        assert!(summary[0].contains("choose destinations"));
     }
 
     #[test]

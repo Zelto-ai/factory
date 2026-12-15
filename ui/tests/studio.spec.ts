@@ -1960,3 +1960,33 @@ test('previously blocked T3 revision can be sent with saved feedback and no extr
   await expect(button(p, 'Send back')).toBeEnabled()
   await expect(p.getByLabel('What should change?')).toHaveValue(feedback)
 })
+
+test('agent routing sends only the chosen task and leaves unselected channels alone', async ({
+  studio: p,
+}) => {
+  const writer = p
+    .getByTestId('rf__node-agent:writer')
+    .getByRole('button', { name: 'Spec writer', exact: true })
+  await writer.click()
+  await p.getByLabel('Instructions').fill('{{input}}')
+  await button(p, 'Boards').click()
+  await button(p, 'Output to Resolved').click()
+  const routing = p.getByRole('switch', { name: /Let the agent choose outputs/ })
+  await expect(routing).not.toBeChecked()
+  await routing.click()
+  await button(p, 'Save agent').click()
+  await expect(inspector(p)).toHaveCount(0)
+  await p.reload()
+  await writer.click()
+  await button(p, 'Boards').click()
+  await expect(routing).toBeChecked()
+  await button(p, 'Close panel').click()
+  await button(p, 'New task').click()
+  await p
+    .getByRole('textbox', { name: 'Task' })
+    .fill(JSON.stringify({ summary: 'Done', tasks: [{ board: 'resolved', text: 'Only the report' }] }))
+  await button(p, 'Add task').click()
+  await expect(inspector(p).getByText('Run summary')).toBeVisible()
+  await expect(inspector(p).locator('.handoff')).toHaveCount(1)
+  await expect(inspector(p).locator('.handoff')).toContainText('Only the report')
+})

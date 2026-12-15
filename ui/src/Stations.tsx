@@ -187,7 +187,10 @@ function AgentDisc({ agent }: { agent: Agent }) {
   const { factory, panel, tasks, open, paused, workspace } = useEditor()
   const viewer = useViewer(workspace.id)
   const work = tasks.filter((t) => t.agent === agent.id)
-  const attention = work.find(needsAttention)
+  // An older failure stays in Runs after a later attempt succeeds.
+  const attention =
+    work.find((t) => t.status === 'answer' || t.status === 'review') ??
+    (work[0]?.status === 'failed' ? work[0] : undefined)
   const running = work.some((t) => t.status === 'running')
   const status = !agent.enabled || paused ? 'Paused' : running ? 'Running' : ''
   const schedule = agent.triggers.find((t) => t.kind === 'schedule')

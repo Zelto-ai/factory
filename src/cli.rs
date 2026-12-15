@@ -643,7 +643,9 @@ async fn execute(cli: &Cli) -> Output {
                             },
                             a.id,
                             a.provider,
-                            if a.outputs.is_empty() {
+                            if a.agent_routing {
+                                format!("agent chooses from [{}]", a.outputs.join(", "))
+                            } else if a.outputs.is_empty() {
                                 "done".to_string()
                             } else {
                                 a.outputs.join(", ")
@@ -1423,7 +1425,15 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
             task.attempt
         ));
         if !worker.outputs.is_empty() {
-            lines.push(format!("Outputs  {}", worker.outputs.join(", ")));
+            lines.push(format!(
+                "{}  {}",
+                if worker.agent_routing {
+                    "Available outputs"
+                } else {
+                    "Outputs"
+                },
+                worker.outputs.join(", ")
+            ));
         }
         if task.status == Status::Answer {
             lines.push(format!(
@@ -1484,7 +1494,9 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
             }
         }
         Status::Completed if task.snapshot.as_ref().is_some_and(|a| !a.outputs.is_empty()) => {
-            lines.push("\nHandoffs".into());
+            if task.snapshot.as_ref().is_some_and(|a|a.agent_routing) && task.deliveries.is_empty() {
+                lines.push("\nNo tasks sent.".into());
+            } else {lines.push("\nHandoffs".into());}
             for child in app.runtime.tasks()?.iter().filter(|t| t.workspace == ws.id && t.parent == task.id) {
                 lines.push(format!("#{} · {} · {command} tasks {}",child.board,status(child.status),child.id));
             }

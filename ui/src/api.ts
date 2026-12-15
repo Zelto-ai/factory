@@ -31,6 +31,7 @@ export interface Agent extends Named {
   environment: string
   watches: string[]
   outputs: string[]
+  agentRouting?: boolean
   enabled: boolean
   triggers: Trigger[]
 }
@@ -59,6 +60,8 @@ export interface Task {
   assignee?: string
   parent: string
   revision_of?: string
+  deliveries?: { board: string; text: string }[]
+  destinations?: Record<string, string>
   feedback: string
   created: number
   updated: number

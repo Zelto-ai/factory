@@ -57,7 +57,7 @@ export function AgentGuide({
         <ArrowRight />
         <button type="button" title={to} onClick={() => go('Boards')}>
           <Send />
-          <small>Send to</small>
+          <small>{agent.agentRouting ? 'Choose from' : 'Send to'}</small>
           <span>{to}</span>
         </button>
       </div>
@@ -70,7 +70,9 @@ export function AgentGuide({
               ? 'Press ▶ to run once. For automatic runs, watch a board or enable a schedule or webhook.'
               : !agent.outputs.length
                 ? 'Open Boards and choose an output to pass work to another agent.'
-                : 'Watch a board to pick up tasks. Each output gets a copy. Use Runs to check the result.'}
+                : agent.agentRouting
+                  ? 'The agent picks destinations for each task. Open Runs to see what it sent.'
+                  : 'Watch a board to pick up tasks. Each output gets a copy. Use Runs to check the result.'}
       </p>
     </details>
   )

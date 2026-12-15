@@ -85,7 +85,7 @@ export function SendBack({ run, failed }: { run: Task; failed?: Task }) {
             )}
             {!!agent?.outputs.length && (
               <small>
-                Outputs to{' '}
+                {agent.agentRouting ? 'Agent chooses from ' : 'Outputs to '}
                 {agent.outputs
                   .map((id) => '#' + (workspace.boards.find((b) => b.id === id)?.name ?? id))
                   .join(', ')}

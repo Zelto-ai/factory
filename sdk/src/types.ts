@@ -35,6 +35,7 @@ export interface Agent {
   environment: string;
   watches: string[];
   outputs: string[];
+  agentRouting?: boolean;
   enabled: boolean;
   triggers: Trigger[];
 }
@@ -155,6 +156,8 @@ export interface Task {
   factory: string;
   parent: string;
   revision_of?: string;
+  deliveries?: { board: string; text: string }[];
+  destinations?: Record<string, string>;
   input: string;
   output: string;
   feedback: string;

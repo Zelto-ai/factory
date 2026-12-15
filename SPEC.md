@@ -13,6 +13,7 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 | instructions | Up to 64 KiB. Mock mode replaces every `{{input}}` or appends the input. |
 | model, repo, environment | Optional execution metadata for the selected provider |
 | runtimeMode | Optional T3 Code execution mode. Defaults to `approval-required`. The other choices are `auto-accept-edits`, `auto` and `full-access`, subject to [host authorization](integrations/t3/README.md#agent-permissions). Existing definitions and task snapshots need no migration. |
+| agentRouting | Optional boolean. When true, the agent chooses the destinations and text for each task. Defaults to false for broadcast. |
 | watches, outputs | Lists of workspace board IDs. An empty watch list allows direct starts only. |
 | enabled | Defaults to true. |
 | triggers | Optional list of scheduled or signed event sources |
@@ -20,6 +21,20 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 A schedule has an ID, `kind: schedule`, a five-field `cron`, IANA `timezone` (UTC by default) and optional `task`. A `webhook` or `slack` trigger references a secret by environment variable name beginning with `FACTORY_HOOK_`. Slack also requires a channel ID. Each trigger can be disabled independently with `enabled: false`.
 
 Automatic cycles, duplicate wires, missing boards and unknown fields are errors. Each reviewed channel accepts an edited approval or a rejection. Multiple output boards create independent tasks. A board without a watcher holds work until a consumer is available.
+
+## Selective delivery
+
+Open the agent’s **Boards** tab, connect its allowed outputs and enable **Let the agent choose outputs**. Describe when to use each channel in the instructions. For example, send completed changes to the report channel and send a focused question to the help channel only when a decision is needed. A run may do both. Existing agents continue copying results to all connected outputs. No migration is required. Already bound runs keep their original settings.
+
+Set `agentRouting: true` on the agent in YAML and run `factory validate` and `factory plan`. The same setting is available through `factory command` with the save action, MCP `factory_save` and SDK `client.edit`. Use the current config as the save base. Inspect the summary and deliveries with `factory tasks -w WORKSPACE TASK --json`.
+
+Factory supplies the connected IDs and names to the worker. Templates must generate this JSON themselves. The summary stays on the run. Only each task’s text goes to its channel.
+
+```json
+{"summary":"Updated title. Waiting for verification.","tasks":[{"board":"seo-results","text":"Updated the homepage title and verified the preview."},{"board":"i-need-a-human","text":"Can you confirm which domain to use for analytics?"}]}
+```
+
+A run can send zero to 32 tasks within the 64 KiB response limit. Multiple distinct tasks can go to one channel. Invalid JSON, blank text, repeated identical tasks on one channel or an unconnected destination fail the run before any handoffs. Each destination applies its own review policy. Channel delivery is atomic with completion. External actions the agent already took cannot be rolled back.
 
 ## Upgrading old workers
 

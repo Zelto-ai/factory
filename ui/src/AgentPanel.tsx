@@ -282,6 +282,22 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                   Outputs {value.outputs.length}
                 </span>
               </div>
+              <Toggle
+                label="Let the agent choose outputs"
+                checked={!!value.agentRouting}
+                onChange={(agentRouting) => update({ agentRouting })}
+                hint={
+                  value.agentRouting
+                    ? 'The agent can send separate tasks to any selected channel or skip it.'
+                    : 'Every selected channel gets a copy of the same result.'
+                }
+              />
+              {value.agentRouting && value.provider === 'mock' && (
+                <small>
+                  Templates must return JSON with a summary and tasks. Use an AI provider to choose
+                  destinations automatically.
+                </small>
+              )}
               <div className="bp-search">
                 <Search />
                 <input
@@ -344,7 +360,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                 </tbody>
               </table>
               {!boards.length && <p role="status">No matching boards</p>}
-              <small>Watch to pick up tasks. Each output receives a copy of the result.</small>
+              <small>Watch a channel to pick up its tasks.</small>
             </>
           )}
         </section>

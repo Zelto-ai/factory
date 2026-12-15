@@ -711,7 +711,7 @@ button.search {
 .empty-canvas button {
   min-width: 158px;
 }
-/* Board folders and worker discs */
+/* Board cards and worker discs */
 .board-node,
 .agent-node {
   position: relative;
@@ -729,26 +729,6 @@ button.search {
     0 11px 27px #02163938,
     inset 0 1px #b3d5ff20;
   padding: 0 14px;
-}
-.board-node::before,
-.board-node::after {
-  content: '';
-  position: absolute;
-  left: 12px;
-  top: -9px;
-  width: 67px;
-  height: 9px;
-  border-radius: 6px 6px 0 0;
-  background: #2b5a96;
-  border: 1px solid #b4d6ffab;
-  border-bottom: 0;
-}
-.board-node::after {
-  width: 42px;
-  left: 88px;
-  top: -6px;
-  height: 6px;
-  opacity: 0.6;
 }
 .board-node:hover,
 .board-node.selected {

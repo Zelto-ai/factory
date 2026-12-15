@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/40-t3-resume]
+    branches: [stack/41-board-cards]
 
 permissions:
   contents: read

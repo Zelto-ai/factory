@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { useEffect, useState } from 'react'
 import { ChevronDown, Clock3, Hash, Plus, Trash2, Webhook } from 'lucide-react'
 import { request, type Trigger } from './api'
@@ -203,15 +204,77 @@ export function Triggers({
   setTriggers,
   owner,
   initial,
+  onRestore,
 }: {
+  onRestore?: () => void
   initial?: string
   triggers: Trigger[]
   setTriggers: (next: Trigger[]) => void
   owner: TriggerOwner
 }) {
-  const { workspace } = useEditor()
+  const { workspace, factory } = useEditor()
+  const [original] = useState(triggers)
+  const [restored, setRestored] = useState(false)
   const [expanded, setExpanded] = useState<number | undefined>(() =>
     initial ? triggers.findIndex((t) => t.id === initial) : undefined,
+  )
+  // Keep only scheduling text. Never recover credentials or arm a new trigger.
+  function schedules(items: Trigger[]) {
+    return JSON.stringify(
+      items
+        .filter((t) => t.kind === 'schedule')
+        .map(({ id, cron, timezone, task }) => ({ id, cron, timezone, task })),
+    )
+  }
+  useReloadDraft(
+    ['schedules', factory.id, owner.kind, owner.id],
+    schedules(triggers),
+    (raw) => {
+      const saved = JSON.parse(raw)
+      if (!Array.isArray(saved)) return
+      const next = [...original]
+      let changed = -1
+      const slots = original.flatMap((t, i) => (t.kind === 'schedule' ? [i] : []))
+      if (saved.length < slots.length) return
+      for (const [position, item] of saved.entries()) {
+        if (!item || ![item.id, item.cron, item.timezone, item.task].every((v) => typeof v === 'string'))
+          return
+        const { id, cron, timezone, task } = item
+        const index = slots[position]
+        if (index === undefined) {
+          changed = next.length
+          next.push({
+            kind: 'schedule',
+            id,
+            cron,
+            timezone,
+            task,
+            enabled: false,
+            channel: '',
+            secret_env: '',
+          })
+        } else {
+          const existing = next[index]
+          if (id !== existing.id && original.some((t) => t.id === id)) return
+          if (
+            id === existing.id &&
+            cron === existing.cron &&
+            timezone === existing.timezone &&
+            task === existing.task
+          )
+            continue
+          changed = index
+          next[index] = { ...existing, id, cron, timezone, task }
+        }
+      }
+      if (changed >= 0) {
+        setRestored(true)
+        setTriggers(next)
+        setExpanded(changed)
+        onRestore?.()
+      }
+    },
+    schedules(original),
   )
   function add(kind: Trigger['kind']) {
     const taken = [
@@ -282,7 +345,7 @@ export function Triggers({
                 />
               </label>
               {trigger.kind === 'schedule' ? (
-                <Schedule value={trigger} update={update} />
+                <Schedule key={restored ? 'restored' : 'original'} value={trigger} update={update} />
               ) : (
                 <WebhookFields value={trigger} update={update} />
               )}

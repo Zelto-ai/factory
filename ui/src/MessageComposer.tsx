@@ -16,6 +16,7 @@ import {
   ClipboardCheck,
 } from 'lucide-react'
 import { useEditor } from './editor'
+import { useReloadDraft } from './drafts'
 import { useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
 import { importImage } from './image'
@@ -99,6 +100,18 @@ export function MessageComposer({
   const { user } = useAuth()
   const key = JSON.stringify([workspace.id, user.id, board, thread])
   const [draft, setDraft] = useState<Draft>(() => drafts.get(key) || { text: '', key: crypto.randomUUID() })
+  const clearDraft = useReloadDraft(
+    ['message', board, thread],
+    draft.text ? JSON.stringify({ text: draft.text, key: draft.image ? undefined : draft.key }) : '',
+    (raw) => {
+      if (viewer || drafts.has(key)) return
+      const saved = JSON.parse(raw)
+      if (typeof saved.text !== 'string') return
+      const restored = { text: saved.text, key: saved.key ?? crypto.randomUUID() }
+      drafts.set(key, restored)
+      setDraft(restored)
+    },
+  )
   const [busy, pending] = useState(false)
   const [menu, popup] = useState('')
   const [format, show] = useState(!thread)
@@ -139,6 +152,7 @@ export function MessageComposer({
     pending(true)
     try {
       await discuss(workspace.id, { operation: 'post', board, thread, ...draft, text: draft.text.trim() })
+      clearDraft()
       drafts.delete(key)
       setDraft({ text: '', key: crypto.randomUUID() })
       popup('')

@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { useEffect, useState } from 'react'
 import { Check, Copy, MailPlus, X } from 'lucide-react'
 import { request } from './api'
@@ -53,6 +54,7 @@ export function WorkspaceTeam({ workspace }: { workspace: string }) {
   const { user, local } = useAuth()
   const [roster, setRoster] = useState<Roster>()
   const [email, setEmail] = useState('')
+  useReloadDraft(['invite', workspace], email, setEmail)
   const [role, setRole] = useState<Role>('viewer')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

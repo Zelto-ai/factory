@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Cloud, RefreshCw } from 'lucide-react'
 import { request, type Board } from './api'
@@ -102,6 +103,19 @@ function BoardSettings({ board }: { board: Board }) {
   const [channel, destination] = useState(board.id)
   const [source, input] = useState('')
   const [slackWorkspace, slack] = useState('')
+  useReloadDraft(['sync-team', board.id], scope, team)
+  useReloadDraft(['sync-board', board.id], remote, name, 'General')
+  useReloadDraft(
+    ['sync-source', board.id],
+    source || slackWorkspace ? JSON.stringify({ provider, source, slackWorkspace }) : '',
+    (text) => {
+      const saved = JSON.parse(text)
+      if (!Object.hasOwn(providers, saved.provider)) return
+      choose(saved.provider)
+      input(saved.source)
+      slack(saved.slackWorkspace)
+    },
+  )
   const [status, installed] = useState<Result>()
   const [inventory, inspect] = useState<Result>()
   const [preview, review] = useState<Result>()

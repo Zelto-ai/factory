@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { Artifacts, reportTitle, taskArtifacts } from './Artifacts'
 import { SendBack } from './SendBack'
 import { RunningTask } from './RunningTask'
@@ -252,10 +253,35 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
   const watchers = agents.filter((a) => a.watches.includes(board) && a.enabled)
   const target = direct ? worker : workspace.boards.find((b) => b.id === board)
   // A network retry of the same submission must not enqueue two tasks.
+  const [recovered, recover] = useState<{ signature: string; key: string }>()
+  const signature = JSON.stringify([input, agent, board, direct])
   const key = useMemo(
-    () => (source ? 'fresh-' + source.id + '-' + source.version : crypto.randomUUID()),
-    [agent, board, direct, input, source],
+    () =>
+      source
+        ? 'fresh-' + source.id + '-' + source.version
+        : recovered?.signature === signature
+          ? recovered.key
+          : crypto.randomUUID(),
+    [signature, recovered, source],
   )
+  const draftKey = ['task', factory.id, panel.agent, panel.board, source?.id, source?.version]
+  useReloadDraft(
+    draftKey,
+    input === (panel.input ?? '') ? '' : JSON.stringify({ input, agent, board, direct, key }),
+    (text) => {
+      const saved = JSON.parse(text)
+      if (typeof saved.input !== 'string') return
+      recover({
+        signature: JSON.stringify([saved.input, saved.agent, saved.board, saved.direct]),
+        key: saved.key,
+      })
+      setInput(saved.input)
+      setDirect(saved.direct)
+      setAgent(saved.agent)
+      setBoard(saved.board)
+    },
+  )
+
   const edited = input !== (panel.input ?? '')
   useEffect(() => {
     dirty(edited)
@@ -464,6 +490,17 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
   const review = task.status === 'review'
   const [output, setOutput] = useState(review ? task.output : '')
   const [feedback, setFeedback] = useState('')
+  useReloadDraft(['decision', task.id, task.version], output, setOutput, review ? task.output : '')
+  useReloadDraft(
+    ['feedback', task.id, task.version],
+    feedback ? JSON.stringify({ mode, feedback }) : '',
+    (text) => {
+      const saved = JSON.parse(text)
+      if (saved.mode === 'changes' || saved.mode === 'reject') setMode(saved.mode)
+      setFeedback(saved.feedback)
+    },
+  )
+
   const edited = output !== (review ? task.output : '') || !!feedback
   useEffect(() => {
     pin(edited ? task : undefined)

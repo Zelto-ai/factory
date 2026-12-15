@@ -4,6 +4,8 @@ import { Canvas, type CanvasComment } from './Canvas'
 import { Chat } from './Chat'
 import { useAuth } from './Auth'
 import { useEditor } from './editor'
+import { useReloadDraft } from './drafts'
+import { readComments } from './graph'
 import './factory-canvas.css'
 
 export function FactoryCanvas({
@@ -21,6 +23,22 @@ export function FactoryCanvas({
   const [thread, select] = useState<string>()
   const [expanded, show] = useState<boolean>()
   const [unsent, track] = useState(false)
+  // The canvas conversation has no URL. Reopen it in the correct thread and
+  // look up its pins against the current factory instead of saving their text.
+  useReloadDraft(
+    ['canvas-conversation', factory.id],
+    unsent ? JSON.stringify({ thread, pins: comments.map((comment) => comment.id) }) : '',
+    (value) => {
+      if (!user.owner) return
+      const saved = JSON.parse(value)
+      if (!Array.isArray(saved?.pins) || (saved.thread && typeof saved.thread !== 'string')) return
+      select(saved.thread)
+      attach(
+        readComments(factory).filter((comment) => !comment.resolved && saved.pins.includes(comment.id)),
+      )
+      show(true)
+    },
+  )
   const report = useCallback(
     (value: boolean) => {
       dirty(value)

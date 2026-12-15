@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { useState } from 'react'
 import { Artifacts, taskArtifacts, reportTitle } from './Artifacts'
 import { taskTitle } from './Stations'
@@ -74,6 +75,17 @@ export function ChannelMessage({
   const root = msg.thread || msg.id
   const date = new Date(msg.created * 1000)
   const id = msg.id
+  useReloadDraft(
+    ['message-edit', board, id, msg.version],
+    menu === 'edit' && own && version === msg.version ? draft : msg.text,
+    (text) => {
+      if (viewer || !own || msg.deleted) return
+      edit(text)
+      versionAtStart(msg.version)
+      setMenu('edit')
+    },
+    msg.text,
+  )
   async function run(request: DiscussionRequest) {
     if (busy) return
     setBusy(true)

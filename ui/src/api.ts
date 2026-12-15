@@ -74,7 +74,22 @@ export interface Snapshot {
   schedules: { workspace: string; trigger: string; next: string }[]
 }
 
-export const statusText: Record<Status, string> = {
+// A handoff on an output-only channel has reached its destination. Keep
+// the underlying queue intact so a future consumer can still pick it up.
+export function displayStatus(task: Task, workspace: Workspace): Status | 'delivered' {
+  if (
+    task.status === 'queued' &&
+    task.parent &&
+    task.board &&
+    !task.agent &&
+    workspace.boards.some((b) => b.id === task.board) &&
+    !workspace.factories.some((f) => f.agents.some((a) => a.watches.includes(task.board)))
+  )
+    return 'delivered'
+  return task.status
+}
+export const statusText: Record<Status | 'delivered', string> = {
+  delivered: 'Delivered',
   queued: 'Queued',
   running: 'Running',
   answer: 'Needs an answer',

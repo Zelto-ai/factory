@@ -5,7 +5,7 @@ import { useViewer } from './Auth'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { ArrowUpRight, Clock3, Hash, Inbox, Pause, Play, Plus, ShieldCheck, Webhook } from 'lucide-react'
 import type { Agent, Board, Task, Trigger } from './api'
-import { statusText } from './api'
+import { displayStatus, statusText } from './api'
 import { useEditor, type TriggerOwner } from './editor'
 import { peers, type Annotation, type Station } from './graph'
 import { Icon } from './controls'
@@ -37,9 +37,12 @@ function BoardCard({ board }: { board: Board }) {
   const viewer = useViewer(workspace.id)
   const shared = peers(workspace, board.id, factory.id)
   const queue = tasks.filter((t) => t.board === board.id)
-  const active = queue.filter((t) => !['completed', 'rejected'].includes(t.status))
+  const active = queue.filter(
+    (t) => !['completed', 'rejected', 'delivered'].includes(displayStatus(t, workspace)),
+  )
   const reviews = active.filter(needsAttention)
   const preview = reviews[0] || active[0] || queue[0]
+  const status = preview && displayStatus(preview, workspace)
   return (
     <div className={'board-node' + (panel?.kind === 'board' && panel.id === board.id ? ' selected' : '')}>
       <Handles />
@@ -70,8 +73,8 @@ function BoardCard({ board }: { board: Board }) {
       {preview ? (
         <>
           <div className="queue-stats">
-            <span className={'status ' + preview.status}>{statusText[preview.status]}</span>
-            <span>{active.length} active</span>
+            <span className={'status ' + status}>{statusText[status]}</span>
+            {status !== 'delivered' && <span>{active.length} active</span>}
           </div>
           <button
             type="button"

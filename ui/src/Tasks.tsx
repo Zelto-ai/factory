@@ -18,7 +18,7 @@ import {
   Plus,
   RotateCcw,
 } from 'lucide-react'
-import { statusText, type Decision, type Task } from './api'
+import { displayStatus, statusText, type Decision, type Task } from './api'
 import { CopyText, Inspector, Submit } from './controls'
 import { useEditor, type ActivityFilter, type Panel } from './editor'
 import { needsAttention, taskTitle } from './Stations'
@@ -31,13 +31,18 @@ function timestamp(unix: number) {
     minute: '2-digit',
   })
 }
+function TaskStatus({ task }: { task: Task }) {
+  const { workspace } = useEditor()
+  const status = displayStatus(task, workspace)
+  return <span className={'status ' + status}>{statusText[status]}</span>
+}
 export function Queue({ tasks, runs = false }: { tasks: Task[]; runs?: boolean }) {
   const { open, workspace } = useEditor()
   return (
     <div className="queue-list">
       {tasks.map((task) => (
         <button key={task.id} type="button" onClick={() => open({ kind: 'task', id: task.id })}>
-          <span className={'status ' + task.status}>{statusText[task.status]}</span>
+          <TaskStatus task={task} />
           <time>{timestamp(task.updated)}</time>
           <span className="task-title">{taskTitle(task)}</span>
           {runs && (
@@ -76,7 +81,9 @@ export function ActivityPage() {
   const filtered = tasks.filter(
     (t) =>
       (!activityStatus ||
-        (activityStatus === 'attention' ? needsAttention(t) : t.status === activityStatus)) &&
+        (activityStatus === 'attention'
+          ? needsAttention(t)
+          : displayStatus(t, workspace) === activityStatus)) &&
       (!term ||
         [
           t.id,
@@ -163,7 +170,7 @@ export function ActivityPage() {
               onClick={() => open({ kind: 'task', id: task.id })}
             >
               <span className="activity-title">{taskTitle(task)}</span>
-              <span className={'status ' + task.status}>{statusText[task.status]}</span>
+              <TaskStatus task={task} />
               <span className="activity-destination">
                 <span>{agent || (board && '#' + board) || 'Unassigned'}</span>
                 {agent && (board || factory) && <small>{board ? '#' + board : factory}</small>}
@@ -599,6 +606,8 @@ export function TaskPanel({ task }: { task: Task }) {
   const worker = sender?.agents.find((a) => a.id === task.agent)
   const source = tasks.find((t) => t.id === task.parent)
   const children = tasks.filter((t) => t.parent === task.id)
+  const approval = task.history.find((e) => e.status === 'queued' && e.text === 'Board review approved')
+  const delivered = displayStatus(task, workspace) === 'delivered'
   const origin = task.history[0]?.text
   const warning = paused
     ? 'Processing is paused.'
@@ -620,7 +629,7 @@ export function TaskPanel({ task }: { task: Task }) {
     >
       <section>
         <div className="row apart">
-          <span className={'status ' + task.status}>{statusText[task.status]}</span>
+          <TaskStatus task={task} />
           <time>{timestamp(task.created)}</time>
         </div>
         <div className="task-links">
@@ -642,11 +651,12 @@ export function TaskPanel({ task }: { task: Task }) {
             </button>
           )}
         </div>
+        {approval && <small>Channel review approved · {timestamp(approval.at)}</small>}
         {task.status === 'running' && task.snapshot && (
           <RunningTask key={task.id} task={task} agent={task.snapshot} />
         )}
         {origin && /^(Schedule|Webhook|Slack) · /.test(origin) && <small>{origin}</small>}
-        {task.status === 'queued' && warning && <p className="warning">{warning}</p>}
+        {!delivered && task.status === 'queued' && warning && <p className="warning">{warning}</p>}
         {source && (
           <button
             className="link"
@@ -662,7 +672,7 @@ export function TaskPanel({ task }: { task: Task }) {
           </div>
         )}
         <div>
-          <h3>Input</h3>
+          <h3>{delivered ? 'Output' : 'Input'}</h3>
           <pre>{task.input}</pre>
         </div>
         {task.feedback && (
@@ -706,7 +716,11 @@ export function TaskPanel({ task }: { task: Task }) {
                 >
                   <span>
                     {destination?.name || t.board}
-                    <small>{[nextFactory?.name, statusText[t.status]].filter(Boolean).join(' · ')}</small>
+                    <small>
+                      {[nextFactory?.name, statusText[displayStatus(t, workspace)]]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
                   </span>
                   <ArrowRight />
                 </button>
@@ -721,7 +735,9 @@ export function TaskPanel({ task }: { task: Task }) {
           </details>
         )}
         <details className="history" open={task.status === 'running'}>
-          <summary>History · {task.history.length} events</summary>
+          <summary>
+            History · {task.history.length} {task.history.length === 1 ? 'event' : 'events'}
+          </summary>
           {task.history.map((event, i) => (
             <div key={i}>
               <time>

@@ -817,6 +817,7 @@ button.search {
 }
 .status.running,
 .status.completed,
+.status.delivered,
 .live {
   color: var(--mint);
 }

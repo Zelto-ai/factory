@@ -60,7 +60,10 @@ test('channel review, edits and cross-factory handoff', async ({ studio: p }) =>
   await p.getByLabel('Review draft').fill('Approved spec for CSV exports')
   await button(p, 'Approve and release').click()
   await expect(inspector(p).getByText('Approved spec for CSV exports', { exact: true })).toBeVisible()
-  await button(p, /Resolved.*Queued/).click()
+  await button(p, /Resolved.*Delivered/).click()
+  await expect(inspector(p).getByText('Delivered', { exact: true })).toBeVisible()
+  await expect(inspector(p).getByText(/stays queued/)).toHaveCount(0)
+  await expect(inspector(p).getByText('Output', { exact: true })).toBeVisible()
   await expect(
     inspector(p)
       .getByText(/Simulated fix/)

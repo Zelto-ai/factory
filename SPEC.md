@@ -24,6 +24,38 @@ Automatic cycles, duplicate wires, missing boards and unknown fields are errors.
 
 An optional `logo` is a preset name (gate, orbit, layers, spark, film or wave) or a base64 PNG data URL up to 96 KiB decoded and 256 × 256 pixels. Omit it for initials. Existing files need no migration. Membership and credentials stay in the private instance database. Copying a workspace to another instance never copies access grants.
 
+## Canvas placement
+
+In **Factories**, select a factory. Drag a workspace board onto the canvas or choose **+** beside its name to put it in a free spot. Drag a listed agent or board to move it. Use the target icon to center it without editing, or click its name to inspect it. The **+** in a section heading starts a new board or agent. Drag that button to choose the position before naming the item. On phones, open the sidebar and tap the same buttons.
+
+An unused board has a **−** button. It removes the board from this canvas only. The shared queue, messages, tasks and other factories remain intact. Connected boards stay visible. To intentionally remove a connected board, open its inspector and confirm **Disconnect and remove from canvas**. This removes the selected factory’s watches and outputs for that board. Use **Undo** to restore the previous definition.
+
+`layout.positions` maps `board:<workspace-board-id>` and `agent:<factory-agent-id>` to finite center coordinates in canvas units. Existing agents and their watched and output boards appear automatically. Placing another board creates a position only. It does not route work. To remove an unused board, delete its position entry. Keep the board in `workspace.boards`, retain unrelated layout fields and leave other factories untouched. No migration is required.
+
+This CLI example uses `jq` with the Support starter to place the existing **Resolved** board in **Customer support**. The original configuration is the concurrency check.
+
+```sh
+printf '%s\n' '{"action":"state"}' | factory --json command |
+  jq '{action:"save", base:.config, config:(.config |
+    (.workspaces[] | select(.id=="studio") | .factories[] | select(.id=="support")
+     | .layout.positions["board:resolved"]) += {x:720,y:-250})}' |
+  factory --json command
+```
+
+For MCP, read `factory_state`, merge the coordinates into a copy of `config`, run `factory_validate`, then call `factory_save` with the unchanged `base` and edited `config`. Reload and reconcile if another edit intervenes.
+
+With the SDK, use `client.edit` on the same Support starter.
+
+```js
+await client.edit((draft) => {
+  const ws = draft.workspaces.find((w) => w.id === "studio");
+  const factory = ws?.factories.find((f) => f.id === "support");
+  if (!factory || !ws.boards.some((b) => b.id === "resolved")) throw Error("Missing support board");
+  const positions = ((factory.layout ??= {}).positions ??= {});
+  positions["board:resolved"] = { ...positions["board:resolved"], x: 720, y: -250 };
+});
+```
+
 ## Canvas images
 
 Use **Add image**, paste an image from the clipboard, or drag a file onto the canvas. Upload one PNG, JPEG or WebP at a time. The editor downsizes large files and encodes them locally. Move the image by dragging it, resize from the lower corner, or click it to change the width and alt text. Undo applies to images too.

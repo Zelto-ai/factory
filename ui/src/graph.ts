@@ -183,8 +183,56 @@ export function position(factory: Factory, key: string, p: Point) {
     const item = layout.annotations?.find((a) => a && annotationKey(a.id) === key)
     if (item) Object.assign(item, xy)
   } else {
-    ;(layout.positions ??= {})[key] = xy
+    const positions = (layout.positions ??= {})
+    if (typeof positions !== 'object' || Array.isArray(positions))
+      throw Error('Expected a layout positions object. Check your factory definition.')
+    const old = positions[key]
+    positions[key] = old && typeof old === 'object' && !Array.isArray(old) ? { ...old, ...xy } : xy
   }
+}
+
+// Adding a disconnected board can reflow other automatically arranged nodes.
+// Freeze their visible locations in the same undoable edit as the new position.
+export function placeStation(
+  workspace: Workspace,
+  factory: Factory,
+  key: string,
+  at: Point,
+  graph = stations(workspace, factory),
+) {
+  if (
+    !factory.id ||
+    !workspace.factories.includes(factory) ||
+    !(
+      workspace.boards.some((b) => boardKey(b.id) === key) ||
+      factory.agents.some((a) => agentKey(a.id) === key)
+    )
+  )
+    throw Error('Choose a workspace board or an agent in this factory.')
+  if (!point(at)) throw Error('Choose a canvas position.')
+  if (!graph.nodes.has(key)) keepLocations(factory, graph)
+  position(factory, key, at)
+}
+
+function keepLocations(factory: Factory, graph: ReturnType<typeof stations>) {
+  for (const id of Object.keys(graph.auto)) {
+    if (!point(factory.layout?.positions?.[id])) position(factory, id, graph.locations[id])
+  }
+}
+
+export function connected(factory: Factory, board: string) {
+  return factory.agents.some((a) => a.watches.includes(board) || a.outputs.includes(board))
+}
+
+// Sidebar removal only touches this canvas layout. Disconnecting a live route
+// is a separate, explicit operation in the board inspector.
+export function unplaceBoard(factory: Factory, id: string, graph: ReturnType<typeof stations>) {
+  if (connected(factory, id)) throw Error('Disconnect this board in its inspector first.')
+  const key = boardKey(id)
+  if (!graph.nodes.has(key) || !point(factory.layout?.positions?.[key]))
+    throw Error('Board is no longer on this canvas.')
+  keepLocations(factory, graph)
+  delete factory.layout.positions[key]
 }
 
 export function editWire(factory: Factory, { from, to }: Wire, connect: boolean) {

@@ -2223,3 +2223,89 @@ pre {
     margin: 0;
   }
 }
+
+/* Each sidebar row keeps inspection and placement as separate accessible actions. */
+.library-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.library-row > .nav-item {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar [draggable='true'] {
+  cursor: grab;
+}
+.sidebar [draggable='true']:active {
+  cursor: grabbing;
+}
+.library-row > .icon {
+  flex: none;
+  width: 26px;
+  min-height: 26px;
+  border-radius: 6px;
+}
+.library-row > .icon svg {
+  width: 15px;
+  height: 15px;
+}
+.library-row > .add-station {
+  color: var(--mint);
+  background: #6ef0c114;
+}
+.library-row > .add-station:hover {
+  background: #6ef0c12e;
+}
+.library-row > .remove-station {
+  color: var(--soft);
+}
+.library-row > .remove-station:hover:not(:disabled) {
+  color: var(--gold);
+  background: #ffd37818;
+}
+.library-row > .locate-station {
+  color: var(--muted);
+}
+@media (hover: hover) and (min-width: 881px) {
+  .library-row:not(:hover):not(:focus-within) .locate-station {
+    opacity: 0;
+  }
+}
+@media (max-width: 880px) {
+  .library-row > .icon {
+    width: 36px;
+    min-height: 36px;
+  }
+  .sidebar [draggable='true'] {
+    cursor: pointer;
+  }
+}
+.library-empty {
+  color: var(--muted);
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.station-drop {
+  position: absolute;
+  inset: 10px;
+  z-index: 6;
+  pointer-events: none;
+  border: 2px dashed var(--mint);
+  border-radius: 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 72px;
+}
+.station-drop span {
+  background: var(--panel);
+  color: var(--mint);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 8px 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 90%;
+}

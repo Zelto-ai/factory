@@ -102,3 +102,7 @@ The CLI flag `--auto-apply` on `chat send` and the SDK or MCP request field `aut
 ## Returning to a conversation
 
 Open Chat to see recent conversations for this workspace in the left column. Search by title, model, provider or factory ID. The status indicates whether a proposal needs review, is running, or has already been applied. Deleting a conversation removes its local history and leaves applied work in place. The bottom composer on a factory diagram uses the same private history and provider settings. See [canvas comments and component mentions](canvas-comments.md).
+
+## Removing unused channels
+
+Ask “Remove unused channels from this factory” from its canvas. The model receives the IDs of unconnected boards placed on each diagram. The `detach_board` operation removes only the named factory’s saved board position. The server checks for active inputs and outputs both before and after the batch. It rejects an attempt to disconnect a channel in order to remove it. Existing messages, reviews, subscriptions, other factories, and the workspace channel remain intact. Ask to add the same channel back, or use the plus beside it in the factory sidebar.

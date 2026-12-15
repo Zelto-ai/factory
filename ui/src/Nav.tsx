@@ -1,3 +1,4 @@
+import { usePlacement } from './placement'
 import { readAvatar } from './avatars'
 import { AgentIcon, Shift } from './AgentIcon'
 import { ChannelsLink } from './Channels'
@@ -5,6 +6,8 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ArrowUpRight,
+  LocateFixed,
+  Minus,
   Check,
   ChevronDown,
   PlugZap,
@@ -29,7 +32,7 @@ import { AccountMenu, useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
 import { WorkspaceLogo } from './WorkspaceLogo'
 import { shortcut, useEditor } from './editor'
-import { agentKey, boardKey } from './graph'
+import { agentKey, boardKey, connected } from './graph'
 import { needsAttention, taskTitle } from './Stations'
 
 function WorkspaceMenu() {
@@ -313,10 +316,28 @@ export function Sidebar({ hide }: { hide: () => void }) {
     palette,
     tasks,
     panTo,
+    busy,
+    offline,
     chatting,
     channels,
   } = useEditor()
   const viewer = useViewer(workspace.id)
+  const { source, place, remove } = usePlacement()
+  const canvas = !chatting && !channels && !!factory.id
+  const draggable = canvas && !viewer && !busy && !offline
+  function placeButton(item: { kind: 'board' | 'agent'; id: string; label: string }, visible: boolean) {
+    if (!canvas || (!visible && viewer)) return null
+    return (
+      <Icon
+        className={visible ? 'locate-station' : 'add-station'}
+        label={(visible ? 'Focus ' : 'Add ') + item.label + (visible ? ' on canvas' : ' to canvas')}
+        disabled={!visible && !draggable}
+        onClick={() => void place(item)}
+      >
+        {visible ? <LocateFixed /> : <Plus />}
+      </Icon>
+    )
+  }
   const reviews = tasks.filter(needsAttention)
   return (
     <nav className="sidebar" aria-label="Workspace">
@@ -353,7 +374,9 @@ export function Sidebar({ hide }: { hide: () => void }) {
           <h2>Workspace boards</h2>
           {!viewer && (
             <Icon
+              {...source({ kind: 'board', label: 'board' }, draggable)}
               label="New board"
+              title={draggable ? 'New board · drag to place' : 'New board'}
               disabled={!factory.id}
               onClick={() => open({ kind: 'create', item: 'board' })}
             >
@@ -361,26 +384,52 @@ export function Sidebar({ hide }: { hide: () => void }) {
             </Icon>
           )}
         </div>
+        {!workspace.boards.length && (
+          <p className="library-empty">
+            {viewer
+              ? 'No boards yet.'
+              : factory.id
+                ? 'Use + to create your first board.'
+                : 'Create a factory to start adding boards.'}
+          </p>
+        )}
         {workspace.boards.map((b) => {
           const count = tasks.filter(
             (t) => t.board === b.id && !['completed', 'rejected'].includes(t.status),
           ).length
           const onCanvas = graph.nodes.has(boardKey(b.id))
+          const item = { kind: 'board' as const, id: b.id, label: b.name }
           return (
-            <button
-              key={b.id}
-              title={onCanvas ? b.name : 'Outside this canvas'}
-              className={'nav-item' + (panel?.kind === 'board' && panel.id === b.id ? ' current' : '')}
-              onClick={() => {
-                open({ kind: 'board', id: b.id })
-                if (onCanvas) panTo(boardKey(b.id))
-              }}
-            >
-              <Hash />
-              <span>{b.name}</span>
-              {!!count && <b>{count}</b>}
-              {!onCanvas && <ArrowUpRight className="off-canvas" />}
-            </button>
+            <div key={b.id} className="library-row">
+              <button
+                {...source(item, draggable)}
+                title={
+                  draggable ? b.name + (onCanvas ? ' · drag to move' : ' · drag to add to canvas') : b.name
+                }
+                className={'nav-item' + (panel?.kind === 'board' && panel.id === b.id ? ' current' : '')}
+                onClick={() => {
+                  open({ kind: 'board', id: b.id })
+                  if (onCanvas) panTo(boardKey(b.id))
+                }}
+              >
+                <Hash />
+                <span>{b.name}</span>
+                {!!count && <b>{count}</b>}
+                {!onCanvas && (!canvas || viewer) && <ArrowUpRight className="off-canvas" />}
+              </button>
+              {canvas && onCanvas && !viewer && !connected(factory, b.id) && (
+                <Icon
+                  className="remove-station"
+                  label={'Remove ' + b.name + ' from canvas'}
+                  title={'Remove ' + b.name + ' from this canvas only'}
+                  disabled={!draggable}
+                  onClick={() => void remove(b.id, b.name)}
+                >
+                  <Minus />
+                </Icon>
+              )}
+              {placeButton(item, onCanvas)}
+            </div>
           )
         })}
         {!chatting && factory.id && (
@@ -388,25 +437,44 @@ export function Sidebar({ hide }: { hide: () => void }) {
             <div className="group-title">
               <h2>Agents</h2>
               {!viewer && (
-                <Icon label="New agent" onClick={() => open({ kind: 'create', item: 'agent' })}>
+                <Icon
+                  {...source({ kind: 'agent', label: 'agent' }, draggable)}
+                  label="New agent"
+                  title={draggable ? 'New agent · drag to place' : 'New agent'}
+                  onClick={() => open({ kind: 'create', item: 'agent' })}
+                >
                   <Plus />
                 </Icon>
               )}
             </div>
-            {factory.agents.map((a) => (
-              <button
-                className={'nav-item' + (panel?.kind === 'agent' && panel.id === a.id ? ' current' : '')}
-                key={a.id}
-                onClick={() => {
-                  open({ kind: 'agent', id: a.id })
-                  panTo(agentKey(a.id))
-                }}
-              >
-                <AgentIcon {...readAvatar(factory, a.id)} />
-                <span>{a.name}</span>
-                {!a.enabled && <Pause />}
-              </button>
-            ))}
+            {!factory.agents.length && (
+              <p className="library-empty">
+                {viewer ? 'No agents yet.' : 'Use + to create an agent for this factory.'}
+              </p>
+            )}
+            {factory.agents.map((a) => {
+              const item = { kind: 'agent' as const, id: a.id, label: a.name }
+              return (
+                <div key={a.id} className="library-row">
+                  <button
+                    {...source(item, draggable)}
+                    title={a.name + (draggable ? ' · drag to move' : '')}
+                    className={
+                      'nav-item' + (panel?.kind === 'agent' && panel.id === a.id ? ' current' : '')
+                    }
+                    onClick={() => {
+                      open({ kind: 'agent', id: a.id })
+                      panTo(agentKey(a.id))
+                    }}
+                  >
+                    <AgentIcon {...readAvatar(factory, a.id)} />
+                    <span>{a.name}</span>
+                    {!a.enabled && <Pause />}
+                  </button>
+                  {placeButton(item, true)}
+                </div>
+              )
+            })}
           </>
         )}
         {reviews.length > 0 && (

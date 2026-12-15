@@ -15,7 +15,9 @@ Use only these operations, at most 64. Use stable existing IDs exactly. New IDs 
 {"op":"add_board","id":"drafts","name":"Drafts","factory":"editorial","review":true}
 {"op":"set_board_review","id":"ideas","review":true}
 Reviews happen exclusively on channels (boards). Use review:true on the relevant output board whenever a human should approve, edit or reject work before pickup or publishing. Never create an agent just to approve work. One shared board can collect many researchers' outputs. Connect the next agent directly to that reviewed board. Use set_board_review for an existing board. Never turn off review unless explicitly asked. Leave user subscriptions to workspace members.
-For a standalone board, include the factory for placement. Only omit factory when wiring the board to an agent.
+{"op":"detach_board","factory":"editorial","id":"ideas"}
+{"op":"place_board","factory":"editorial","id":"ideas"}
+"Remove unused channels" means detach_board for each ID in the chosen factory's unusedBoards. These are unconnected channels on this canvas. Do not rewire agents to make a board unused. Never delete the shared channel, its work or messages. A board absent from unusedBoards may already be off the canvas. Use place_board to restore an existing channel on a factory without changing its agents. Prefer these operations over add_board for existing IDs. For a standalone board, include the factory for placement. Only omit factory when wiring the board to an agent.
 {"op":"add_agent","factory":"editorial","id":"writer","name":"Writer","provider":"mock","instructions":"Draft a script from {{input}}","watches":["ideas"],"outputs":["drafts"]}
 {"op":"update_agent","id":"writer","instructions":"Draft a 30 second script from {{input}}","watches":["ideas"],"outputs":["drafts"]}
 {"op":"rename","kind":"agent","id":"writer","name":"Script writer"}
@@ -45,6 +47,14 @@ enum Change {
     AddFactory {
         id: String,
         name: String,
+    },
+    DetachBoard {
+        factory: String,
+        id: String,
+    },
+    PlaceBoard {
+        factory: String,
+        id: String,
     },
     SetBoardReview {
         id: String,
@@ -146,6 +156,18 @@ fn short(text: &str) -> String {
     result
 }
 
+fn wired(factory: &Factory, id: &str) -> bool {
+    factory
+        .agents
+        .iter()
+        .any(|a| a.watches.iter().chain(&a.outputs).any(|board| board == id))
+}
+
+fn placed(factory: &Factory, id: &str) -> bool {
+    let pos = &factory.layout["positions"][format!("board:{id}")];
+    pos["x"].is_number() && pos["y"].is_number()
+}
+
 // Allow-list metadata. Keep layout, image bytes, instructions, trigger payloads,
 // credentials, user accounts and host provider details out of the prompt.
 pub fn context(ws: &Workspace) -> Value {
@@ -163,7 +185,16 @@ pub fn context(ws: &Workspace) -> Value {
         true
     };
     for f in &ws.factories {
-        if !push("factories", json!({"id":f.id,"name":short(&f.name)})) {
+        let unused: Vec<_> = ws
+            .boards
+            .iter()
+            .filter(|b| placed(f, &b.id) && !wired(f, &b.id))
+            .map(|b| &b.id)
+            .collect();
+        if !push(
+            "factories",
+            json!({"id":f.id,"name":short(&f.name),"unusedBoards":unused}),
+        ) {
             break;
         }
     }
@@ -374,6 +405,55 @@ impl Change {
                     ..Default::default()
                 });
                 Ok(message)
+            }
+            Self::DetachBoard { factory, id } => {
+                let board = ws
+                    .boards
+                    .iter()
+                    .find(|b| b.id == id)
+                    .ok_or("Unknown channel.")?;
+                let f = ws
+                    .factories
+                    .iter_mut()
+                    .find(|f| f.id == factory)
+                    .ok_or("Unknown factory.")?;
+                if wired(f, &id) {
+                    return Err(
+                        "This channel still has connections. Review the handoffs first.".into(),
+                    );
+                }
+                if !placed(f, &id) {
+                    return Err("This channel is already off this canvas.".into());
+                }
+                f.layout["positions"]
+                    .as_object_mut()
+                    .ok_or("Invalid positions.")?
+                    .remove(&format!("board:{id}"));
+                Ok(format!(
+                    "Remove {} from {} only · keep the workspace channel",
+                    short(&board.name),
+                    short(&f.name)
+                ))
+            }
+            Self::PlaceBoard { factory, id } => {
+                let board = ws
+                    .boards
+                    .iter()
+                    .find(|b| b.id == id)
+                    .ok_or("Unknown channel.")?;
+                let f = ws
+                    .factories
+                    .iter()
+                    .find(|f| f.id == factory)
+                    .ok_or("Unknown factory.")?;
+                if wired(f, &id) || placed(f, &id) {
+                    return Err("This channel is already on this canvas.".into());
+                }
+                Ok(format!(
+                    "Add existing channel {} to {}",
+                    short(&board.name),
+                    short(&f.name)
+                ))
             }
             Self::SetBoardReview { id, review } => {
                 if protected.contains(id.as_str()) {
@@ -589,7 +669,22 @@ pub fn propose(ws: &Workspace, reply: &str) -> Result<(String, Vec<String>, Work
     let mut proposed = ws.clone();
     let mut summary = Vec::new();
     let mut boards = Vec::new();
+    let mut detached = Vec::new();
     for change in changes {
+        if let Change::DetachBoard { id, factory } = &change {
+            let original = ws
+                .factories
+                .iter()
+                .find(|f| f.id == *factory)
+                .ok_or("Unknown factory.")?;
+            if wired(original, id) || !placed(original, id) {
+                return Err("Only unconnected channels on this canvas can be removed.".into());
+            }
+            detached.push((factory.clone(), id.clone()));
+        }
+        if let Change::PlaceBoard { id, factory } = &change {
+            boards.push((id.clone(), Some(factory.clone())));
+        }
         if let Change::AddBoard { id, factory, .. } = &change {
             boards.push((id.clone(), factory.clone()))
         }
@@ -637,6 +732,15 @@ pub fn propose(ws: &Workspace, reply: &str) -> Result<(String, Vec<String>, Work
             - 330.;
         positions.insert(format!("board:{board}"), json!({"x":x,"y":0}));
         summary.push(format!("Show {board} on {}", factory.name));
+    }
+    for (factory, id) in detached {
+        if proposed
+            .factories
+            .iter()
+            .any(|f| f.id == factory && (wired(f, &id) || placed(f, &id)))
+        {
+            return Err("A removed channel cannot be put back in the same request.".into());
+        }
     }
     let mut config = Config {
         version: 1,
@@ -726,6 +830,57 @@ mod tests {
         factory.layout = json!({"agentAvatars":["unsupported"]});
         assert!(assign_avatar("demo", &mut factory, "rep").is_err());
         assert_eq!(factory.layout, json!({"agentAvatars":["unsupported"]}));
+    }
+
+    #[test]
+    fn removes_only_unused_channel_positions_and_can_restore_them() {
+        let mut ws = sample();
+        let id = ws.factories[0].id.clone();
+        let other = ws.factories[1].id.clone();
+        let (_, _, ws2) = propose(
+            &ws,
+            &reply(json!([
+                {"op":"add_board","id":"extra","name":"Unused","factory":id,"review":true},
+                {"op":"place_board","id":"extra","factory":other}
+            ])),
+        )
+        .unwrap();
+        ws = ws2;
+        ws.factories[0].layout["extra"] = json!({"unknown":true});
+        let before = ws.clone();
+        assert!(
+            context(&ws)["factories"][0]["unusedBoards"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("extra"))
+        );
+        let request = reply(json!([{"op":"detach_board","id":"extra","factory":id}]));
+        let (_, log, removed) = propose(&ws, &request).unwrap();
+        assert_eq!(log.len(), 1);
+        assert!(!placed(&removed.factories[0], "extra"));
+        assert!(placed(&removed.factories[1], "extra"));
+        assert!(propose(&removed, &request).is_err());
+        let mut expected = before;
+        expected.factories[0].layout["positions"]
+            .as_object_mut()
+            .unwrap()
+            .remove("board:extra");
+        assert_eq!(json!(removed), json!(expected));
+        let (_, _, restored) = propose(
+            &removed,
+            &reply(json!([{"op":"place_board","id":"extra","factory":id}])),
+        )
+        .unwrap();
+        assert!(placed(&restored.factories[0], "extra"));
+        let wired = ws.factories[0].agents[0].watches[0].clone();
+        ws.factories[0].layout["positions"][format!("board:{wired}")] = json!({"x":1,"y":2});
+        assert!(
+            propose(
+                &ws,
+                &reply(json!([{"op":"detach_board","id":wired,"factory":id}]))
+            )
+            .is_err()
+        );
     }
 
     #[test]

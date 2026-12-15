@@ -164,6 +164,7 @@ def check(exe, cwd, env, read_only):
                 assert all(t["name"] != "factory_profile" for t in tools)
                 names = {tool["name"] for tool in tools}
                 assert {"factory_reviews", "factory_channels", "factory_messages"} <= names
+                assert "factory_send_back" not in names
                 assert "factory_discussion" not in names
                 assert "factory_t3" not in names
                 assert call("messages", workspace="studio", board="inbox")["messages"] == []
@@ -181,7 +182,8 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  13 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 41
+            assert len(tools) == 42
+            assert "factory_send_back" in {tool["name"] for tool in tools}
             disconnected = call("t3", workspace="studio", operation="status")
             assert not disconnected["connected"] and disconnected["environments"] == []
             assert disconnected["connections"] == []

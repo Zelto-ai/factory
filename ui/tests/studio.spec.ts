@@ -147,7 +147,10 @@ test('create a factory, attach a shared board, edit a manual agent and annotate'
   await p.locator('.canvas').click({ position: { x: 165, y: 185 } })
   await p.getByLabel('Annotation text').fill('Double-check the export')
   await button(p, 'Save note').click()
-  await expect(p.getByText('Double-check the export')).toBeVisible()
+  // The textarea also contains the draft text until the asynchronous save
+  // finishes. Wait for the saved canvas node before opening another panel.
+  await expect(inspector(p)).toHaveCount(0)
+  await expect(p.locator('.canvas').getByText('Double-check the export')).toBeVisible()
   await button(p, 'New task in Resolved').click()
   await p.getByRole('textbox', { name: 'Task' }).fill('Check reporting')
   await button(p, 'Add task').click()

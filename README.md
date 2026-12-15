@@ -125,6 +125,7 @@ Open **Activity** to search workspace tasks and review a handoff. Use **Doctor**
 | Write a portable definition or generate JSON Schema | [Definition format](SPEC.md) |
 | Operate the CLI, local API and trusted session commands | [Runtime guide](docs/runtime.md) |
 | Let a coding agent build and validate a factory | [MCP tools](docs/agents.md) and [agent skill](skills/build-factory/SKILL.md) |
+| Work across several servers from a native Mac app | [Factory for Mac](mac/README.md) |
 | Write a typed client | [TypeScript SDK and runnable example](sdk/README.md) |
 | Schedule an agent or receive webhook and Slack events | [Trigger setup and local signing example](docs/triggers.md) |
 | Sync Linear, Slack, Jira and GitHub | [Vercel Board setup](docs/board-sync.md) · [Optional deployed adapters](integrations/vercel-board/deploy/README.md) |

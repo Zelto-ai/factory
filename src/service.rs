@@ -1,0 +1,266 @@
+//! All operator actions enter here, including those issued over stdio.
+use crate::{
+    engine::Sessions,
+    model::{Config, MAX_BYTES, render},
+    runtime::Runtime,
+    session, triggers,
+};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+#[derive(Deserialize, JsonSchema, Debug)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    State,
+    Schema,
+    Validate {
+        config: Config,
+    },
+    Save {
+        base: Config,
+        config: Config,
+    },
+    Enqueue {
+        workspace: String,
+        board: String,
+        input: String,
+        key: Option<String>,
+    },
+    Run {
+        workspace: String,
+        agent: String,
+        input: String,
+        key: Option<String>,
+    },
+    Simulate {
+        workspace: String,
+        agent: String,
+        input: String,
+    },
+    Preview {
+        cron: String,
+        timezone: String,
+    },
+    Pause {
+        workspace: String,
+    },
+    Resume {
+        workspace: String,
+    },
+    Approve(Decision),
+    Reject(Decision),
+    Retry(Decision),
+    Changes(Decision),
+    Answer(Decision),
+}
+
+#[derive(Deserialize, JsonSchema, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Decision {
+    pub workspace: String,
+    pub task: String,
+    pub version: u64,
+    #[serde(default)]
+    pub text: String,
+}
+
+pub struct Service {
+    pub runtime: Runtime,
+    pub sessions: Sessions,
+    path: PathBuf,
+    directory: PathBuf,
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+pub fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+impl Service {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        Config::load(path)?;
+        let path = path.canonicalize().map_err(err)?;
+        let mut directory = path.with_file_name(".factory");
+        if path.file_name() != Some("factory.yaml".as_ref()) {
+            directory.push(path.file_name().unwrap());
+        }
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&directory).map_err(err)?;
+        let runtime = Runtime::open(directory.join("tasks.sqlite3"))?;
+        let sessions = session::load().map_err(err)?;
+        if sessions.contains_key("mock") {
+            return Err("The session name 'mock' is reserved.".into());
+        }
+        Ok(Self {
+            runtime,
+            sessions,
+            path,
+            directory,
+        })
+    }
+    pub fn config(&self) -> Result<Config, String> {
+        Config::load(&self.path)
+    }
+
+    fn save(&self, base: Config, config: Config) -> Result<Value, String> {
+        config.validate()?;
+        let data = serde_yaml_ng::to_string(&config).map_err(err)?;
+        if data.len() > MAX_BYTES {
+            return Err("Factory definition exceeds 4 MiB.".into());
+        }
+        // Serialize read / compare / rename across server and CLI processes.
+        let lock = fs::File::create(self.directory.join("edit.lock")).map_err(err)?;
+        lock.lock().map_err(err)?;
+        if json!(self.config()?) != json!(base) {
+            return Err("Factory changed on disk. Reload before saving.".into());
+        }
+        let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap()).map_err(err)?;
+        file.write_all(data.as_bytes()).map_err(err)?;
+        file.as_file()
+            .set_permissions(fs::metadata(&self.path).map_err(err)?.permissions())
+            .map_err(err)?;
+        file.as_file().sync_all().map_err(err)?;
+        file.persist(&self.path).map_err(err)?;
+        Ok(json!({"config":config}))
+    }
+
+    pub fn state(&self) -> Result<Value, String> {
+        let cfg = self.config()?;
+        let mut schedules = vec![];
+        let mut providers = vec!["mock", "manual"];
+        providers.extend(self.sessions.keys().map(String::as_str));
+        let current = now();
+        for ws in &cfg.workspaces {
+            for (_, t) in ws.triggers().filter(|(_, t)| t.kind == "schedule") {
+                let times = triggers::preview(&t.cron, &t.timezone, current, 1)?;
+                schedules.push(json!({"workspace":ws.id,"trigger":t.id,"next":times[0]}));
+            }
+        }
+        let mut tasks = self.runtime.tasks()?;
+        tasks.retain(|task| cfg.workspace(&task.workspace).is_ok());
+        let mut paused = self.runtime.paused()?;
+        paused.retain(|id| cfg.workspace(id).is_ok());
+        Ok(
+            json!({"config":cfg,"providers":providers,"schedules":schedules,"tasks":tasks,"paused":paused}),
+        )
+    }
+
+    pub fn execute(&self, action: Action) -> Result<Value, String> {
+        use Action::*;
+        match action {
+            State => self.state(),
+            Schema => Ok(json!(schemars::schema_for!(Config))),
+            Validate { config } => {
+                config.validate()?;
+                Ok(json!({"valid":true}))
+            }
+            Save { base, config } => self.save(base, config),
+            Preview { cron, timezone } => {
+                Ok(json!({"times":triggers::preview(&cron,&timezone,now(),5)?}))
+            }
+            Simulate {
+                workspace,
+                agent,
+                input,
+            } => Ok(
+                json!({"output":render(self.config()?.workspace(&workspace)?.agent(&agent)?,&input)?}),
+            ),
+            Enqueue {
+                workspace,
+                board,
+                input,
+                key,
+            } => {
+                let cfg = self.config()?;
+                let key = request_key("board", &board, key)?;
+                Ok(json!(self.runtime.enqueue(
+                    cfg.workspace(&workspace)?,
+                    &board,
+                    &input,
+                    key.as_deref()
+                )?))
+            }
+            Run {
+                workspace,
+                agent,
+                input,
+                key,
+            } => {
+                let cfg = self.config()?;
+                let key = request_key("agent", &agent, key)?;
+                Ok(json!(self.runtime.run(
+                    cfg.workspace(&workspace)?,
+                    &agent,
+                    &input,
+                    key.as_deref()
+                )?))
+            }
+            Pause { workspace } => self.pause(&workspace, true),
+            Resume { workspace } => self.pause(&workspace, false),
+            Approve(d) => self.decide("approve", d),
+            Reject(d) => self.decide("reject", d),
+            Changes(d) => self.decide("changes", d),
+            Answer(d) => self.decide("answer", d),
+            Retry(d) => self.decide("retry", d),
+        }
+    }
+    fn pause(&self, id: &str, paused: bool) -> Result<Value, String> {
+        self.config()?.workspace(id)?;
+        self.runtime.set_paused(id, paused)?;
+        Ok(json!({"paused":paused}))
+    }
+    fn decide(&self, action: &str, d: Decision) -> Result<Value, String> {
+        self.config()?.workspace(&d.workspace)?;
+        Ok(json!(self.runtime.decide(
+            &d.workspace,
+            &d.task,
+            action,
+            &d.text,
+            d.version
+        )?))
+    }
+    pub fn schedule(&self, cfg: &Config, at: i64) -> Result<(), String> {
+        let paused = self.runtime.paused()?;
+        for ws in &cfg.workspaces {
+            if paused.contains(&ws.id) {
+                continue;
+            }
+            for (a, t) in ws.triggers().filter(|(a, _)| a.enabled) {
+                if let Some(slot) = triggers::due(t, at) {
+                    let key = format!("schedule:{}:{slot}", t.id);
+                    let input = if t.task.is_empty() {
+                        "Scheduled run"
+                    } else {
+                        &t.task
+                    };
+                    self.runtime.run(ws, &a.id, input, Some(&key))?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn request_key(kind: &str, id: &str, key: Option<String>) -> Result<Option<String>, String> {
+    match key {
+        Some(k) if k.trim().is_empty() || k.len() > 512 => {
+            Err("Request keys must contain 1 to 512 bytes.".into())
+        }
+        Some(k) => Ok(Some(format!("request:{kind}:{id}:{k}"))),
+        None => Ok(None),
+    }
+}

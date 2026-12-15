@@ -12,3 +12,5 @@ jobs:
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
       - run: node --check web/app.js
+      - run: cargo build --locked
+      - run: python3 scripts/check-hooks.py

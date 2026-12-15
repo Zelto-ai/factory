@@ -11,7 +11,7 @@ cargo run --locked -- simulate -w studio writer "CSV export is blank"
 cargo run --locked -- preview "0 9 * * 1-5" --timezone America/Los_Angeles
 ```
 
-Use `--json` for automation, `--config PATH` to select a file and `factory init` to create a starter in an empty directory. See the [definition format](SPEC.md), [architecture](ARCHITECTURE.md) and [vision](VISION.md). This first layer validates triggers offline. The existing pipeline editor uses its own JSON format.
+Use `--json` for automation, `--config PATH` to select a file and `factory init` to create a starter in an empty directory. See the [definition format](SPEC.md), [architecture](ARCHITECTURE.md) and [vision](VISION.md). See [runtime operations](docs/runtime.md) for the review loop, failure recovery and the local control API. Start a persistent server with `cargo run --locked -- serve` to enable workers, [schedules and signed webhook or Slack intake](docs/triggers.md). The starter keeps external triggers off. The existing pipeline editor uses its own JSON format.
 
 ## Original pipeline editor
 

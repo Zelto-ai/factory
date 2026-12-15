@@ -1,5 +1,6 @@
 mod cli;
 mod git;
+mod server;
 use factory::{engine, session};
 
 use axum::{

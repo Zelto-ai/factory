@@ -1,6 +1,7 @@
 use clap::{Parser, Subcommand};
 use factory::{
     model::{Config, render},
+    service::{Action, Service},
     triggers,
 };
 use serde_json::{Value, json};
@@ -28,6 +29,52 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Serve the local API, signed hooks, schedules and workers
+    Serve {
+        #[arg(long, default_value_t = 4141)]
+        port: u16,
+        #[arg(long,default_value_t=2,value_parser=clap::value_parser!(u8).range(1..=32))]
+        workers: u8,
+    },
+    /// Post a task on a shared workspace board
+    Enqueue {
+        board: String,
+        input: String,
+        #[arg(long)]
+        key: Option<String>,
+    },
+    /// Queue a task for one specific agent
+    Run {
+        agent: String,
+        input: String,
+        #[arg(long)]
+        key: Option<String>,
+    },
+    /// Process available tasks until idle, without running the scheduler
+    Work {
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+    },
+    /// List tasks or inspect one task with history and its definition snapshot
+    #[command(alias = "status")]
+    Tasks { task: Option<String> },
+    /// Release a reviewed result, optionally editing it
+    Approve(Review),
+    /// End the task without publishing successors
+    Reject(Review),
+    /// Return a draft to its agent with feedback
+    Changes(Review),
+    /// Supply a result for a manual agent
+    Answer(Review),
+    /// Requeue a failed task
+    Retry(Review),
+    /// Stop new claims and scheduled runs in a workspace
+    Pause,
+    /// Resume a paused workspace
+    Resume,
+    /// Send a JSON action from stdin using the same contract as the local API
+    #[command(name = "command")]
+    Dispatch,
     /// Write a starter definition without overwriting existing work
     Init,
     /// Check IDs, shared boards, routes, triggers and cycles
@@ -44,6 +91,16 @@ enum Command {
     },
     /// Render one agent locally without invoking tools, posting tasks or using credentials
     Simulate { agent: String, input: String },
+}
+
+#[derive(clap::Args)]
+struct Review {
+    task: String,
+    /// Version shown by factory tasks. A stale decision will be rejected.
+    #[arg(long)]
+    version: u64,
+    #[arg(default_value = "")]
+    text: String,
 }
 
 pub async fn run() -> Result<(), String> {
@@ -74,6 +131,15 @@ pub async fn run() -> Result<(), String> {
 type Output = Result<(Value, String), String>;
 async fn execute(cli: &Cli) -> Output {
     match &cli.command {
+        Command::Serve { port, workers } => {
+            crate::server::serve(Service::open(&cli.config)?, *port, *workers).await?;
+            return Ok((json!({"stopped":true}), "Stopped.".into()));
+        }
+        Command::Dispatch => {
+            let action: Action =
+                serde_json::from_reader(std::io::stdin().lock()).map_err(|e| e.to_string())?;
+            return Ok((Service::open(&cli.config)?.execute(action)?, String::new()));
+        }
         Command::Init => {
             let mut f = std::fs::File::create_new(&cli.config)
                 .map_err(|e| format!("{}: {e}", cli.config.display()))?;
@@ -166,6 +232,99 @@ async fn execute(cli: &Cli) -> Output {
                 output,
             ))
         }
-        _ => unreachable!(),
+        Command::Work { limit } => {
+            if selected.is_some() {
+                return Err("Work polls all unpaused workspaces. Remove -w to continue.".into());
+            }
+            let app = Service::open(&cli.config)?;
+            let mut processed = 0;
+            while processed < *limit && app.runtime.tick(&app.config()?, &app.sessions).await? {
+                processed += 1;
+            }
+            Ok((
+                json!({"processed":processed}),
+                format!("Processed {processed} task(s)."),
+            ))
+        }
+        _ => {
+            let ws = selected
+                .or_else(|| (config.workspaces.len() == 1).then(|| &config.workspaces[0]))
+                .ok_or("Select a workspace with -w <id>. See factory plan.")?;
+            operate(cli, Service::open(&cli.config)?, ws.id.clone())
+        }
     }
+}
+
+fn operate(cli: &Cli, app: Service, workspace: String) -> Output {
+    use self::Command::*;
+    let decision = |d: &Review| factory::service::Decision {
+        workspace: workspace.clone(),
+        task: d.task.clone(),
+        version: d.version,
+        text: d.text.clone(),
+    };
+    let action = match &cli.command {
+        Enqueue { board, input, key } => Action::Enqueue {
+            workspace,
+            board: board.clone(),
+            input: input.clone(),
+            key: key.clone(),
+        },
+        Run { agent, input, key } => Action::Run {
+            workspace,
+            agent: agent.clone(),
+            input: input.clone(),
+            key: key.clone(),
+        },
+        Pause => Action::Pause { workspace },
+        Resume => Action::Resume { workspace },
+        Approve(d) => Action::Approve(decision(d)),
+        Reject(d) => Action::Reject(decision(d)),
+        Changes(d) => Action::Changes(decision(d)),
+        Answer(d) => Action::Answer(decision(d)),
+        Retry(d) => Action::Retry(decision(d)),
+        Tasks { task: Some(id) } => {
+            return Ok((json!(app.runtime.task(&workspace, id)?), String::new()));
+        }
+        Tasks { task: None } => {
+            let tasks: Vec<_> = app
+                .runtime
+                .tasks()?
+                .into_iter()
+                .filter(|t| t.workspace == workspace)
+                .collect();
+            let mut rows = vec![format!(
+                "{:32}  {:4} {:10} {:14} {}",
+                "TASK", "VER", "STATUS", "BOARD", "AGENT"
+            )];
+            for t in &tasks {
+                rows.push(format!(
+                    "{}  {:<4} {:10} {:14} {}",
+                    t.id,
+                    t.version,
+                    json!(t.status).as_str().unwrap(),
+                    t.board,
+                    t.agent
+                ));
+            }
+            if tasks.is_empty() {
+                rows.push("No tasks yet. Use factory enqueue or factory run.".into());
+            }
+            return Ok((json!(tasks), rows.join("\n")));
+        }
+        _ => unreachable!(),
+    };
+    let value = app.execute(action)?;
+    let plain = if let Some(id) = value["id"].as_str() {
+        format!(
+            "{id}  v{}  {}",
+            value["version"],
+            value["status"].as_str().unwrap()
+        )
+    } else if value["paused"] == true {
+        "Workspace paused.".into()
+    } else {
+        "Workspace resumed.".into()
+    };
+    Ok((value, plain))
 }

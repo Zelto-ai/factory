@@ -20,7 +20,40 @@ pub fn load() -> Result<Sessions, Box<dyn std::error::Error>> {
 }
 
 pub async fn invoke(argv: &[String], prompt: &str, input: &str) -> Result<String, String> {
-    let mut child = Command::new(&argv[0])
+    invoke_with(argv, prompt, input, None).await
+}
+
+pub async fn invoke_agent(
+    argv: &[String],
+    prompt: &str,
+    input: &str,
+    workspace: &str,
+    agent: &crate::model::Agent,
+) -> Result<String, String> {
+    invoke_with(argv, prompt, input, Some((workspace, agent))).await
+}
+
+async fn invoke_with(
+    argv: &[String],
+    prompt: &str,
+    input: &str,
+    context: Option<(&str, &crate::model::Agent)>,
+) -> Result<String, String> {
+    let mut command = Command::new(argv.first().ok_or("Missing session command.")?);
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("FACTORY_HOOK_") {
+            command.env_remove(key);
+        }
+    }
+    if let Some((workspace, agent)) = context {
+        command
+            .env("FACTORY_WORKSPACE", workspace)
+            .env("FACTORY_AGENT", &agent.id)
+            .env("FACTORY_MODEL", &agent.model)
+            .env("FACTORY_REPO", &agent.repo)
+            .env("FACTORY_ENVIRONMENT", &agent.environment);
+    }
+    let mut child = command
         .args(&argv[1..])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -1,0 +1,472 @@
+import { useEffect, useState, useMemo } from 'react'
+import {
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  ClipboardList,
+  FlaskConical,
+  Hash,
+  Inbox,
+  ListFilter,
+  Play,
+  Plus,
+  RotateCcw,
+} from 'lucide-react'
+import { statusText, type Decision, type Task } from './api'
+import { CopyText, Inspector, Submit } from './controls'
+import { useEditor, type Panel } from './editor'
+import { needsAttention, taskTitle } from './Stations'
+
+function timestamp(unix: number) {
+  return new Date(unix * 1000).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+function Queue({ tasks }: { tasks: Task[] }) {
+  const { open } = useEditor()
+  return (
+    <div className="queue-list">
+      {tasks.map((task) => (
+        <button key={task.id} type="button" onClick={() => open({ kind: 'task', id: task.id })}>
+          <span className={'status ' + task.status}>{statusText[task.status]}</span>
+          <time>{timestamp(task.updated)}</time>
+          <span className="task-title">{taskTitle(task)}</span>
+        </button>
+      ))}
+      {!tasks.length && (
+        <div className="empty-list">
+          <Inbox />
+          No tasks here yet
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ActivityPanel() {
+  const { tasks } = useEditor()
+  const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState('')
+  const filtered = tasks.filter(
+    (t) =>
+      (filter === 'all' || (filter === 'attention' && needsAttention(t)) || t.status === filter) &&
+      [t.id, t.board, t.agent, t.input, t.output].some((s) =>
+        s.toLowerCase().includes(query.toLowerCase()),
+      ),
+  )
+  return (
+    <Inspector title="Workspace activity" icon={<Activity />}>
+      <section>
+        <input
+          type="search"
+          autoFocus
+          placeholder="Find tasks…"
+          aria-label="Find tasks"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="row">
+          <ListFilter />
+          <select aria-label="Filter by status" value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="all">All tasks</option>
+            <option value="attention">Needs attention</option>
+            {Object.entries(statusText).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Queue tasks={filtered} />
+      </section>
+    </Inspector>
+  )
+}
+
+export function BoardTasks({ board }: { board: string }) {
+  const { tasks, open } = useEditor()
+  return (
+    <section>
+      <button className="primary" onClick={() => open({ kind: 'run', board })}>
+        <Plus />
+        New task
+      </button>
+      <Queue tasks={tasks.filter((t) => t.board === board)} />
+    </section>
+  )
+}
+
+export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) {
+  const { workspace, graph, factory, command, busy, paused, open, dirty } = useEditor()
+  const agents = workspace.factories.flatMap((f) => f.agents)
+  const suggested =
+    factory.agents.flatMap((a) => a.watches)[0] ??
+    workspace.boards.find((b) => graph.nodes.has('board:' + b.id))?.id
+  const [agent, setAgent] = useState(panel.agent || factory.agents[0]?.id || agents[0]?.id)
+  const [board, setBoard] = useState(panel.board || suggested || workspace.boards[0]?.id)
+  const [direct, setDirect] = useState(!!panel.agent || !board)
+  const [input, setInput] = useState(panel.input ?? '')
+  const [preview, setPreview] = useState<string>()
+  const worker = agents.find((a) => a.id === agent)
+  const watchers = agents.filter((a) => a.watches.includes(board) && a.enabled)
+  const target = direct ? worker : workspace.boards.find((b) => b.id === board)
+  // A network retry of the same submission must not enqueue two tasks.
+  const key = useMemo(() => crypto.randomUUID(), [agent, board, direct, input])
+  const edited = input !== (panel.input ?? '')
+  useEffect(() => {
+    dirty(edited)
+    return () => dirty(false)
+  }, [dirty, edited])
+  async function submit() {
+    const task = await command<Task>(
+      workspace.id,
+      direct ? { action: 'run', input, agent, key } : { action: 'enqueue', input, board, key },
+    )
+    if (task) {
+      dirty(false)
+      open({ kind: 'task', id: task.id })
+    }
+  }
+  async function simulate() {
+    const result = await command<{ output: string }>(workspace.id, { action: 'simulate', input, agent })
+    if (result) setPreview(result.output)
+  }
+  return (
+    <Inspector icon={<Play />} title={direct ? 'Run agent' : 'New task'}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <div className="tabs">
+          <button
+            type="button"
+            aria-pressed={!direct}
+            disabled={!workspace.boards.length}
+            onClick={() => {
+              setDirect(false)
+              setPreview(undefined)
+            }}
+          >
+            <Hash />
+            Board task
+          </button>
+          <button
+            type="button"
+            aria-pressed={direct}
+            disabled={!agents.length}
+            onClick={() => setDirect(true)}
+          >
+            <Play />
+            Direct run
+          </button>
+        </div>
+        <section>
+          {direct ? (
+            <label>
+              Agent
+              <select
+                value={agent}
+                onChange={(e) => {
+                  setAgent(e.target.value)
+                  setPreview(undefined)
+                }}
+              >
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} · {a.provider}
+                  </option>
+                ))}
+              </select>
+              <small>
+                {worker?.enabled ? 'Send the task directly to this agent.' : 'This agent is disabled.'}
+              </small>
+            </label>
+          ) : (
+            <label>
+              Board
+              <select value={board} onChange={(e) => setBoard(e.target.value)}>
+                {workspace.boards.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <small>
+                {watchers.length === 1
+                  ? watchers[0].name + ' will pick up this task.'
+                  : watchers.length
+                    ? 'One of ' + watchers.length + ' agents will pick up this task.'
+                    : 'No enabled agent watches this board. The task will stay queued.'}
+              </small>
+            </label>
+          )}
+          <label>
+            Task
+            <textarea
+              autoFocus
+              rows={6}
+              required
+              placeholder="What needs to happen?"
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value)
+                setPreview(undefined)
+              }}
+            />
+          </label>
+          {paused && <p className="warning">This workspace is paused. Resume to process tasks.</p>}
+          <Submit disabled={!target || !input.trim() || (direct && !worker?.enabled)}>
+            {direct ? 'Run once' : 'Add task'}
+            <ArrowRight />
+          </Submit>
+          {direct && (
+            <>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || !input.trim() || !target}
+                onClick={simulate}
+              >
+                <FlaskConical />
+                Simulate
+              </button>
+              <small>Render the local template without running a provider or creating tasks.</small>
+              {preview !== undefined && (
+                <div>
+                  <h3>Simulation</h3>
+                  <pre>{preview}</pre>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </form>
+    </Inspector>
+  )
+}
+
+function DecisionForm({ task }: { task: Task }) {
+  const { workspace, command, busy, dirty, notify } = useEditor()
+  const [mode, setMode] = useState<'approve' | 'changes' | 'reject'>('approve')
+  const review = task.status === 'review'
+  const [output, setOutput] = useState(review ? task.output : '')
+  const [feedback, setFeedback] = useState('')
+  const edited = output !== (review ? task.output : '') || !!feedback
+  useEffect(() => {
+    dirty(edited)
+    return () => dirty(false)
+  }, [dirty, edited])
+  const action: Decision = review ? mode : task.status === 'failed' ? 'retry' : 'answer'
+  async function submit() {
+    const text = mode === 'approve' ? output : feedback
+    const result = await command<Task>(workspace.id, { action, task: task.id, text, version: task.version })
+    if (result) {
+      dirty(false)
+      notify(
+        {
+          approve: 'Approved',
+          changes: 'Changes requested',
+          answer: 'Answer submitted',
+          retry: 'Queued for retry',
+          reject: 'Rejected',
+        }[action],
+      )
+    }
+  }
+  if (task.status === 'failed')
+    return (
+      <button className="secondary" disabled={busy} onClick={submit}>
+        <RotateCcw /> Retry
+      </button>
+    )
+  return (
+    <form
+      className="decision"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      <label>
+        {review ? 'Review draft' : 'Your answer'}
+        <textarea
+          required={mode === 'approve'}
+          rows={6}
+          readOnly={mode !== 'approve'}
+          value={output}
+          onChange={(e) => setOutput(e.target.value)}
+        />
+      </label>
+      {mode === 'approve' ? (
+        <>
+          <Submit disabled={!output.trim()}>
+            <Check />
+            {review ? 'Approve' : 'Submit answer'}
+          </Submit>
+          {review && (
+            <div className="row">
+              <button type="button" className="secondary" onClick={() => setMode('changes')}>
+                Request changes
+              </button>
+              <button type="button" className="danger subtle" onClick={() => setMode('reject')}>
+                Reject
+              </button>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <label>
+            {mode === 'changes' ? 'What should change?' : 'Reason for rejection (optional)'}
+            <textarea
+              required={mode === 'changes'}
+              value={feedback}
+              autoFocus
+              onChange={(e) => setFeedback(e.target.value)}
+            />
+          </label>
+          {mode === 'changes' && <small>The agent receives your feedback on the original draft.</small>}
+          <div className="row">
+            <Submit disabled={mode === 'changes' && !feedback.trim()}>
+              {mode === 'changes' ? 'Send feedback' : 'Confirm rejection'}
+            </Submit>
+            <button type="button" onClick={() => setMode('approve')}>
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+    </form>
+  )
+}
+
+export function TaskPanel({ task }: { task: Task }) {
+  const { workspace, tasks, open, switchFactory, paused, factory } = useEditor()
+  const board = workspace.boards.find((b) => b.id === task.board)
+  const sender = workspace.factories.find((f) => f.id === task.factory)
+  const worker = sender?.agents.find((a) => a.id === task.agent)
+  const source = tasks.find((t) => t.id === task.parent)
+  const children = tasks.filter((t) => t.parent === task.id)
+  const origin = task.history[0]?.text
+  const warning = paused
+    ? 'Processing is paused.'
+    : task.agent
+      ? !worker?.enabled
+        ? 'The assigned agent is disabled or missing. Restore it to resume this task.'
+        : ''
+      : !board
+        ? 'The destination board is no longer configured.'
+        : !workspace.factories.some((f) => f.agents.some((a) => a.enabled && a.watches.includes(board.id)))
+          ? 'Saved to this board. The task stays queued until an agent watches it.'
+          : ''
+  return (
+    <Inspector
+      title="Task"
+      icon={<ClipboardList />}
+      back={board ? { kind: 'board', id: board.id } : { kind: 'activity' }}
+      actions={<CopyText value={task.id} label="Copy task ID" />}
+    >
+      <section>
+        <div className="row apart">
+          <span className={'status ' + task.status}>{statusText[task.status]}</span>
+          <time>{timestamp(task.created)}</time>
+        </div>
+        <div className="task-links">
+          {board && (
+            <button onClick={() => open({ kind: 'board', id: board.id })}>
+              <Hash />
+              {board.name}
+            </button>
+          )}
+          {worker && sender && (
+            <button onClick={() => switchFactory(sender.id, { kind: 'agent', id: worker.id })}>
+              {worker.name}
+              <ArrowUpRight />
+            </button>
+          )}
+        </div>
+        {origin && /^(Schedule|Webhook|Slack) · /.test(origin) && <small>{origin}</small>}
+        {task.status === 'queued' && warning && <p className="warning">{warning}</p>}
+        {source && (
+          <button
+            className="link"
+            onClick={() => switchFactory(source.factory || task.factory, { kind: 'task', id: source.id })}
+          >
+            View parent task <ArrowUpRight />
+          </button>
+        )}
+        {task.status === 'answer' && task.snapshot?.instructions && (
+          <div>
+            <h3>Instructions</h3>
+            <pre>{task.snapshot.instructions}</pre>
+          </div>
+        )}
+        <div>
+          <h3>Input</h3>
+          <pre>{task.input}</pre>
+        </div>
+        {task.feedback && (
+          <div>
+            <h3>Requested changes</h3>
+            <pre>{task.feedback}</pre>
+          </div>
+        )}
+        {task.error && <pre className="error">{task.error}</pre>}
+        {task.output && task.status !== 'review' && (
+          <div>
+            <h3>Output</h3>
+            <pre>{task.output}</pre>
+          </div>
+        )}
+        {needsAttention(task) && <DecisionForm task={task} key={task.version} />}
+        {children.length > 0 && (
+          <div>
+            <h3>Handoffs</h3>
+            {children.map((t) => {
+              const nextFactory = workspace.factories.find((f) => f.id === t.factory)
+              const destination = workspace.boards.find((b) => b.id === t.board)
+              return (
+                <button
+                  key={t.id}
+                  className="handoff"
+                  onClick={() =>
+                    switchFactory(nextFactory?.id || task.factory || factory.id, { kind: 'task', id: t.id })
+                  }
+                >
+                  <span>
+                    {destination?.name || t.board}
+                    <small>{[nextFactory?.name, statusText[t.status]].filter(Boolean).join(' · ')}</small>
+                  </span>
+                  <ArrowRight />
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {task.snapshot && (
+          <details>
+            <summary>Agent settings at pickup</summary>
+            <pre>{JSON.stringify(task.snapshot, null, 2)}</pre>
+          </details>
+        )}
+        <details className="history">
+          <summary>History · {task.history.length} events</summary>
+          {task.history.map((event, i) => (
+            <div key={i}>
+              <time>
+                {timestamp(event.at)} · {event.status}
+              </time>
+              <pre>{event.text}</pre>
+            </div>
+          ))}
+        </details>
+      </section>
+    </Inspector>
+  )
+}

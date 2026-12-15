@@ -24,3 +24,11 @@ jobs:
       - name: Check the TypeScript SDK against the Rust server
         working-directory: sdk
         run: npm ci && npm test && npm run test:live
+      - name: Build and unit test the canvas
+        working-directory: ui
+        run: npm ci && npm run build && npm test
+      - name: Embed the editor in the Rust binary
+        run: cargo build --locked
+      - name: Exercise the embedded editor with Chromium
+        working-directory: ui
+        run: npx playwright install --with-deps chromium && npm run test:e2e

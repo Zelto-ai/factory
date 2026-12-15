@@ -1,4 +1,5 @@
 mod cli;
+mod editor;
 mod git;
 mod mcp;
 mod server;
@@ -188,13 +189,15 @@ async fn local_only(req: axum::extract::Request, next: Next) -> Response {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args_os().len() > 1 {
-        if let Err(e) = cli::run().await {
-            eprintln!("{e}");
-            std::process::exit(1);
-        }
-        return Ok(());
+    let result = cli::run().await;
+    if let Err(error) = result {
+        eprintln!("{error}");
+        std::process::exit(1);
     }
+    Ok(())
+}
+
+async fn legacy() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:4141").await?;
     if !Path::new(FILE).exists() {
         return Err("Start Factory from a directory containing factory.json.".into());

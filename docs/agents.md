@@ -26,3 +26,5 @@ Remove `--read-only` to expose save, enqueue, run, pause, resume, approve, rejec
 5. Run `factory serve` separately to process the queue, or use `factory work` for a bounded batch. MCP shares storage and does not start a second worker pool. Read the new task version before every review decision.
 
 See [the agent skill](../skills/build-factory/SKILL.md) and [the TypeScript client](../sdk/README.md). Run `python3 scripts/check-mcp.py` after building to exercise the actual stdio transport against a temporary project.
+
+Try a second [research and scriptwriting example](../examples/research/README.md) with two isolated workspaces, a scheduled agent, a signed webhook and independent output boards.

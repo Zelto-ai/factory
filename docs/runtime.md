@@ -6,7 +6,7 @@ Run `cargo build --locked` and put the absolute path of `target/debug` on PATH. 
 
 ```sh
 factory enqueue -w studio inbox "CSV export is blank" --key ticket-42
-factory work
+factory work -w studio
 factory tasks -w studio
 ```
 
@@ -14,7 +14,7 @@ Find the task in review. Read its draft with `factory tasks -w studio TASK_ID`. 
 
 ```sh
 factory changes -w studio TASK_ID --version VERSION "Include a regression test"
-factory work
+factory work -w studio
 factory tasks -w studio
 ```
 
@@ -22,7 +22,7 @@ Use the new version to approve. Earlier versions cannot release this revision. A
 
 ```sh
 factory approve -w studio TASK_ID --version NEW_VERSION
-factory work
+factory work -w studio
 factory tasks -w studio
 ```
 
@@ -34,7 +34,7 @@ The spec and development tasks are complete. The final result waits in the unsta
 
 - `factory run -w studio writer "Check open tickets"` queues a directed task. It bypasses board competition. Use `--key` on run or enqueue for retries. Reusing a key for the same target and workspace returns the first result even if the body changes.
 - `factory pause -w studio` stops new claims and scheduled starts. Existing work finishes and incoming events can still queue. Use `factory resume -w studio` to continue.
-- `factory work` is a bounded drain of all unpaused workspaces, useful with the server stopped. It skips the scheduler. The default maximum is 100 claims.
+- `factory work` is a bounded drain of all unpaused workspaces, useful with the server stopped. Use `factory work -w studio` to process just Studio. It skips the scheduler. The default maximum is 100 claims.
 - `factory answer` supplies a manual result. `changes` requests a revision. `reject` closes a review. `retry` requeues a failed task. All require a workspace, ID and expected version.
 - Each agent runs one task at a time. A command has 120 seconds. If a worker disappears its claim expires after 150 seconds. The next worker marks it failed. Check for external side effects before retrying.
 - Decisions, attempts, snapshots and input and output text live in plaintext under `.factory/tasks.sqlite3`. A custom filename instead of factory.yaml gets its own subdirectory. Keep IDs stable. Deleting a resource hides or strands its pending work until its ID is restored.

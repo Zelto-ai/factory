@@ -83,6 +83,7 @@ fn schedule_is_deduplicated_on_restart_and_pause_skips_ticks() {
     assert_eq!(tasks.len(), 2);
     assert_eq!(tasks[0].agent, "writer");
     assert_eq!(tasks[0].input, "Review overnight support requests");
+    assert_eq!(tasks[0].history[0].text, "Schedule · morning");
 }
 
 #[test]
@@ -110,4 +111,63 @@ fn cli_json_is_scriptable_and_init_does_not_overwrite() {
     assert_eq!(run(&["work"]).1["processed"], 1);
     assert_eq!(run(&["tasks", "-w", "studio"]).1[0]["status"], "review");
     assert_eq!(run(&["tasks", "-w", "sandbox"]).1, json!([]));
+}
+
+#[test]
+fn scoped_work_and_human_task_guidance_preserve_the_json_contract() {
+    let (dir, app) = sandbox();
+    let mut cfg = app.config().unwrap();
+    let writer = cfg.workspaces[0].factories[0].agents[0].clone();
+    let mut sandbox_writer = writer;
+    sandbox_writer.outputs.clear();
+    sandbox_writer.triggers.clear();
+    cfg.workspaces[1].factories[0].agents.push(sandbox_writer);
+    let path = dir.path().join("factory.yaml");
+    fs::write(&path, serde_yaml_ng::to_string(&cfg).unwrap()).unwrap();
+    let cli = |args: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_factory"))
+            .current_dir(dir.path())
+            .env_remove("FACTORY_CONFIG")
+            .env_remove("FACTORY_WORKSPACE")
+            .env_remove("FACTORY_SESSIONS")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).unwrap()
+    };
+    cli(&["enqueue", "-w", "sandbox", "inbox", "Keep me queued"]);
+    let input = "CSV\nexport blank\u{1b}[2J";
+    let queued: Value =
+        serde_json::from_str(&cli(&["--json", "enqueue", "-w", "studio", "inbox", input])).unwrap();
+    let id = queued["id"].as_str().unwrap();
+    assert_eq!(
+        cli(&["work", "-w", "studio", "--json"]).trim(),
+        r#"{"processed":1}"#
+    );
+    let sandbox: Value = serde_json::from_str(&cli(&["tasks", "-w", "sandbox", "--json"])).unwrap();
+    assert_eq!(sandbox[0]["status"], "queued");
+    let rows = cli(&["tasks", "-w", "studio"]);
+    assert!(rows.contains("CSV export blank"));
+    assert!(!rows.contains('\u{1b}'));
+    let task: Value = serde_json::from_str(&cli(&["--json", "tasks", "-w", "studio", id])).unwrap();
+    assert_eq!(task["input"], input);
+    let version = task["version"].to_string();
+    let detail = cli(&["tasks", "-w", "studio", id]);
+    assert!(detail.contains("Draft"));
+    assert!(!detail.contains('\u{1b}'));
+    assert!(detail.contains(&format!(
+        "factory --workspace=studio approve {id} --version {version}"
+    )));
+    cli(&["--workspace=studio", "approve", id, "--version", &version]);
+    cli(&["work", "-w", "studio"]);
+    let plan = cli(&["plan", "-w", "studio"]);
+    assert!(plan.contains("#resolved · terminal board"));
+    assert!(!plan.contains("#specs · terminal board"));
+    assert!(cli(&["tasks", "-w", "studio"]).contains("#resolved · terminal board"));
+    assert!(cli(&["tasks", "-w", "studio", id]).contains("Handoffs"));
 }

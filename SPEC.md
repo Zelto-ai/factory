@@ -2,7 +2,7 @@
 
 See [factory.yaml](factory.yaml) for a complete sample. Run `factory schema` to generate JSON Schema from the Rust types. Run `factory validate` as well to check references, cron expressions and cycles.
 
-A definition contains `version: 1` and a nonempty list of `workspaces`. Each workspace contains an ID, a display name, boards and factories. Each board has an ID, name and optional triggers. A board trigger places an unassigned task on the shared queue. An agent trigger assigns the task directly. Both use the same trigger schema and ID namespace. Each factory has an ID, name, agents and optional JSON-compatible layout. Positions and annotations never control execution.
+A definition contains `version: 1` and a nonempty list of `workspaces`. Each workspace contains an ID, a display name, boards and factories. Each board has an ID, name, optional triggers and a boolean `review` (default false). A reviewed board holds arrivals until approved. See [channel subscriptions and assignments](docs/channels.md). A board trigger places an unassigned task on the shared queue. An agent trigger assigns the task directly. Both use the same trigger schema and ID namespace. Each factory has an ID, name, agents and optional JSON-compatible layout. Positions and annotations never control execution.
 
 Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Workspace IDs are unique across the document. Within a workspace each resource kind has its own ID namespace. Agent and trigger IDs must be unique even across factories. Keep IDs stable across edits. Rename the display name to change what users see.
 
@@ -13,13 +13,12 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 | instructions | Up to 64 KiB. Mock mode replaces every `{{input}}` or appends the input. |
 | model, repo, environment | Optional execution metadata for the selected provider |
 | watches, outputs | Lists of workspace board IDs. An empty watch list allows direct starts only. |
-| approval | When true, hold the result for review before delivering any outputs. Defaults to false. |
 | enabled | Defaults to true. |
 | triggers | Optional list of scheduled or signed event sources |
 
 A schedule has an ID, `kind: schedule`, a five-field `cron`, IANA `timezone` (UTC by default) and optional `task`. A `webhook` or `slack` trigger references a secret by environment variable name beginning with `FACTORY_HOOK_`. Slack also requires a channel ID. Each trigger can be disabled independently with `enabled: false`.
 
-Automatic cycles, duplicate wires, missing boards and unknown fields are errors. A reviewer can request another revision without adding a cycle. Multiple output boards create independent tasks. A board without a watcher holds work until a consumer is available.
+Automatic cycles, duplicate wires, missing boards and unknown fields are errors. Each reviewed channel accepts an edited approval or a rejection. Multiple output boards create independent tasks. A board without a watcher holds work until a consumer is available.
 
 ## Workspace identity
 

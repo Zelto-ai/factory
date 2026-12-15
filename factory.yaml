@@ -4,7 +4,7 @@ workspaces:
     name: Studio
     boards:
       - {id: inbox, name: Support inbox}
-      - {id: specs, name: Approved specs}
+      - {id: specs, name: Approved specs, review: true}
       - {id: resolved, name: Resolved}
     factories:
       - id: support
@@ -19,7 +19,6 @@ workspaces:
               Reproduce the issue, add a regression test and verify the fix.
             watches: [inbox]
             outputs: [specs]
-            approval: true
             triggers:
               - id: morning
                 kind: schedule
@@ -39,7 +38,7 @@ workspaces:
           annotations:
             - id: start
               type: note
-              text: Add a task to Support inbox. Approve the draft to send it to Engineering.
+              text: Add a task to Support inbox. Review the draft on Approved specs to send it to Engineering.
               x: 0
               y: -220
       - id: engineering

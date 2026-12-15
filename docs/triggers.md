@@ -3,7 +3,7 @@
 Open **Triggers** on either a board or an agent. Add a schedule, webhook or Slack source, configure it, then enable it. New canvas triggers start paused. Each ID must be unique across boards and agents in the workspace.
 
 - **Board** creates an unassigned task, even when the queue has no available worker. The first eligible agent claims it. A shared board has one set of triggers across every factory where it appears.
-- **Agent** starts a task assigned to that agent even without an incoming board. Its review and output rules still apply.
+- **Agent** starts a task assigned to that agent even without an incoming board. Its output channels still apply their review rules.
 
 For example, to put Slack messages on the Support inbox, edit the existing inbox entry under `workspaces[].boards`. Replace the example channel ID and follow the Slack setup below.
 
@@ -111,4 +111,4 @@ triggers:
 
 Ordinary messages and thread replies from that channel use Slack's `event_id` for deduplication and `event.text` for the task. Bot output, message subtypes including edits, empty text and unrelated channels are ignored. This trigger receives events only. It never posts a response to Slack.
 
-Treat incoming task text as untrusted. Review the agent's permissions and approval gates before enabling a real command provider.
+Treat incoming task text as untrusted. Review agent permissions and channel gates before enabling a real command provider.

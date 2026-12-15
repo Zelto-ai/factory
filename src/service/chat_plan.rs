@@ -12,14 +12,16 @@ Use an empty changes array for questions or if essential details are unclear. Yo
 Use only these operations, at most 64. Use stable existing IDs exactly. New IDs must be unique within their kind, 1-96 lowercase letters, digits, underscores or hyphens. Agent IDs are workspace-wide. Create factories before adding their agents.
 {"op":"add_factory","id":"editorial","name":"Editorial"}
 {"op":"add_board","id":"ideas","name":"Ideas"}
-{"op":"add_board","id":"drafts","name":"Drafts","factory":"editorial"}
+{"op":"add_board","id":"drafts","name":"Drafts","factory":"editorial","review":true}
+{"op":"set_board_review","id":"ideas","review":true}
+Reviews happen exclusively on channels (boards). Use review:true on the relevant output board whenever a human should approve, edit or reject work before pickup or publishing. Never create an agent just to approve work. One shared board can collect many researchers' outputs. Connect the next agent directly to that reviewed board. Use set_board_review for an existing board. Never turn off review unless explicitly asked. Leave user subscriptions to workspace members.
 For a standalone board, include the factory for placement. Only omit factory when wiring the board to an agent.
-{"op":"add_agent","factory":"editorial","id":"writer","name":"Writer","provider":"mock","instructions":"Draft a script from {{input}}","watches":["ideas"],"outputs":["drafts"],"approval":true}
-{"op":"update_agent","id":"writer","instructions":"Draft a 30 second script from {{input}}","watches":["ideas"],"outputs":["drafts"],"approval":true}
+{"op":"add_agent","factory":"editorial","id":"writer","name":"Writer","provider":"mock","instructions":"Draft a script from {{input}}","watches":["ideas"],"outputs":["drafts"]}
+{"op":"update_agent","id":"writer","instructions":"Draft a 30 second script from {{input}}","watches":["ideas"],"outputs":["drafts"]}
 {"op":"rename","kind":"agent","id":"writer","name":"Script writer"}
 {"op":"add_schedule","agent":"writer","id":"weekday","cron":"0 9 * * 1-5","timezone":"UTC","task":"Prepare a script"}
 {"op":"add_webhook","board":"ideas","id":"incoming"}
-Boards belong to the workspace. A watcher claims work from an input board. Outputs reach the next agent through a shared board, even across factories. Never create cycles. New agents default to mock, no wires and approval true. Mock renders a template locally and manual waits for a person. No other providers. For update_agent specify only changed fields. Each given list replaces the whole list. Keep approvals unless the user explicitly asks. Rename kinds are factory, board and agent. New triggers are disabled. Both add_schedule and add_webhook require exactly one target. Use "board" for a shared queue or "agent" to run that agent directly. Schedules use five cron fields and an optional IANA timezone (default UTC) and task. Never generate credentials, commands, live actions or deletions. Leave protected agents and boards unchanged. Context may be truncated. Ask for missing information instead of guessing."#;
+Boards belong to the workspace. A watcher claims work from an input board. Outputs reach the next agent through a shared board, even across factories. Never create cycles. New agents default to mock and no wires. Mock renders a template locally and manual waits for a person. No other providers. For update_agent specify only changed fields. Each given list replaces the whole list. Keep approvals unless the user explicitly asks. Rename kinds are factory, board and agent. New triggers are disabled. Both add_schedule and add_webhook require exactly one target. Use "board" for a shared queue or "agent" to run that agent directly. Schedules use five cron fields and an optional IANA timezone (default UTC) and task. Never generate credentials, commands, live actions or deletions. Leave protected agents and boards unchanged. Context may be truncated. Ask for missing information instead of guessing."#;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,7 +46,13 @@ enum Change {
         id: String,
         name: String,
     },
+    SetBoardReview {
+        id: String,
+        review: bool,
+    },
     AddBoard {
+        #[serde(default)]
+        review: bool,
         factory: Option<String>,
         id: String,
         name: String,
@@ -162,7 +170,7 @@ pub fn context(ws: &Workspace) -> Value {
     for b in &ws.boards {
         if !push(
             "boards",
-            json!({"id":b.id,"name":short(&b.name),"protected":protected.contains(b.id.as_str())}),
+            json!({"id":b.id,"name":short(&b.name),"review":b.review,"protected":protected.contains(b.id.as_str())}),
         ) {
             break;
         }
@@ -177,7 +185,7 @@ pub fn context(ws: &Workspace) -> Value {
             if !push(
                 "agents",
                 json!({"id":a.id,"name":short(&a.name),"factory":f.id,"provider":provider,
-                "watches":a.watches,"outputs":a.outputs,"approval":a.approval,"enabled":a.enabled,"protected":locked(a,&protected)}),
+                "watches":a.watches,"outputs":a.outputs,"enabled":a.enabled,"protected":locked(a,&protected)}),
             ) {
                 break 'agents;
             }
@@ -234,12 +242,29 @@ fn links(ids: &[String]) -> String {
     }
 }
 
-fn review(approval: bool) -> &'static str {
-    if approval {
-        "require approval"
-    } else {
-        "skip approval"
+fn legacy_channels(
+    ws: &mut Workspace,
+    outputs: &[String],
+    approval: Option<bool>,
+    protected: &HashSet<&str>,
+) -> Result<String, String> {
+    if approval != Some(true) {
+        return Ok(String::new());
     }
+    if outputs.is_empty() {
+        return Err("Add a results channel to review this agent’s work.".into());
+    }
+    for id in outputs {
+        if protected.contains(id.as_str()) {
+            return Err(LIVE.into());
+        }
+        ws.boards
+            .iter_mut()
+            .find(|b| b.id == *id)
+            .ok_or("Unknown output board.")?
+            .review = true;
+    }
+    Ok(" · review on output channels".into())
 }
 
 fn attach_trigger(
@@ -292,10 +317,36 @@ impl Change {
                 });
                 Ok(message)
             }
-            Self::AddBoard { id, name, .. } => {
+            Self::SetBoardReview { id, review } => {
+                if protected.contains(id.as_str()) {
+                    return Err(LIVE.into());
+                }
+                let b = ws
+                    .boards
+                    .iter_mut()
+                    .find(|b| b.id == id)
+                    .ok_or("Unknown board.")?;
+                b.review = review;
+                Ok(format!(
+                    "{} review on channel {}",
+                    if review { "Require" } else { "Remove" },
+                    b.name
+                ))
+            }
+            Self::AddBoard {
+                id, name, review, ..
+            } => {
                 let name = label(name)?;
-                let message = format!("Create board {name} ({id})");
+                let message = format!(
+                    "Create board {name} ({id}){}",
+                    if review {
+                        " · require channel review"
+                    } else {
+                        ""
+                    }
+                );
                 ws.boards.push(Board {
+                    review,
                     id,
                     name,
                     ..Default::default()
@@ -320,7 +371,7 @@ impl Change {
                     instructions,
                     watches,
                     outputs,
-                    approval: approval.unwrap_or(true),
+
                     ..Default::default()
                 };
                 if !local(&a) {
@@ -329,20 +380,22 @@ impl Change {
                 if locked(&a, protected) {
                     return Err(LIVE.into());
                 }
+                // Previously saved proposals may still contain the old approval flag.
+                let legacy = legacy_channels(ws, &a.outputs, approval, protected)?;
                 let f = ws
                     .factories
                     .iter_mut()
                     .find(|f| f.id == factory)
                     .ok_or_else(|| format!("Unknown factory '{}'.", short(&factory)))?;
                 let message = format!(
-                    "Add {} agent {} ({}) to {} · inputs {} · outputs {} · {}",
+                    "Add {} agent {} ({}) to {} · inputs {} · outputs {}{}",
                     a.provider,
                     a.name,
                     a.id,
                     f.id,
                     links(&a.watches),
                     links(&a.outputs),
-                    review(a.approval)
+                    legacy
                 );
                 f.agents.push(a);
                 Ok(message)
@@ -369,12 +422,13 @@ impl Change {
                     changes.push(format!("outputs {}", links(&out)));
                     a.outputs = out;
                 }
-                if let Some(on) = approval.filter(|v| *v != a.approval) {
-                    changes.push(review(on).into());
-                    a.approval = on;
-                }
                 if locked(a, protected) {
                     return Err(LIVE.into());
+                }
+                let outputs = a.outputs.clone();
+                let legacy = legacy_channels(ws, &outputs, approval, protected)?;
+                if !legacy.is_empty() {
+                    changes.push(legacy);
                 }
                 if changes.is_empty() {
                     return Err(format!("No changes specified for agent '{id}'."));
@@ -571,7 +625,7 @@ mod tests {
           {"op":"add_factory","id":"editorial","name":"Editorial"},
           {"op":"add_factory","id":"production","name":"Production"},
           {"op":"add_board","id":"topics","name":"Topics"},
-          {"op":"add_board","id":"briefs","name":"Briefs"},
+          {"op":"add_board","id":"briefs","name":"Briefs","review":true},
           {"op":"add_board","id":"scripts","name":"Scripts"},
           {"op":"add_agent","factory":"editorial","id":"research","name":"Research","instructions":"Brief {{input}}","watches":["topics"],"outputs":["briefs"]},
           {"op":"add_agent","factory":"production","id":"writer","name":"Writer","provider":"manual","instructions":"Write a script","watches":["briefs"],"outputs":["scripts"]},
@@ -581,7 +635,7 @@ mod tests {
         let (_, summary, mut draft) = propose(&workspace, &create).unwrap();
         assert_eq!(summary.len(), 9);
         assert!(workspace.factories.is_empty());
-        assert!(draft.agents().all(|a| a.approval));
+        assert!(draft.boards[1].review);
         assert_eq!(draft.agent("research").unwrap().provider, "mock");
         assert_eq!(draft.agent("writer").unwrap().provider, "manual");
         assert!(draft.triggers().all(|(_, t)| !t.enabled));
@@ -591,11 +645,11 @@ mod tests {
           {"op":"rename","kind":"board","id":"scripts","name":"Final scripts"},
           {"op":"rename","kind":"factory","id":"production","name":"Studio"},
           {"op":"rename","kind":"agent","id":"writer","name":"Script writer"},
-          {"op":"update_agent","id":"writer","instructions":"Write a hook","approval":false,"watches":["topics"],"outputs":[]}
+          {"op":"update_agent","id":"writer","instructions":"Write a hook","watches":["topics"],"outputs":[]}
         ]));
         let (_, summary, revised) = propose(&draft, &revision).unwrap();
         assert_eq!(summary.len(), 4);
-        assert!(summary[3].contains("skip approval"));
+        assert!(summary[3].contains("Write a hook"));
         let writer = revised.agent("writer").unwrap();
         assert_eq!(writer.name, "Script writer");
         assert_eq!(writer.instructions, "Write a hook");

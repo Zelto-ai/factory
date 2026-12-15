@@ -7,6 +7,7 @@ mod chat_plan;
 pub(crate) mod chat_provider;
 mod doctor;
 pub mod grants;
+mod reviews;
 use crate::{
     engine::Sessions,
     model::{Config, MAX_BYTES, Workspace, render},
@@ -55,6 +56,39 @@ impl Template {
 pub enum Action {
     State,
     Connection,
+    Channels {
+        workspace: String,
+    },
+    Pick {
+        workspace: String,
+        task: String,
+        version: u64,
+    },
+    Release {
+        workspace: String,
+        task: String,
+        version: u64,
+    },
+    Assign {
+        workspace: String,
+        task: String,
+        version: u64,
+        user: String,
+    },
+    Reviews {
+        workspace: String,
+        user: Option<String>,
+    },
+    Subscribe {
+        workspace: String,
+        board: String,
+        user: Option<String>,
+    },
+    Unsubscribe {
+        workspace: String,
+        board: String,
+        user: Option<String>,
+    },
     AgentGrants {
         workspace: String,
         base: Option<Box<Workspace>>,
@@ -270,6 +304,7 @@ impl Service {
         file.as_file().sync_all().map_err(err)?;
         // Never let undo or restoring an earlier route resurrect access to a host model.
         grants::invalidate_changed(&self.path, &base, &config)?;
+        self.prune_subscriptions(&base, &config)?;
         file.persist(&self.path).map_err(err)?;
         Ok(json!({"config":config}))
     }
@@ -337,6 +372,22 @@ impl Service {
     pub fn execute(&self, action: Action) -> Result<Value, String> {
         use Action::*;
         match action {
+            Channels { workspace } => self.channels(None, &workspace),
+            Pick { .. } | Release { .. } | Assign { .. } => self.assign_channel(None, action),
+            Reviews {
+                workspace,
+                user: target,
+            } => self.reviews(None, &workspace, target.as_deref()),
+            Subscribe {
+                workspace,
+                board,
+                user: target,
+            } => self.subscription(None, &workspace, &board, target.as_deref(), true),
+            Unsubscribe {
+                workspace,
+                board,
+                user: target,
+            } => self.subscription(None, &workspace, &board, target.as_deref(), false),
             State => self.state(),
             InstallAgent { client, write } => self.install_agent(client, write),
             BoardSync { request } => self.board_sync(*request),
@@ -386,10 +437,12 @@ impl Service {
                 id,
                 role,
             } => self.membership(&workspace, |auth| {
+                self.release_member_on_downgrade(auth, &workspace, &id, Some(&role))?;
                 auth.set_role(&workspace, &id, &role)?;
                 Ok(json!({"ok":true}))
             }),
             RemoveMember { workspace, id } => self.membership(&workspace, |auth| {
+                self.release_member_on_downgrade(auth, &workspace, &id, None)?;
                 auth.remove(&workspace, &id)?;
                 Ok(json!({"ok":true}))
             }),
@@ -442,27 +495,17 @@ impl Service {
             }
             Pause { workspace } => self.pause(&workspace, true),
             Resume { workspace } => self.pause(&workspace, false),
-            Approve(d) => self.decide("approve", d),
-            Reject(d) => self.decide("reject", d),
-            Changes(d) => self.decide("changes", d),
-            Answer(d) => self.decide("answer", d),
-            Retry(d) => self.decide("retry", d),
+            Approve(d) => self.decide(None, "approve", d),
+            Reject(d) => self.decide(None, "reject", d),
+            Changes(d) => self.decide(None, "changes", d),
+            Answer(d) => self.decide(None, "answer", d),
+            Retry(d) => self.decide(None, "retry", d),
         }
     }
     fn pause(&self, id: &str, paused: bool) -> Result<Value, String> {
         self.config()?.workspace(id)?;
         self.runtime.set_paused(id, paused)?;
         Ok(json!({"paused":paused}))
-    }
-    fn decide(&self, action: &str, d: Decision) -> Result<Value, String> {
-        self.config()?.workspace(&d.workspace)?;
-        Ok(json!(self.runtime.decide(
-            &d.workspace,
-            &d.task,
-            action,
-            &d.text,
-            d.version
-        )?))
     }
     pub fn schedule(&self, cfg: &Config, at: i64) -> Result<(), String> {
         let paused = self.runtime.paused()?;

@@ -46,7 +46,7 @@ The tests check the host CLI contract, successful reviews, human questions, time
 }
 ```
 
-5. In a trusted copy of the [starter](../../factory.yaml), update the existing `writer` under `studio`. Leave the triggers disabled while testing. Keep the other fields, including the approval gate.
+5. In a trusted copy of the [starter](../../factory.yaml), update the existing `writer` under `studio`. Leave the triggers disabled while testing. Keep its outputs and leave review enabled on the specs channel.
 
 ```yaml
 provider: t3

@@ -3,8 +3,8 @@ workspaces:
   - id: studio
     name: Studio
     boards:
-      - {id: approved, name: Approved research}
-      - {id: archive, name: Archive}
+      - {id: approved, name: Approved research, review: true}
+      - {id: archive, name: Archive, review: true}
       - {id: scripts, name: Scripts}
     factories:
       - id: research
@@ -16,7 +16,6 @@ workspaces:
             instructions: |-
               Summarize current evidence with sources and state uncertainties.
               Topic: {{input}}
-            approval: true
             outputs: [approved, archive]
             triggers:
               - id: morning
@@ -43,8 +42,8 @@ workspaces:
   - id: sandbox
     name: Sandbox
     boards:
-      - {id: approved, name: Approved research}
-      - {id: archive, name: Archive}
+      - {id: approved, name: Approved research, review: true}
+      - {id: archive, name: Archive, review: true}
       - {id: scripts, name: Scripts}
     factories:
       - id: research
@@ -56,7 +55,6 @@ workspaces:
             instructions: |-
               Summarize current evidence with sources and state uncertainties.
               Topic: {{input}}
-            approval: true
             outputs: [approved, archive]
             triggers:
               - id: morning

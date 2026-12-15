@@ -103,8 +103,12 @@ def smoke(binary, tmp, browser):
     cli("workspace", "create", "sample", "--logo", "film")
     task = cli("enqueue", "-w", "studio", "inbox", "Check CSV exports")
     cli("work", "-w", "studio")
-    check(cli("tasks", "-w", "studio", task["id"])["status"] == "review",
-          "The mock workflow did not reach review.")
+    tasks = cli("tasks", "-w", "studio")
+    check(any(t["id"] == task["id"] and t["agent"] == "writer" and t["status"] == "completed"
+              for t in tasks), "The mock writer did not complete.")
+    reviews = [t for t in tasks if t["parent"] == task["id"] and t["board"] == "specs"
+               and t["status"] == "review" and not t["agent"]]
+    check(len(reviews) == 1, "Expected a single review in #specs.")
 
     with subprocess.Popen([binary, "serve", "--port", "0"], cwd=project, env=env,
                           stderr=subprocess.PIPE, text=True) as server:
@@ -115,7 +119,7 @@ def smoke(binary, tmp, browser):
                 message = server.stderr.readline().strip()
             match = re.fullmatch(r"Factory is ready at (http://127\.0\.0\.1:\d+)", message)
             check(match, f"Unexpected startup message {message}")
-            check_api(match.group(1), task["id"])
+            check_api(match.group(1), reviews[0]["id"])
         finally:
             server.terminate()
             try:

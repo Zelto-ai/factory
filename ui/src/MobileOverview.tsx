@@ -30,13 +30,15 @@ export function MobileOverview({ inert }: { inert: boolean }) {
             const subtitle =
               s.type === 'agent'
                 ? s.agent.enabled
-                  ? s.agent.provider + ' · ' + (s.agent.approval ? 'Human review' : 'Automatic')
+                  ? s.agent.provider
                   : 'Paused'
-                : workspace.factories
-                    .flatMap((f) => f.agents)
-                    .filter((a) => a.enabled && a.watches.includes(item.id))
-                    .map((a) => a.name)
-                    .join(', ') || 'No active agent'
+                : s.board.review
+                  ? 'Channel review'
+                  : workspace.factories
+                      .flatMap((f) => f.agents)
+                      .filter((a) => a.enabled && a.watches.includes(item.id))
+                      .map((a) => a.name)
+                      .join(', ') || 'No active agent'
             return (
               <div key={id} className="overview-item">
                 <button onClick={() => open({ kind: s.type, id: item.id })}>

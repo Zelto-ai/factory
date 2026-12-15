@@ -1,4 +1,5 @@
-import { useViewer } from './Auth'
+import { TaskAssignment } from './Channels'
+import { useAuth, useViewer } from './Auth'
 import { useEffect, useState, useMemo } from 'react'
 import {
   Activity,
@@ -202,11 +203,13 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
                 ))}
               </select>
               <small>
-                {watchers.length === 1
-                  ? watchers[0].name + ' will pick up this task.'
-                  : watchers.length
-                    ? 'One of ' + watchers.length + ' agents will pick up this task.'
-                    : 'No enabled agent watches this board. The task will stay queued.'}
+                {workspace.boards.find((b) => b.id === board)?.review
+                  ? 'This channel requires approval before pickup.'
+                  : watchers.length === 1
+                    ? watchers[0].name + ' will pick up this task.'
+                    : watchers.length
+                      ? 'One of ' + watchers.length + ' agents will pick up this task.'
+                      : 'No enabled agent watches this board. The task will stay queued.'}
               </small>
             </label>
           )}
@@ -258,9 +261,10 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
 // Keep editing the revision the reviewer saw. A poll can transition the live
 // task through several states before another operator's changes are visible.
 function Decision({ current }: { current: Task }) {
+  const { user } = useAuth()
   const [editing, setEditing] = useState<Task>()
   const task = editing ?? current
-  if (!needsAttention(task)) return null
+  if (!needsAttention(task) || (!editing && task.assignee && task.assignee !== user.id)) return null
   return <DecisionForm key={task.version} task={task} current={current} pin={setEditing} />
 }
 
@@ -364,13 +368,15 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
         <>
           <Submit disabled={!output.trim()}>
             <Check />
-            {review ? 'Approve' : 'Submit answer'}
+            {review ? (task.agent ? 'Approve' : 'Approve and release') : 'Submit answer'}
           </Submit>
           {review && (
             <div className="row">
-              <button type="button" className="secondary" onClick={() => setMode('changes')}>
-                Request changes
-              </button>
+              {task.agent && (
+                <button type="button" className="secondary" onClick={() => setMode('changes')}>
+                  Request changes
+                </button>
+              )}
               <button type="button" className="danger subtle" onClick={() => setMode('reject')}>
                 Reject
               </button>
@@ -404,7 +410,7 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
 }
 
 export function TaskPanel({ task }: { task: Task }) {
-  const { workspace, tasks, open, switchFactory, paused, factory } = useEditor()
+  const { workspace, tasks, open, switchFactory, paused, factory, channels } = useEditor()
   const viewer = useViewer(workspace.id)
   const board = workspace.boards.find((b) => b.id === task.board)
   const sender = workspace.factories.find((f) => f.id === task.factory)
@@ -427,7 +433,7 @@ export function TaskPanel({ task }: { task: Task }) {
     <Inspector
       title="Task"
       icon={<ClipboardList />}
-      back={board ? { kind: 'board', id: board.id } : { kind: 'activity' }}
+      back={channels ? undefined : board ? { kind: 'board', id: board.id } : { kind: 'activity' }}
       actions={<CopyText value={task.id} label="Copy task ID" />}
     >
       <section>
@@ -482,6 +488,7 @@ export function TaskPanel({ task }: { task: Task }) {
             <pre>{task.output}</pre>
           </div>
         )}
+        <TaskAssignment task={task} />
         {!viewer && <Decision current={task} />}
         {children.length > 0 && (
           <div>

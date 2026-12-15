@@ -3,8 +3,31 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
+import secrets
 import subprocess
 import tempfile
+import urllib.request
+
+
+def setup_owner(exe, cwd, env):
+    # Use a separate short-lived local server only for account setup. Shut it
+    # down before submitting work so the CLI test controls each worker tick.
+    with subprocess.Popen([exe, "serve", "--port", "0"], cwd=cwd, env=env,
+                          stderr=subprocess.PIPE, text=True) as server:
+        try:
+            line = server.stderr.readline()
+            url = re.search(r"http://127\.0\.0\.1:\d+", line).group()
+            body = {"action": "setup", "name": "Owner", "email": "owner@example.org",
+                    "password": secrets.token_urlsafe(24)}
+            req = urllib.request.Request(url + "/api/v1/session", json.dumps(body).encode(),
+                                         {"Content-Type": "application/json", "Origin": url})
+            http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with http.open(req, timeout=10) as response:
+                return json.load(response)["user"]["id"]
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
 
 
 def check(exe, cwd, env, read_only):
@@ -53,14 +76,19 @@ def check(exe, cwd, env, read_only):
             assert all(check["level"] == "ok" for check in report["checks"])
             assert not call("members", workspace="studio")["invites"]
             if read_only:
-                assert len(tools) == 10
+                assert len(tools) == 12
+                names = {tool["name"] for tool in tools}
+                assert {"factory_reviews", "factory_channels"} <= names
+                assert names.isdisjoint({"factory_subscribe", "factory_unsubscribe",
+                                         "factory_pick", "factory_release", "factory_assign"})
+                assert call("channels", workspace="studio")["available"] == []
                 attack = {"name": "factory_state", "arguments": {"action": "pause", "workspace": "studio"}}
                 rpc("tools/call", attack)
                 assert "error" in rpc("tools/call", {"name": "factory_pause", "arguments": {"workspace": "studio"}})
                 assert not call("state")["paused"]
-                print("Read-only MCP  →  10 tools, writes blocked", flush=True)
+                print("Read-only MCP  →  12 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 29
+            assert len(tools) == 36
             assert call("chat", workspace="studio",request={"operation":"list"})["threads"] == []
             assert call("board_sync", request={"operation":"status"})["operation"] == "status"
             attempted = rpc("tools/call", {"name": "factory_invite", "arguments": {
@@ -69,10 +97,12 @@ def check(exe, cwd, env, read_only):
             assert not call("members", workspace="studio")["invites"]
             config = copy.deepcopy(base)
             config["workspaces"].append({
-                "id": "qa", "name": "QA", "logo": "orbit", "boards": [{"id": "issues", "name": "Issues"}],
+                "id": "qa", "name": "QA", "logo": "orbit",
+                "boards": [{"id": "issues", "name": "Issues", "review": True},
+                           {"id": "findings", "name": "Findings", "review": True}],
                 "factories": [{"id": "triage", "name": "Triage", "agents": [{
                     "id": "scout", "name": "Scout", "watches": ["issues"],
-                    "instructions": "Reproduce {{input}}", "approval": True,
+                    "instructions": "Reproduce {{input}}", "outputs": ["findings"],
                 }]}],
             })
             assert call("validate", config=config)["valid"]
@@ -82,14 +112,75 @@ def check(exe, cwd, env, read_only):
             result = call("simulate", workspace="qa", agent="scout", input="the blank CSV")
             assert result["output"] == "Reproduce the blank CSV"
             print("Simulation     → ", result["output"], flush=True)
+            owner = setup_owner(exe, cwd, env)
+
+            def cli(*args):
+                result = subprocess.run([exe, "--json", "-w", "qa", *args], cwd=cwd, env=env,
+                                        capture_output=True, check=True, timeout=10)
+                return json.loads(result.stdout)
+
+            assert cli("subscribe", "issues")["user"] == owner
+            assert call("subscribe", workspace="qa", board="issues", user=owner)["subscribed"]
             submitted = call("enqueue", workspace="qa", board="issues", input="the blank CSV")
+            inbox = call("reviews", workspace="qa")
+            assert inbox["subscriptions"] == ["issues"] and inbox["reviews"] == [submitted]
+            assert submitted["status"] == "review" and not submitted["agent"]
+            assert cli("reviews", "--user", owner) == inbox
+            summary = subprocess.check_output([exe, "-w", "qa", "reviews"],
+                                              text=True, cwd=cwd, env=env, timeout=10)
+            assert "Following #issues" in summary and submitted["id"] in summary
+            assert not call("unsubscribe", workspace="qa", board="issues")["subscribed"]
+            assert cli("reviews")["reviews"] == []
+            assert cli("subscribe", "issues", "--user", owner)["subscribed"]
+            assert call("reviews", workspace="qa", user=owner) == inbox
+            detail = subprocess.check_output([exe, "-w", "qa", "tasks", submitted["id"]],
+                                             text=True, cwd=cwd, env=env, timeout=10)
+            assert "Board review" in detail and " changes " not in detail
+            channels = cli("channels")
+            assert channels == call("channels", workspace="qa")
+            assert channels["available"] == [submitted] and channels["user"] == owner
+            assert channels["assigned"] == [] and channels["others"] == []
+            assert {m["id"] for m in channels["members"]} == {owner}
+            picked = cli("pick", submitted["id"], "--version", str(submitted["version"]))
+            assert picked["assignee"] == owner and picked["version"] > submitted["version"]
+            assert call("channels", workspace="qa")["assigned"] == [picked]
+            summary = subprocess.check_output([exe, "-w", "qa", "channels"],
+                                              text=True, cwd=cwd, env=env, timeout=10)
+            assert "Following #issues" in summary
+            assert "Assigned to you (1)" in summary and picked["id"] in summary and owner in summary
+            stale = rpc("tools/call", {"name": "factory_release", "arguments": {
+                "workspace": "qa", "task": picked["id"], "version": submitted["version"]}})
+            assert stale["result"]["isError"]
+            available = call("release", workspace="qa", task=picked["id"], version=picked["version"])
+            assert not available.get("assignee")
+            assigned = cli("assign", picked["id"], "--user", owner, "--version", str(available["version"]))
+            assert assigned["assignee"] == owner
+            available = cli("release", assigned["id"], "--version", str(assigned["version"]))
+            picked = call("pick", workspace="qa", task=available["id"], version=available["version"])
+            available = call("release", workspace="qa", task=picked["id"], version=picked["version"])
+            assigned = call("assign", workspace="qa", task=available["id"],
+                            version=available["version"], user=owner)
+            assert cli("channels")["assigned"] == [assigned]
+            released = call("approve", workspace="qa", task=assigned["id"],
+                            version=assigned["version"], text="the edited CSV")
+            assert not released.get("assignee") and not cli("channels")["assigned"]
+            assert released["status"] == "queued" and released["id"] == submitted["id"]
+            assert not cli("unsubscribe", "issues")["subscribed"]
+            print("Review inbox   →  CLI and MCP shared one board approval", flush=True)
             subprocess.run([exe, "work", "--json"], cwd=cwd, check=True, env=env, capture_output=True)
-            task = call("state")["tasks"][0]
-            assert task["id"] == submitted["id"] and task["status"] == "review"
+            tasks = call("state")["tasks"]
+            task = next(t for t in tasks if t["id"] == submitted["id"])
+            assert task["agent"] == "scout" and task["status"] == "completed"
+            assert task["output"] == "Reproduce the edited CSV"
+            review, = [t for t in tasks if t["parent"] == task["id"]]
+            assert review["status"] == "review" and review["board"] == "findings"
+            assert not review["agent"] and review["output"] == task["output"]
+            assert cli("subscribe", "findings")["subscribed"]
+            assert call("reviews", workspace="qa")["reviews"] == [review]
             report = call("doctor", workspace="qa")
             assert any(check["code"] == "pending_review" for check in report["checks"])
-            assert "the blank CSV" not in json.dumps(report)
-            print("Shared state   →  CLI worker stopped at the human review", flush=True)
+            assert "the blank CSV" not in json.dumps(report) and "the edited CSV" not in json.dumps(report)
+            print("Shared state   →  Scout finished and #findings held its output for review", flush=True)
         finally:
             proc.stdin.close()
             proc.wait(timeout=5)

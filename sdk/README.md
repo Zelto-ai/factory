@@ -77,7 +77,7 @@ const client = new Factory();
 await client.createWorkspace({ id: "pilot", name: "Pilot", logo: "gate" });
 const pilot = client.workspace("pilot");
 await pilot.createBoard({ id: "inbox", name: "Support inbox" });
-await pilot.createBoard({ id: "specs", name: "Approved specs" });
+await pilot.createBoard({ id: "specs", name: "Specs", review: true });
 await pilot.createFactory({ id: "support", name: "Support" });
 await pilot.createAgent("support", {
   id: "writer",
@@ -85,7 +85,6 @@ await pilot.createAgent("support", {
   instructions: "Investigate {{input}}",
   watches: ["inbox"],
   outputs: ["specs"],
-  approval: true,
   triggers: [
     { id: "daily", kind: "schedule", cron: "0 9 * * 1-5",
       timezone: "America/Los_Angeles", task: "Review new tickets", enabled: false },
@@ -117,19 +116,31 @@ await pilot.update({ logo: null });
 
 Choose `gate`, `orbit`, `layers`, `spark`, `film` or `wave`, or supply a PNG data URL beginning with `data:image/png;base64,`. PNGs must fit within 256 × 256 pixels and 96 KiB. The image becomes part of the versioned definition. Omitting `logo` preserves it. Passing `null` removes it. Updates preserve workspace IDs, boards, factories and canvas layout.
 
-## Submit, inspect and review
+## Review a channel before the next handoff
+
+A board is a workspace channel. Set `review: true` on the destination board to hold every arrival there, including direct submissions and handoffs from any factory. Each destination makes its own decision. To change an existing channel, use `await pilot.setBoardReview("specs", true)`. Pass `false` to disable review for future arrivals. An agent keeps the output review settings it captured when it took the task. Changing this setting leaves pending reviews in place.
 
 ```ts
-console.log(await pilot.simulate("writer", "a blank CSV export"));
 const ticket = await pilot.enqueue("inbox", "a blank CSV export", { key: "ticket-42" });
-const draft = await client.waitFor(ticket);
-if (draft.status === "review") {
-  console.log(draft.output);
-  // Keep this exact revision until a reviewer decides.
-}
+const written = await client.waitFor(ticket);
+if (written.status !== "completed") throw Error(written.error || written.status);
+
+const draft = (await pilot.tasks("specs")).find(task => task.parent === written.id);
+if (!draft || draft.status !== "review") throw Error("Expected a spec to review");
+console.log(draft.output); // Keep this revision until a person decides.
 ```
 
-After a reviewer approves, pass the reviewed revision to `client.approve(draft, editedText)`. Use `client.changes(draft, feedback)` to request another revision. A stale approval fails even if the task has already returned to review. Use `client.reject(draft, reason)` to close the task without delivering any work.
+Approve the exact revision with `client.approve(draft, editedText)`, or omit the text to accept it unchanged. The same channel task becomes queued with the approved text in `input`. A reviewer can instead use `client.reject(draft, reason)` to end the task. A stale decision fails. If a rewrite is needed, reject and submit a new request with feedback. The legacy `client.changes` method only applies to old agent reviews still in flight.
+
+### Follow a channel
+
+With a signed-in account, call `await pilot.subscribe("specs")` and then `const { reviews, answers } = await pilot.reviews()`. The private inbox groups pending channel reviews separately from manual answers. Use `pilot.unsubscribe("specs")` to stop following. Subscribers keep their existing role and permissions. Owners and admins can pass a current member ID as the second argument to subscribe or unsubscribe. The inbox always belongs to the signed-in user. Local no-auth mode has no private inbox.
+
+### Migrate existing projects
+
+Legacy YAML with agent `approval: true` loads with review enabled on each output channel. A terminal agent with no outputs gets a results channel. The next explicit save writes the migrated definition. Check shared channels since this affects all producers. New SDK agent definitions omit `approval`.
+
+### Task operations
 
 - `pilot.run("writer", input, { key })` targets one worker directly. `enqueue` lets one eligible worker claim a board task. Reuse the same 1–512 byte key only for retries of that submission to the same destination.
 - `client.waitFor(task)` polls until a human needs to act or the task completes, fails or is rejected. Check `status` and `error` explicitly. Set `until`, `timeoutMs`, `intervalMs` or `signal` as needed. The default deadline is 30 seconds. Cancelling a wait leaves execution unchanged.
@@ -170,7 +181,7 @@ const video = client.workspace("video");
 await video.enqueue("topics", "What happens when a webhook retries?");
 ```
 
-The [content workflow](../examples/content/README.md) waits for two reviews. Its agents use mock templates until you configure providers.
+The [content workflow](../examples/content/README.md) holds drafts on the `briefs` and `recording` channels for review. Its agents use mock templates until you configure providers.
 
 ## Add a reference image
 

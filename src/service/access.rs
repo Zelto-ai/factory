@@ -1,6 +1,6 @@
 //! HTTP authorization. Local commands and MCP are trusted like direct file
 //! access. Never return the unfiltered result of a merge to a workspace member.
-use super::{Action, Config, Service, Workspace, err};
+use super::{Action, Config, Decision, Service, Workspace, err};
 use crate::{
     auth::{Auth, User},
     model::{Agent, Destination},
@@ -11,8 +11,9 @@ use std::{
     fs::File,
 };
 
-const FORBIDDEN: &str = "Forbidden: insufficient workspace permissions.";
-const HOST_ONLY: &str = "Forbidden: only the owner can change or run workflows with host commands.";
+pub(super) const FORBIDDEN: &str = "Forbidden: insufficient workspace permissions.";
+pub(super) const HOST_ONLY: &str =
+    "Forbidden: only the owner can change or run workflows with host commands.";
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Access {
@@ -37,7 +38,7 @@ fn require(user: &User, workspace: &str, minimum: Access) -> Result<(), String> 
     Ok(())
 }
 
-fn host_command(agent: &Agent) -> bool {
+pub(super) fn host_command(agent: &Agent) -> bool {
     !matches!(agent.provider.as_str(), "mock" | "manual")
 }
 
@@ -179,8 +180,75 @@ impl Service {
         Ok(json!({"config":config}))
     }
 
+    pub(super) fn decide(
+        &self,
+        actor: Option<&User>,
+        action: &str,
+        d: Decision,
+    ) -> Result<Value, String> {
+        let _lock = self.edit_lock()?;
+        let member = actor.filter(|u| !u.owner);
+        if let Some(user) = member {
+            require(user, &d.workspace, Access::Editor)?;
+        }
+        let cfg = self.config()?;
+        let ws = cfg.workspace(&d.workspace)?;
+        let task = self.runtime.task(&d.workspace, &d.task)?;
+        if member.is_some()
+            && (ws.agents().any(host_command) || task.snapshot.as_ref().is_some_and(host_command))
+        {
+            return Err(HOST_ONLY.into());
+        }
+        // Sessions can outlive an editor role. Recheck it under the same lock
+        // as assignment and membership changes, even for unassigned work.
+        if !task.assignee.is_empty() || (member.is_some() && self.auth()?.initialized()?) {
+            let (user, _) = self.channel_actor(actor, &d.workspace)?;
+            if user.role == "viewer" || (!task.assignee.is_empty() && task.assignee != user.id) {
+                return Err(
+                    "Forbidden: only the assigned editor can decide this task. Release it first."
+                        .into(),
+                );
+            }
+        }
+        Ok(json!(self.runtime.decide(
+            &d.workspace,
+            &d.task,
+            action,
+            &d.text,
+            d.version
+        )?))
+    }
+
     pub fn execute_as(&self, user: &User, action: Action) -> Result<Value, String> {
         use Action::*;
+        match action {
+            Channels { workspace } => return self.channels(Some(user), &workspace),
+            Pick { .. } | Release { .. } | Assign { .. } => {
+                return self.assign_channel(Some(user), action);
+            }
+            Approve(d) => return self.decide(Some(user), "approve", d),
+            Reject(d) => return self.decide(Some(user), "reject", d),
+            Changes(d) => return self.decide(Some(user), "changes", d),
+            Answer(d) => return self.decide(Some(user), "answer", d),
+            Retry(d) => return self.decide(Some(user), "retry", d),
+            Reviews {
+                workspace,
+                user: target,
+            } => return self.reviews(Some(user), &workspace, target.as_deref()),
+            Subscribe {
+                workspace,
+                board,
+                user: target,
+            } => return self.subscription(Some(user), &workspace, &board, target.as_deref(), true),
+            Unsubscribe {
+                workspace,
+                board,
+                user: target,
+            } => {
+                return self.subscription(Some(user), &workspace, &board, target.as_deref(), false);
+            }
+            _ => {}
+        }
         if user.owner {
             if let Chat { workspace, request } = action {
                 return self.chat(&workspace, *request, true);
@@ -215,13 +283,10 @@ impl Service {
             _ => {
                 // Keep the checked workflow stable until the operation has
                 // bound its task or committed its decision.
-                let (workspace, minimum, decision) = match &action {
-                    Pause { workspace } | Resume { workspace } => (workspace, Access::Admin, None),
+                let (workspace, minimum) = match &action {
+                    Pause { workspace } | Resume { workspace } => (workspace, Access::Admin),
                     Run { workspace, .. } | Enqueue { workspace, .. } => {
-                        (workspace, Access::Editor, None)
-                    }
-                    Approve(d) | Reject(d) | Retry(d) | Changes(d) | Answer(d) => {
-                        (&d.workspace, Access::Editor, Some(d))
+                        (workspace, Access::Editor)
                     }
                     _ => return Err(FORBIDDEN.into()),
                 };
@@ -232,17 +297,6 @@ impl Service {
                     .workspace(workspace)?
                     .agents()
                     .any(host_command)
-                {
-                    return Err(HOST_ONLY.into());
-                }
-                // A retry can still reference a removed host provider.
-                if let Some(d) = decision
-                    && self
-                        .runtime
-                        .task(workspace, &d.task)?
-                        .snapshot
-                        .as_ref()
-                        .is_some_and(host_command)
                 {
                     return Err(HOST_ONLY.into());
                 }

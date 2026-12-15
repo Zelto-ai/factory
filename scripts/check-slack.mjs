@@ -63,12 +63,19 @@ try {
   assert.equal(queued[0].attempt, 0);
   assert.ok(!queued[0].agent);
   run("resume", "-w", "studio");
-  while ((await tasks())[0].status !== "review") await sleep(100, undefined, { signal });
+  while (!(await tasks()).some(t => t.status === "review")) await sleep(100, undefined, { signal });
   await post(sample);
   const reviewed = await tasks();
-  assert.equal(reviewed.length, 1);
-  assert.equal(reviewed[0].agent, "writer");
-  assert.equal(reviewed[0].attempt, 1);
+  assert.equal(reviewed.length, 2);
+  const writer = reviewed.find(t => t.id === queued[0].id);
+  assert.equal(writer.agent, "writer");
+  assert.equal(writer.attempt, 1);
+  assert.equal(writer.status, "completed");
+  const review = reviewed.find(t => t.parent === writer.id);
+  assert.equal(review.board, "specs");
+  assert.equal(review.status, "review");
+  assert.ok(!review.agent);
+  assert.equal(review.output, writer.output);
   console.log("Slack verification, filtering, pause, replay and review passed");
 } finally {
   if (server?.exitCode === null) {

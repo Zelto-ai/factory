@@ -13,6 +13,6 @@ factory tasks -w studio
 factory tasks -w sandbox
 ```
 
-Studio should show a task awaiting review. Sandbox should be empty. Inspect the task with `factory tasks -w studio TASK_ID` and use the printed approval command with the exact task version. Then run `factory work -w studio` again. The approved brief is copied to Archive and Approved research. The scriptwriter consumes only the latter and publishes to Scripts.
+Studio should show independent reviews in Approved research and Archive. Sandbox should be empty. Inspect the task with `factory tasks -w studio TASK_ID` and use the printed approval command with the exact task version. Then run `factory work -w studio` again. The scriptwriter consumes only Approved research and publishes to Scripts.
 
 The [trigger guide](../../docs/triggers.md) explains how to activate schedules and signed webhook delivery. This example's Studio webhook uses `/hooks/studio/topic` and the environment variable `FACTORY_HOOK_STUDIO_TOPIC`.

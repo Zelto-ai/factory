@@ -190,6 +190,7 @@ for (const mode of ["completed", "waiting"]) {
           {
             id: workspace,
             name: "Studio",
+            boards: [{ id: "results", name: "Results", review: true }],
             factories: [
               {
                 id: "support",
@@ -203,7 +204,7 @@ for (const mode of ["completed", "waiting"]) {
                     model,
                     provider: "t3",
                     instructions: "Resolve this",
-                    approval: true,
+                    outputs: ["results"],
                   },
                 ],
               },
@@ -227,7 +228,7 @@ for (const mode of ["completed", "waiting"]) {
     const task = factory("tasks", id);
     assert.equal(calls().length, 1);
     assert.equal(calls()[0].prompt, "Resolve this\n\nExport drops a row.\n");
-    assert.equal(task.status, mode === "completed" ? "review" : "failed");
+    assert.equal(task.status, mode === "completed" ? "completed" : "failed");
     if (mode === "completed") assert.equal(task.output, "Reviewed result");
     else assert.match(task.error, /needs an answer/);
     const receipt = JSON.parse(

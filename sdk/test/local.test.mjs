@@ -65,14 +65,26 @@ test(
     assert.deepEqual(await test.tasks(), []);
     await assert.rejects(client.workspace("missing").doctor(), /workspace/i);
     await test.createBoard({ id: "inbox", name: "Inbox" });
+    await test.createBoard({ id: "drafts", name: "Drafts" });
+    assert.equal((await test.setBoardReview("drafts", true)).review, true);
     await test.createFactory({ id: "auth", name: "Authentication" });
+    await assert.rejects(
+      test.createAgent("auth", {
+        id: "obsolete",
+        name: "Obsolete",
+        instructions: "Draft",
+        outputs: ["drafts"],
+        approval: true,
+      }),
+      /legacy approval|review: true/,
+    );
     const agent = await test.createAgent("auth", {
       id: "reviewer",
       name: "Reviewer",
       provider: "manual",
       watches: ["inbox"],
       instructions: "Review {{input}}",
-      approval: true,
+      outputs: ["drafts"],
       triggers: [
         { kind: "schedule", id: "daily", cron: "0 8 * * *", enabled: false },
       ],
@@ -88,12 +100,22 @@ test(
     assert.deepEqual(await test.resume(), { paused: false });
     const pending = await client.waitFor(queued);
     assert.equal(pending.status, "answer");
+    // This assignment captured the output channel's review setting when claimed.
+    assert.equal((await test.setBoardReview("drafts", false)).review, undefined);
     const first = await client.answer(pending, "First draft");
-    const changes = await client.changes(first, "Please revise");
-    const next = await client.waitFor(changes);
-    const final = await client.answer(next, "Updated");
-    await assert.rejects(client.approve(first), /Task has changed/);
-    assert.equal((await client.reject(final)).status, "rejected");
+    assert.equal(first.status, "completed");
+    const [held] = await test.tasks("drafts");
+    assert.equal(held.parent, first.id);
+    assert.equal(held.status, "review");
+    assert.equal(held.output, "First draft");
+    await assert.rejects(client.changes(held, "Please revise"));
+    assert.equal((await client.reject(held, "Rewrite")).status, "rejected");
+    await assert.rejects(client.approve(held), /Task has changed/);
+    const revised = await client.waitFor(await test.enqueue("inbox", "Revised"));
+    await client.answer(revised, "Updated");
+    const next = (await test.tasks("drafts")).find((task) => task.parent === revised.id);
+    assert.equal(next.status, "queued");
+    assert.equal(next.input, "Updated");
     await test.createAgent("auth", {
       id: "missing",
       name: "Missing",
@@ -122,24 +144,34 @@ test(
     for (const { agents } of starter.factories) {
       for (const agent of agents) {
         assert.equal(agent.provider, "mock");
-        assert.ok(agent.approval);
+        assert.equal(Object.hasOwn(agent, "approval"), false);
         assert.ok(agent.triggers.every((trigger) => !trigger.enabled));
       }
     }
+    assert.deepEqual(
+      starter.boards.filter((b) => b.review).map((b) => b.id),
+      ["briefs", "recording"],
+    );
     await client.createWorkspace({ ...starter, id: "video", name: "Video" });
     const ws = client.workspace("video");
     const topic = await ws.enqueue("topics", "Three deliveries, one ticket");
-    const brief = await client.waitFor(topic);
+    assert.equal((await client.waitFor(topic)).status, "completed");
+    const [brief] = await ws.tasks("briefs");
     assert.equal(brief.status, "review");
-    assert.equal((await ws.tasks("briefs")).length, 0);
-    await client.approve(brief, "How the inbox handles retries");
-    const [script] = await ws.tasks("briefs");
-    const review = await client.waitFor(script);
-    assert.equal(review.status, "review");
-    assert.equal(review.input, "How the inbox handles retries");
+    assert.equal(brief.parent, topic.id);
+    assert.equal(brief.agent, "");
     assert.equal((await ws.tasks("recording")).length, 0);
-    await client.approve(review, "How many tickets arrived? Just one.");
-    const [recording] = await ws.tasks("recording");
+    const released = await client.approve(brief, "How the inbox handles retries");
+    assert.equal(released.id, brief.id);
+    const script = await client.waitFor(released);
+    assert.equal(script.status, "completed");
+    assert.equal(script.input, "How the inbox handles retries");
+    const [review] = await ws.tasks("recording");
+    assert.equal(review.status, "review");
+    assert.equal(review.output, script.output);
+    const recording = await client.approve(review, "How many tickets arrived? Just one.");
+    assert.equal(recording.id, review.id);
+    assert.equal((await ws.tasks("recording")).length, 1);
     assert.equal(recording.input, "How many tickets arrived? Just one.");
     assert.equal(recording.parent, script.id);
     assert.equal(recording.status, "queued");
@@ -273,6 +305,123 @@ test(
     await assert.rejects(privateWs.removeMember(initial.user.id));
   },
 );
+
+test("board subscriptions track private reviews and manual answers without granting access", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  const viewer = new Factory({ baseUrl });
+  const { user } = await owner.setup({
+    name: "Owner",
+    email: "owner@example.org",
+    password: crypto.randomUUID(),
+  });
+  const ws = owner.workspace("test");
+  const board = await ws.createBoard({ id: "ideas", name: "Ideas", review: true });
+  assert.equal(board.review, true);
+  await ws.createFactory({
+    id: "content",
+    name: "Content",
+    agents: [
+      { id: "writer", name: "Writer", provider: "manual", watches: ["ideas"] },
+    ],
+  });
+  const invite = await ws.invite("reviewer@example.org", "viewer");
+  const joined = await viewer.accept({
+    ...invite,
+    name: "Reviewer",
+    email: "reviewer@example.org",
+    password: crypto.randomUUID(),
+  });
+  const shared = viewer.workspace("test");
+  const id = joined.user.id;
+  await assert.rejects(shared.setBoardReview("ideas", false), { status: 403 });
+  const held = await ws.enqueue("ideas", "Unedited");
+  assert.equal(held.status, "review");
+  assert.equal(held.agent, "");
+  assert.deepEqual((await ws.reviews()).reviews, []);
+  const subscribed = await ws.subscribe("ideas", id);
+  assert.deepEqual(subscribed, { workspace: "test", board: "ideas", user: id, subscribed: true });
+  assert.deepEqual(await shared.subscribe("ideas"), subscribed);
+  assert.deepEqual((await shared.reviews()).reviews, [held]);
+  assert.deepEqual((await ws.reviews()).subscriptions, []);
+  assert.deepEqual((await ws.members()).subscriptions, [{ board: "ideas", user: id }]);
+  await assert.rejects(ws.reviews(id));
+  await assert.rejects(shared.unsubscribe("ideas", user.id));
+  await assert.rejects(viewer.approve(held));
+  await assert.rejects(owner.changes(held, "Please revise"));
+  assert.equal((await ws.subscribe("ideas")).user, user.id);
+  assert.deepEqual((await ws.reviews(user.id)).reviews, [held]);
+  const queued = await owner.approve(held, "Reviewed idea");
+  assert.equal(queued.id, held.id);
+  assert.equal(queued.input, "Reviewed idea");
+  assert.equal(queued.output, "");
+  await assert.rejects(owner.approve(held));
+  const pending = await owner.waitFor(queued);
+  assert.equal(pending.status, "answer");
+  assert.deepEqual((await shared.reviews()).answers, [pending]);
+  assert.equal((await ws.unsubscribe("ideas", id)).subscribed, false);
+  assert.equal((await shared.unsubscribe("ideas")).subscribed, false);
+  assert.deepEqual((await shared.reviews()).answers, []);
+  assert.deepEqual((await ws.reviews()).answers, [pending]);
+  await owner.answer(pending, "Finished");
+  assert.deepEqual((await ws.reviews()).answers, []);
+});
+
+test("channel assignments enforce scope, roles and the reviewed revision", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  const editor = new Factory({ baseUrl });
+  const { user } = await owner.setup({
+    name: "Owner",
+    email: "owner@example.org",
+    password: crypto.randomUUID(),
+  });
+  const ws = owner.workspace("test");
+  await ws.createBoard({ id: "ideas", name: "Ideas", review: true });
+  await ws.createFactory({
+    id: "studio",
+    name: "Studio",
+    agents: [{ id: "writer", name: "Writer", provider: "manual", watches: ["ideas"] }],
+  });
+  const email = "writer@example.org";
+  const invitation = await ws.invite(email, "editor");
+  const joined = await editor.accept({
+    ...invitation, name: "Writer", email, password: crypto.randomUUID(),
+  });
+  const writer = joined.user.id;
+  const team = editor.workspace("test");
+  const draft = await ws.enqueue("ideas", "A pitch");
+  const channels = await team.channels();
+  assert.equal(channels.user, writer);
+  assert.deepEqual(channels.subscriptions, []);
+  assert.deepEqual(channels.available, [draft]);
+  assert.ok(channels.members.some((m) => m.id === writer && m.name === "Writer"));
+  await assert.rejects(team.pick({ ...draft, workspace: "other" }), /another workspace/);
+  await assert.rejects(team.assign(draft, user.id));
+  const picked = await team.pick(draft);
+  assert.equal(picked.assignee, writer);
+  assert.ok(picked.version > draft.version);
+  assert.deepEqual((await ws.channels()).others, [picked]);
+  assert.deepEqual((await team.channels()).assigned, [picked]);
+  await assert.rejects(ws.pick(draft));
+  await assert.rejects(owner.approve(picked));
+  const open = await team.release(picked);
+  assert.equal(open.assignee, undefined);
+  await assert.rejects(ws.assign(picked, user.id));
+  const assigned = await ws.assign(open, writer);
+  assert.equal(assigned.assignee, writer);
+  const queued = await editor.approve(assigned, "Edited pitch");
+  assert.equal(queued.assignee, undefined);
+  const pending = await owner.waitFor(queued);
+  assert.equal(pending.status, "answer");
+  assert.deepEqual((await team.channels()).available, [pending]);
+  const mine = await ws.pick(pending);
+  await assert.rejects(team.release(mine));
+  const complete = await owner.answer(mine, "Done");
+  assert.equal(complete.assignee, undefined);
+  assert.deepEqual((await ws.channels()).assigned, []);
+  assert.deepEqual((await team.channels()).others, []);
+});
 
 test("SDK image edits preserve existing canvas annotations", async (t) => {
   const client = await server(t);

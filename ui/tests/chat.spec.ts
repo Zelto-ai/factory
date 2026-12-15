@@ -36,8 +36,8 @@ const test = base.extend<{ claude: boolean; home: { page: Page; cwd: string; url
       const revise=request==='Revise'&&history.some(x=>x.draft)
       const reply={answer:revise?'Revised.':'Please review.',changes:[
         {op:'add_factory',id:'podcast',name:revise?'Podcast studio':'Podcast'},
-        {op:'add_board',id:'episodes',name:'Episodes'},
-        {op:'add_agent',factory:'podcast',id:'producer',name:'Producer',instructions:'Outline {{input}}',watches:['episodes'],approval:true}
+        {op:'add_board',id:'episodes',name:'Episodes',review:true},
+        {op:'add_agent',factory:'podcast',id:'producer',name:'Producer',instructions:'Outline {{input}}',outputs:['episodes']}
       ]}
       console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(reply)}}))
       console.log(JSON.stringify({type:'turn.completed'}))
@@ -196,6 +196,7 @@ test('an owner can authorize a saved agent, review its text and revoke the model
   await button(p, 'Run once').click()
   await p.getByPlaceholder('What needs to happen?').fill('Plan an episode about tides')
   await button(p, 'Run once').click()
+  await button(p, /Episodes.*Needs review/).click({ timeout: 12000 })
   await expect(p.getByLabel('Review draft')).toHaveValue('Episode outline for review', { timeout: 12000 })
   await producer.click()
   await button(p, 'Revoke access').click()

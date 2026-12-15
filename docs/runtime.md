@@ -18,18 +18,10 @@ factory work -w studio
 factory tasks -w studio
 ```
 
-Find the task in review. Read its draft with `factory tasks -w studio TASK_ID`. Replace the capitalized placeholders below with its ID and numeric version.
+Find the review on `specs` with [Channels](channels.md). Read its draft with `factory tasks -w studio TASK_ID`. Use the version from that **channel task**. An optional final argument replaces the draft with edited text.
 
 ```sh
-factory changes -w studio TASK_ID --version VERSION "Include a regression test"
-factory work -w studio
-factory tasks -w studio
-```
-
-Use the new version to approve. Earlier versions cannot release this revision. Add a quoted argument to the approval to replace the draft with edited text.
-
-```sh
-factory approve -w studio TASK_ID --version NEW_VERSION
+factory approve -w studio TASK_ID --version VERSION "Fix the CSV export and include a regression test"
 factory work -w studio
 factory tasks -w studio
 ```
@@ -49,7 +41,7 @@ While the task panel is open, the editor keeps unsent text in memory when a new 
 - `factory run -w studio writer "Check open tickets"` queues a directed task. It bypasses board competition. Use `--key` on run or enqueue for retries. Reusing a key for the same target and workspace returns the first result even if the body changes.
 - `factory pause -w studio` stops new claims and scheduled starts. Existing work finishes and incoming events can still queue. Use `factory resume -w studio` to continue.
 - `factory work` is a bounded drain of all unpaused workspaces, useful with the server stopped. Use `factory work -w studio` to process just Studio. It skips the scheduler. The default maximum is 100 claims.
-- `factory answer` supplies a manual result. `changes` requests a revision. `reject` closes a review. `retry` requeues a failed task. All require a workspace, ID and expected version.
+- `factory answer` supplies a manual result. `changes` remains available for pre-upgrade agent drafts only. `reject` closes a review. `retry` requeues a failed task. All require a workspace, ID and expected version.
 - Each agent runs one task at a time. A command has 120 seconds by default. Set FACTORY_SESSION_TIMEOUT_SECS to 1–86400 for a different process-wide agent timeout. A running worker renews its claim every 45 seconds. If it disappears, its claim expires 150 seconds after the last renewal. The next worker marks it failed. Check for external side effects before retrying.
 - Decisions, attempts, snapshots and input and output text live in plaintext under `.factory/tasks.sqlite3`. A custom filename instead of factory.yaml gets its own subdirectory. Keep IDs stable. Deleting a resource hides or strands its pending work until its ID is restored.
 

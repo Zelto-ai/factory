@@ -14,6 +14,7 @@ export interface Workspace extends Named {
   factories: Factory[]
 }
 export interface Board extends Named {
+  review?: boolean
   triggers?: Trigger[]
 }
 export interface Factory extends Named {
@@ -28,7 +29,6 @@ export interface Agent extends Named {
   environment: string
   watches: string[]
   outputs: string[]
-  approval: boolean
   enabled: boolean
   triggers: Trigger[]
 }
@@ -53,6 +53,7 @@ export interface Task {
   output: string
   error: string
   status: Status
+  assignee?: string
   parent: string
   feedback: string
   created: number
@@ -82,12 +83,16 @@ export const statusText: Record<Status, string> = {
 
 export type Decision = 'approve' | 'reject' | 'changes' | 'answer' | 'retry'
 export type Work =
+  | { action: 'pick' | 'release'; task: string; version: number }
+  | { action: 'assign'; task: string; version: number; user: string }
   | { action: 'enqueue'; key?: string; board: string; input: string }
   | { action: 'run' | 'simulate'; key?: string; agent: string; input: string }
   | { action: Decision; task: string; text: string; version: number }
 
 export type Template = 'content' | 'support'
 type Command =
+  | { action: 'channels' | 'reviews'; workspace: string }
+  | { action: 'subscribe' | 'unsubscribe'; workspace: string; board: string; user?: string }
   | { action: 'chat'; workspace: string; request: import('./chat-api').ChatRequest }
   | { action: 'members'; workspace: string }
   | { action: 'invite'; workspace: string; email: string; role: string }

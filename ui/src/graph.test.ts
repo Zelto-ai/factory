@@ -29,7 +29,6 @@ function scenario() {
         model: '',
         repo: '',
         environment: '',
-        approval: true,
         enabled: true,
         triggers: [],
       },

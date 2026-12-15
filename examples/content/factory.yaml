@@ -4,8 +4,8 @@ workspaces:
     name: Content
     boards:
       - {id: topics, name: Topics}
-      - {id: briefs, name: Approved briefs}
-      - {id: recording, name: Ready to record}
+      - {id: briefs, name: Approved briefs, review: true}
+      - {id: recording, name: Ready to record, review: true}
     factories:
       - id: research
         name: Research
@@ -21,7 +21,6 @@ workspaces:
               {{input}}
             watches: [topics]
             outputs: [briefs]
-            approval: true
             triggers:
               - id: weekday
                 kind: schedule
@@ -41,7 +40,7 @@ workspaces:
           annotations:
             - id: start
               type: note
-              text: Add notes to Topics. Edit the mock brief and approve it to start the Script factory.
+              text: Add notes to Topics. Review the result on Approved briefs to start the Script factory.
               x: 0
               y: -220
       - id: script
@@ -58,7 +57,6 @@ workspaces:
               {{input}}
             watches: [briefs]
             outputs: [recording]
-            approval: true
         layout:
           positions:
             board:briefs: {x: 0, y: 0}

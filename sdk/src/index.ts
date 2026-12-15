@@ -339,6 +339,7 @@ export class Factory {
     return this.command({ action: "reject", ...revision(task), text });
   }
 
+  /** @deprecated Only for pre-migration agent reviews. Edit and approve or reject a channel arrival. */
   changes(task: Revision, text: string) {
     return this.command({ action: "changes", ...revision(task), text });
   }
@@ -378,6 +379,57 @@ export class WorkspaceClient {
       if (name !== undefined) workspace.name = name;
       if (logo === null) delete workspace.logo;
       else if (logo !== undefined) workspace.logo = logo;
+    });
+  }
+
+  /** All actionable channel tasks, including boards you do not follow. */
+  channels() {
+    return this.#client.command({ action: "channels", workspace: this.id });
+  }
+
+  #channelRevision(task: Revision) {
+    if (task.workspace !== this.id)
+      throw new FactoryError("The task belongs to another workspace.");
+    return revision(task);
+  }
+
+  /** Take an available task. Use the returned version for the next decision. */
+  async pick(task: Revision) {
+    return this.#client.command({ action: "pick", ...this.#channelRevision(task) });
+  }
+
+  /** Return this revision to the available queue. */
+  async release(task: Revision) {
+    return this.#client.command({ action: "release", ...this.#channelRevision(task) });
+  }
+
+  /** Assign to an eligible workspace member by ID. Requires admin access. */
+  async assign(task: Revision, user: string) {
+    return this.#client.command({ action: "assign", ...this.#channelRevision(task), user });
+  }
+
+  /** Pending approvals and manual answers for the signed-in account. */
+  reviews(user?: string) {
+    return this.#client.command({ action: "reviews", workspace: this.id, user });
+  }
+
+  /** Owners and admins can also subscribe a workspace member by user ID. */
+  subscribe(board: string, user?: string) {
+    return this.#client.command({
+      action: "subscribe",
+      workspace: this.id,
+      board,
+      user,
+    });
+  }
+
+  /** Stop following a board without changing tasks or review requirements. */
+  unsubscribe(board: string, user?: string) {
+    return this.#client.command({
+      action: "unsubscribe",
+      workspace: this.id,
+      board,
+      user,
     });
   }
 
@@ -423,6 +475,18 @@ export class WorkspaceClient {
   async createBoard(board: Board) {
     const workspace = await this.#edit((w) => (w.boards ??= []).push(board));
     return find(workspace.boards, board.id, "board");
+  }
+
+  /** Apply a review requirement to future arrivals on this channel. */
+  async setBoardReview(boardId: string, review: boolean) {
+    if (typeof review !== "boolean")
+      throw new FactoryError("Set review to true or false.");
+    const workspace = await this.#edit((w) => {
+      const board = find(w.boards ?? [], boardId, "board");
+      if (review) board.review = true;
+      else delete board.review;
+    });
+    return find(workspace.boards, boardId, "board");
   }
 
   async createFactory(factory: FactoryInput) {

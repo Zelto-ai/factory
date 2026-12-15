@@ -165,11 +165,14 @@ impl Job {
             return Err("Workspace changed.".into());
         }
         let (_, _, next) = chat_plan::propose(ws, details)?;
-        // Removing a review gate is a separate decision, including on new agents.
-        if next
-            .agents()
-            .any(|a| !a.approval && ws.agent(&a.id).map_or(true, |old| old.approval))
-        {
+        // Removing or routing around a channel gate always needs explicit confirmation.
+        if ws.boards.iter().filter(|b| b.review).any(|b| {
+            !next.boards.iter().any(|n| n.id == b.id && n.review)
+                || ws
+                    .agents()
+                    .filter(|a| a.outputs.contains(&b.id))
+                    .any(|a| next.agent(&a.id).is_ok_and(|n| n.outputs != a.outputs))
+        }) {
             return Err("Review required.".into());
         }
         let mut config = base.clone();
@@ -322,13 +325,17 @@ impl Service {
                         a.environment,
                         a.instructions,
                         a.outputs,
-                        a.approval
+                        ws.boards
+                            .iter()
+                            .filter(|b| b.review && a.outputs.contains(&b.id))
+                            .map(|b| &b.id)
+                            .collect::<Vec<_>>()
                     ])
                 })
                 .collect::<Vec<_>>()
         };
         {
-            let mut q=queue.prepare("SELECT DISTINCT board FROM factory_tasks WHERE workspace=?1 AND status='queued' AND agent=''").map_err(err)?;
+            let mut q=queue.prepare("SELECT DISTINCT board FROM factory_tasks WHERE workspace=?1 AND status IN ('queued','review') AND agent=''").map_err(err)?;
             for row in q
                 .query_map([&old.id], |r| r.get::<_, String>(0))
                 .map_err(err)?
@@ -610,8 +617,7 @@ mod tests {
         let ws = &base.workspaces[0];
         let mut edited = ws.clone();
         let worker = &mut edited.factories[0].agents[0];
-        assert!(worker.approval);
-        worker.approval = false;
+        worker.instructions.push_str(" revised");
         let board = worker.watches[0].clone();
         svc.execute(super::super::Action::Enqueue {
             workspace: ws.id.clone(),

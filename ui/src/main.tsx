@@ -7,6 +7,8 @@ import './style.css'
 import type { Factory, Snapshot, Workspace } from './api'
 import { Canvas, fit } from './Canvas'
 import { Chat } from './Chat'
+import { ChannelsPage } from './Channels'
+import { ReviewProvider } from './Reviews'
 import { EditorContext, type Editor, type Panel, type Selection, type Tool } from './editor'
 import { selectionFromHash, selectionHash } from './location'
 import { position, stations } from './graph'
@@ -41,10 +43,11 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   )
   const workspace = config.workspaces.find((w) => w.id === selection.workspace) ?? unavailableWorkspace
   const chatting = selection.page === 'chat'
-  const selectedId = chatting ? lastCanvas.current.get(workspace.id) : selection.factory
+  const channels = selection.page === 'channels'
+  const selectedId = chatting || channels ? lastCanvas.current.get(workspace.id) : selection.factory
   const factory =
     workspace.factories.find((f) => f.id === selectedId) ??
-    (chatting ? workspace.factories[0] : undefined) ??
+    (chatting || channels ? workspace.factories[0] : undefined) ??
     empty
   const unavailable = !workspace.id || (selection.factory !== undefined && !factory.id)
   const viewer = useViewer(workspace.id)
@@ -268,7 +271,12 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
 
   useEffect(() => {
     if (!selection.page && factory.id) lastCanvas.current.set(workspace.id, factory.id)
-    document.title = (chatting ? 'Chat · ' + workspace.name : factory.name || workspace.name) + ' · Factory'
+    document.title =
+      (channels
+        ? 'Channels · ' + workspace.name
+        : chatting
+          ? 'Chat · ' + workspace.name
+          : factory.name || workspace.name) + ' · Factory'
     const canvas = root.current?.querySelector('.canvas')
     if (!canvas) return
     const observer = new ResizeObserver(() => {
@@ -282,6 +290,10 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     function key(e: KeyboardEvent) {
       if (chatting && e.key === 'Escape' && narrow() && sidebar && !connecting && !e.defaultPrevented)
         setSidebar(false)
+      if (channels && e.key === 'Escape' && !connecting && !palette && !e.defaultPrevented) {
+        if (narrow() && sidebar) setSidebar(false)
+        else open()
+      }
       if (selection.page || unavailable || connecting || palette || e.defaultPrevented) return
       if (e.key === 'Escape') {
         if (narrow() && sidebar) setSidebar(false)
@@ -369,6 +381,13 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     panel,
     paused,
     open,
+    channels,
+    openChannels: (ws = workspace.id) => {
+      if (!canLeave()) return
+      const target: Selection = { workspace: ws, page: 'channels' }
+      if (selectionHash(target) !== location.hash) history.pushState(null, '', selectionHash(target))
+      visit(target)
+    },
     chatting,
     openChat: (ws = workspace.id) => selectChat(ws, ws === workspace.id ? selection.thread : undefined),
     navigate,
@@ -380,7 +399,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     dirty,
   }
   const editorId = workspace.id + '/' + factory.id
-  if (selection.page && selection.page !== 'chat')
+  if (selection.page && selection.page !== 'chat' && selection.page !== 'channels')
     return (
       <EditorContext.Provider value={context}>
         <WorkspacePage
@@ -399,54 +418,61 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     )
   return (
     <EditorContext.Provider value={context}>
-      <div className="studio">
-        <Header toggle={() => setSidebar(!sidebar)} expanded={sidebar} />
-        <main ref={root} className={panel ? 'inspecting' : ''}>
-          {sidebar && (
-            <>
-              <button className="scrim" aria-label="Close navigation" onClick={() => setSidebar(false)} />
-              <Sidebar hide={() => setSidebar(false)} />
-            </>
-          )}
-          {chatting ? (
-            <div className="chat-surface" inert={narrow() && sidebar}>
-              <Chat
-                thread={selection.thread}
-                selectThread={(id) => selectChat(workspace.id, id)}
-                openCanvas={(id) => navigate(workspace.id, id || factory.id)}
-              />
+      <ReviewProvider key={user.id + ':' + workspace.id}>
+        <div className="studio">
+          <Header toggle={() => setSidebar(!sidebar)} expanded={sidebar} />
+          <main ref={root} className={panel ? 'inspecting' : ''}>
+            {sidebar && (
+              <>
+                <button className="scrim" aria-label="Close navigation" onClick={() => setSidebar(false)} />
+                <Sidebar hide={() => setSidebar(false)} />
+              </>
+            )}
+            {channels ? (
+              <>
+                <ChannelsPage inert={Boolean((phone && panel) || (narrow() && sidebar))} />
+                {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
+              </>
+            ) : chatting ? (
+              <div className="chat-surface" inert={narrow() && sidebar}>
+                <Chat
+                  thread={selection.thread}
+                  selectThread={(id) => selectChat(workspace.id, id)}
+                  openCanvas={(id) => navigate(workspace.id, id || factory.id)}
+                />
+              </div>
+            ) : (
+              <>
+                <Canvas key={editorId} inert={Boolean((phone && panel) || (narrow() && sidebar))} />
+                {phone && <MobileOverview inert={!!panel || sidebar} />}
+                {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
+              </>
+            )}
+          </main>
+          {connecting && <HelpPanel close={() => setConnecting(false)} />}
+          {palette && <Palette close={() => setPalette(false)} />}
+          {store.offline ? (
+            <div role="alert" className="toast error">
+              <AlertCircle />
+              Connection interrupted. {store.offline}
+              <button onClick={store.refresh}>Retry</button>
             </div>
           ) : (
-            <>
-              <Canvas key={editorId} inert={Boolean((phone && panel) || (narrow() && sidebar))} />
-              {phone && <MobileOverview inert={!!panel || sidebar} />}
-              {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
-            </>
+            store.notice && (
+              <div
+                role={store.notice.error ? 'alert' : 'status'}
+                className={'toast' + (store.notice.error ? ' error' : '')}
+              >
+                {store.notice.error ? <AlertCircle /> : <CheckCircle2 />}
+                <span>{store.notice.message}</span>
+                <Icon label="Dismiss" onClick={store.dismiss}>
+                  <X />
+                </Icon>
+              </div>
+            )
           )}
-        </main>
-        {connecting && <HelpPanel close={() => setConnecting(false)} />}
-        {palette && <Palette close={() => setPalette(false)} />}
-        {store.offline ? (
-          <div role="alert" className="toast error">
-            <AlertCircle />
-            Connection interrupted. {store.offline}
-            <button onClick={store.refresh}>Retry</button>
-          </div>
-        ) : (
-          store.notice && (
-            <div
-              role={store.notice.error ? 'alert' : 'status'}
-              className={'toast' + (store.notice.error ? ' error' : '')}
-            >
-              {store.notice.error ? <AlertCircle /> : <CheckCircle2 />}
-              <span>{store.notice.message}</span>
-              <Icon label="Dismiss" onClick={store.dismiss}>
-                <X />
-              </Icon>
-            </div>
-          )
-        )}
-      </div>
+        </div>
+      </ReviewProvider>
     </EditorContext.Provider>
   )
 }

@@ -26,7 +26,17 @@ function Elapsed({ start }: { start: number }) {
 export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
   const { workspace } = useEditor()
   const { active, target } = useT3Agent(agent, useAuth().user.owner)
-  const start = [...task.history].reverse().find((event) => event.status === 'running')?.at ?? task.updated
+  const start =
+    [...task.history]
+      .reverse()
+      .find((event) => event.status === 'running' && event.text.endsWith(' · attempt ' + task.attempt))
+      ?.at ?? task.updated
+  const targetThread = task.t3Thread
+  const link =
+    targetThread &&
+    [targetThread.environmentId, targetThread.threadId].every((id) => /^[a-zA-Z0-9_:-]+$/.test(id))
+      ? 't3-thread://v2/' + targetThread.environmentId + '/' + targetThread.threadId
+      : undefined
   const provider = active
     ? 'T3 Code'
     : isLocal(agent.provider)
@@ -61,6 +71,9 @@ export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
         </strong>
         <Elapsed start={start} />
       </div>
+      {active && task.history.at(-1)?.text === 'Reconnecting to T3 Code' && (
+        <small>Resuming the original task after a worker restart. Waiting for T3 Code.</small>
+      )}
       <dl>
         <dt>Attempt</dt>
         <dd>{task.attempt}</dd>
@@ -77,7 +90,13 @@ export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
       {active && (
         <div className="run-thread">
           <div className="row apart">
-            <strong>Find this run in T3 Code</strong>
+            {link ? (
+              <a className="link" href={link}>
+                Open thread in T3 Code ↗
+              </a>
+            ) : (
+              <strong>Find this run in T3 Code</strong>
+            )}
             <CopyText label="Copy thread title" value={title} />
           </div>
           <span>Search for this title to see tool calls and requests for approval.</span>

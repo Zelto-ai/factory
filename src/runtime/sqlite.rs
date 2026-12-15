@@ -196,9 +196,20 @@ impl BoardProvider for SqliteBoard {
     }
 
     fn claim(&self, config: &Config) -> Result<Option<Task>> {
+        self.claim_or_resume(config, &|_| false)
+    }
+
+    fn claim_or_resume(
+        &self,
+        config: &Config,
+        can_resume: &dyn Fn(&Task) -> bool,
+    ) -> Result<Option<Task>> {
         self.write(|db| {
-            expire(db, config)?;
-            let Some(task) = next(db, config)? else {
+            let task = if let Some(resumed) = expire(db, config, can_resume)? {
+                resumed
+            } else if let Some(queued) = next(db, config)? {
+                queued
+            } else {
                 return Ok(None);
             };
             db.execute(
@@ -244,16 +255,38 @@ impl BoardProvider for SqliteBoard {
     }
 }
 
-fn expire(db: &Connection, config: &Config) -> rusqlite::Result<()> {
+fn expire(
+    db: &Connection,
+    config: &Config,
+    can_resume: &dyn Fn(&Task) -> bool,
+) -> rusqlite::Result<Option<Task>> {
     let expired = db
         .prepare(
-            "SELECT data FROM factory_tasks WHERE status='running' AND lease_until<=unixepoch()",
+            "SELECT data FROM factory_tasks WHERE status='running' AND lease_until<=unixepoch()
+             ORDER BY lease_until, rowid",
         )?
         .query_map([], read)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut resume = None;
     for mut task in expired {
         if config.workspace(&task.workspace).is_err() {
             continue;
+        }
+        if task
+            .snapshot
+            .as_ref()
+            .is_some_and(|a| a.provider == "t3-connect")
+        {
+            // Claim at most one existing run. Leave other receipts available
+            // for the next worker, never handing out a lease nobody will own.
+            if resume.is_some() {
+                continue;
+            }
+            if can_resume(&task) {
+                task.transition(super::Status::Running, "Reconnecting to T3 Code");
+                resume = Some(task);
+                continue;
+            }
         }
         task.fail("Worker lease expired. Check for external side effects before retrying.".into());
         db.execute(
@@ -261,7 +294,7 @@ fn expire(db: &Connection, config: &Config) -> rusqlite::Result<()> {
             params![encode(&task)?, task.id],
         )?;
     }
-    Ok(())
+    Ok(resume)
 }
 
 fn next(db: &Connection, config: &Config) -> rusqlite::Result<Option<Task>> {

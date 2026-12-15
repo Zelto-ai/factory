@@ -275,6 +275,35 @@ fn invoke(
     reader.read_until(b'\n', &mut line).map_err(|_| NODE)?;
     response(&line)
 }
+// Run receipts live beside the host connection, outside portable definitions.
+// A new attempt, project or workspace must never inherit another run.
+fn receipt(project: &Path, task: &Task) -> Result<PathBuf, String> {
+    let key = hex::encode(Sha256::digest(
+        json!([task.id, task.agent, task.attempt]).to_string(),
+    ));
+    Ok(file(project, &task.workspace)?
+        .with_extension("runs")
+        .join(format!("{key}.json")))
+}
+
+pub(crate) fn has_receipt(project: &Path, task: &Task) -> bool {
+    receipt(project, task).is_ok_and(|path| path.is_file())
+}
+
+pub(super) fn thread_target(project: &Path, task: &Task) -> Option<Value> {
+    let agent = task.snapshot.as_ref()?;
+    if agent.provider != "t3-connect" || task.status != crate::runtime::Status::Running {
+        return None;
+    }
+    let record: Value =
+        serde_json::from_slice(&std::fs::read(receipt(project, task).ok()?).ok()?).ok()?;
+    let (_, env) = resolve(&file(project, &task.workspace).ok()?, &agent.environment).ok()?;
+    if record["environmentId"] != env {
+        return None;
+    }
+    Some(json!({"environmentId":env,"threadId":record["threadId"].as_str()?}))
+}
+
 pub async fn execute(
     project: &Path,
     task: &Task,
@@ -283,7 +312,12 @@ pub async fn execute(
 ) -> Result<String, String> {
     let cfg = crate::model::Config::load(project)?;
     let ws = cfg.workspace(&task.workspace)?;
-    let saved = ws.agent(&task.agent)?;
+    let mut saved = ws.agent(&task.agent)?.clone();
+    // Changing the mode for future tasks must not strand an already launched
+    // supervised thread. Recovery can only wait and read the recorded run.
+    if task.reconnecting_to_t3() && agent.runtime_mode.supervised() {
+        saved.runtime_mode = agent.runtime_mode;
+    }
     if !saved.enabled
         || json!(saved) != json!(agent)
         || !configured(project, &task.workspace, agent)
@@ -296,7 +330,7 @@ pub async fn execute(
     } else {
         Some(super::grants::authorize_t3(project, ws, task)?)
     };
-    let payload = json!({"operation":"run","runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"input":input,"created":task.created});
+    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":task.reconnecting_to_t3(),"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"input":input,"created":task.created});
     let mut child = tokio::process::Command::from(command())
         .kill_on_drop(true)
         .spawn()

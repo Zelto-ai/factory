@@ -142,3 +142,9 @@ Receipts are private files under `t3.json.runs/WORKSPACE/TASK_ID/` beside the se
 A pending receipt prevents another launch for the same workspace and task. Only after checking the old thread, stopping any outstanding work and deciding a **new** attempt is safe, move `pending.json` and any interrupted `result.tmp` into a private archive. Then issue an explicit Factory retry. This does not import old results or roll back changes.
 
 The adapter starts host threads only. Remote host authentication, repository provisioning, automatic approval answers and live thread streaming are outside this adapter.
+
+### Restarting a worker
+
+After T3 confirms a launch, Factory saves the thread and run IDs in a private receipt alongside the host connection. The running task links to the thread in T3 Code. A replacement worker waits for the previous claim to expire (up to 150 seconds), then resumes waiting for the same run. It keeps the attempt number and never submits the prompt again during recovery.
+
+Keep the same host data directory, project, saved agent and authorized T3 connection. If a worker stops before recording a confirmed launch or the receipt is unavailable, check the thread in T3 before manually retrying. A retry starts a new attempt. This recovery applies to T3 Code agent tasks. Factory Chat and local command sessions have separate lifecycles.

@@ -846,3 +846,109 @@ async fn assigning_a_manual_answer_cannot_publish_or_leak_to_successors() {
     assert_eq!(rejected.status, Status::Rejected);
     assert_eq!(rt.tasks().unwrap().len(), 4);
 }
+
+#[test]
+fn expired_t3_attempt_is_reclaimed_once_and_stale_workers_cannot_publish() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boards.sqlite");
+    let mut config = fixture();
+    config.workspaces[0].factories[0].agents[0].provider = "t3-connect".into();
+    let first = Runtime::open(&path).unwrap();
+    first
+        .run(
+            &config.workspaces[0],
+            "writer",
+            "Research",
+            Some("original"),
+        )
+        .unwrap();
+    let mut original = first.boards.claim(&config).unwrap().unwrap();
+    assert!(!original.reconnecting_to_t3());
+    drop(first);
+
+    let db = Connection::open(&path).unwrap();
+    let a = Runtime::open(&path).unwrap();
+    let b = Runtime::open(&path).unwrap();
+    // Restarting alone does not invalidate a lease held by another process.
+    assert!(
+        a.boards
+            .claim_or_resume(&config, &|_| panic!("live lease"))
+            .unwrap()
+            .is_none()
+    );
+    db.execute("UPDATE factory_tasks SET lease_until=0", [])
+        .unwrap();
+    let receipt = |task: &Task| {
+        task.workspace == "one" && task.id == original.id && task.attempt == original.attempt
+    };
+    let gate = Barrier::new(2);
+    let race = |rt: &Runtime| {
+        gate.wait();
+        rt.boards.claim_or_resume(&config, &receipt).unwrap()
+    };
+    let mut resumed = std::thread::scope(|scope| {
+        let claim = scope.spawn(|| race(&a));
+        let second = race(&b);
+        let first = claim.join().unwrap();
+        assert_ne!(first.is_some(), second.is_some());
+        first.or(second).unwrap()
+    });
+    assert!(resumed.reconnecting_to_t3());
+    assert_eq!(resumed.id, original.id);
+    assert_eq!(resumed.attempt, 1);
+    assert_eq!(resumed.version, original.version + 1);
+    assert_eq!(
+        resumed.history.last().unwrap().text,
+        "Reconnecting to T3 Code"
+    );
+    assert!(b.boards.renew(&original).is_err());
+    original.finish("Stale result".into()).unwrap();
+    assert!(b.boards.settle(original).is_err());
+
+    a.boards.renew(&resumed).unwrap();
+    resumed.finish("Fresh result".into()).unwrap();
+    a.boards.settle(resumed.clone()).unwrap();
+    assert!(b.boards.settle(resumed.clone()).is_err());
+    let tasks = b.tasks().unwrap();
+    assert_eq!(tasks.len(), 3);
+    assert_eq!(
+        tasks
+            .iter()
+            .filter(|task| task.parent == resumed.id && task.input == "Fresh result")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn expired_t3_without_receipt_fails_and_only_explicit_retry_starts_a_new_attempt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boards.sqlite");
+    let mut config = fixture();
+    config.workspaces[0].factories[0].agents[0].provider = "t3-connect".into();
+    let rt = Runtime::open(&path).unwrap();
+    let task = rt
+        .run(&config.workspaces[0], "writer", "Research", None)
+        .unwrap();
+    rt.boards.claim(&config).unwrap().unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute("UPDATE factory_tasks SET lease_until=0", [])
+        .unwrap();
+    assert!(
+        rt.boards
+            .claim_or_resume(&config, &|_| false)
+            .unwrap()
+            .is_none()
+    );
+    let failed = rt.task("one", &task.id).unwrap();
+    assert_eq!(failed.status, Status::Failed);
+    rt.decide("one", &failed.id, "retry", "", failed.version)
+        .unwrap();
+    let next = rt
+        .boards
+        .claim_or_resume(&config, &|_| true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.attempt, 2);
+    assert!(!next.reconnecting_to_t3());
+}

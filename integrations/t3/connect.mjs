@@ -10,11 +10,11 @@ const now = () => Math.floor(Date.now() / 1000);
 const nonce = () => randomBytes(32).toString("base64url");
 const emit = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 const load = () => JSON.parse(readFileSync(file, "utf8"));
-function save(value) {
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = file + "." + nonce();
+function save(value, destination = file) {
+  mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
+  const tmp = destination + "." + nonce();
   writeFileSync(tmp, JSON.stringify(value), { mode: 0o600, flag: "wx" });
-  renameSync(tmp, file);
+  renameSync(tmp, destination);
 }
 function endpoint(value) {
   const u = new URL(value);
@@ -243,8 +243,31 @@ try {
       if (load().token !== record.token) throw Error("T3 connection changed.");
       save({ ...record, ...catalog });
       emit({ connected: true, url: record.url, ...catalog });
-    } else if (params.operation === "run")
-      emit({ answer: await run(call, record, params) });
+    } else if (params.operation === "run") {
+      const connection = createHash("sha256")
+        .update(record.token)
+        .digest("hex");
+      const checkpoint = params.receipt
+        ? {
+            write(ids) {
+              save({ ...ids, connection }, params.receipt);
+            },
+            read(clientRequestId) {
+              const saved = JSON.parse(readFileSync(params.receipt, "utf8"));
+              if (
+                saved.connection !== connection ||
+                saved.clientRequestId !== clientRequestId ||
+                saved.environmentId !== params.environment
+              )
+                throw Error(
+                  "T3 run belongs to a different connection or task. Check the original thread.",
+                );
+              return saved;
+            },
+          }
+        : undefined;
+      emit({ answer: await run(call, record, params, checkpoint) });
+    }
   }
 } catch (e) {
   emit({

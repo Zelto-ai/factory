@@ -143,7 +143,7 @@ async function reply(call, target, runId) {
   return answer;
 }
 
-export async function run(call, catalog, params) {
+export async function run(call, catalog, params, checkpoint) {
   const {
     environment: environmentId,
     repo: projectId,
@@ -187,17 +187,30 @@ export async function run(call, catalog, params) {
       ]),
     )
     .digest("hex");
-  const started = await call("t3_thread_launch", {
-    clientRequestId,
-    environmentId,
-    projectId,
-    title: `Factory ${agent} · ${task} · ${attempt}`,
-    runtimeMode,
-    modelSelection: { instanceId: provider.id, model: JSON.parse(model)[1] },
-    message,
-  });
-  if (!text(started.threadId) || !text(started.runId))
+  // A resumed worker only reads an existing run. Never replay the prompt.
+  const started = params.resume
+    ? checkpoint?.read(clientRequestId)
+    : await call("t3_thread_launch", {
+        clientRequestId,
+        environmentId,
+        projectId,
+        title: `Factory ${agent} · ${task} · ${attempt}`,
+        runtimeMode,
+        modelSelection: {
+          instanceId: provider.id,
+          model: JSON.parse(model)[1],
+        },
+        message,
+      });
+  if (!text(started?.threadId) || !text(started?.runId))
     throw Error("T3 did not confirm the run.");
+  if (!params.resume)
+    checkpoint?.write({
+      clientRequestId,
+      environmentId,
+      threadId: started.threadId,
+      runId: started.runId,
+    });
   const target = { environmentId, threadId: started.threadId };
   for (let waits = 0; waits < 360; waits++) {
     const state = await call("t3_thread_wait", {

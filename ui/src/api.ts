@@ -46,6 +46,7 @@ export interface Trigger {
 }
 export type Status = 'queued' | 'running' | 'answer' | 'review' | 'completed' | 'rejected' | 'failed'
 export interface Task {
+  t3Thread?: { environmentId: string; threadId: string }
   id: string
   workspace: string
   board: string

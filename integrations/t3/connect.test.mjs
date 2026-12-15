@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -49,7 +50,7 @@ test(
     };
     const launches = [];
     const modes = [];
-    let signingIn;
+    let signingIn, interrupt;
     const catalogRequests = [];
     let chatting = false;
     const ids = { threadId: "thread", runId: "run" };
@@ -178,6 +179,12 @@ test(
         assert.equal(method, "tools/call");
         assert.ok(Object.hasOwn(tools, params.name));
         if (params.name === "t3_project_list") catalogRequests.push(account);
+        if (params.name === "t3_thread_wait" && interrupt) {
+          const stop = interrupt;
+          interrupt = undefined;
+          stop();
+          return res.end();
+        }
         const result = tools[params.name](params.arguments, account);
         if (params.name === "t3_thread_read") {
           // The MCP HTTP transport can send event streams and text-only tool results.
@@ -329,17 +336,56 @@ test(
       JSON.parse(await cli("t3", "status", "-w", "other", "--json")).connected,
       false,
     );
-    async function worker(environment, account) {
+    async function worker(environment, account, restart = false) {
       chatting = false;
       saveAgent(environment);
       const task = JSON.parse(
         await cli("run", "-w", "content", "writer", "Article", "--json"),
       );
+      if (restart) {
+        // Stop the worker after a confirmed remote launch, before its first wait returns.
+        const child = spawn(binary, ["work", "-w", "content", "--limit", "1"], {
+          cwd: home,
+          env: { HOME: home, PATH: home },
+          timeout: 8000,
+        });
+        interrupt = () => child.kill("SIGKILL");
+        assert.equal((await once(child, "exit"))[1], "SIGKILL");
+        const db = new DatabaseSync(join(home, ".factory", "tasks.sqlite3"));
+        try {
+          assert.equal(
+            db
+              .prepare(
+                "UPDATE factory_tasks SET lease_until=unixepoch()-1 WHERE id=? AND status='running'",
+              )
+              .run(task.id).changes,
+            1,
+          );
+        } finally {
+          db.close();
+        }
+      }
+      if (restart) {
+        workspace.factories[0].agents[0].runtimeMode = "auto";
+        saveAgent(environment);
+      }
       await cli("work", "-w", "content", "--limit", "1");
+      if (restart) {
+        delete workspace.factories[0].agents[0].runtimeMode;
+        saveAgent(environment);
+      }
       const completed = JSON.parse(
         await cli("tasks", "-w", "content", task.id, "--json"),
       );
       assert.equal(completed.status, "completed", completed.error);
+      if (restart) {
+        assert.equal(completed.attempt, 1);
+        assert.equal(
+          completed.history.filter((e) => e.text === "Reconnecting to T3 Code")
+            .length,
+          1,
+        );
+      }
       assert.equal(completed.output, "Draft from " + account);
       const tasks = JSON.parse(await cli("tasks", "-w", "content", "--json"));
       assert.equal(
@@ -393,7 +439,7 @@ test(
       ["studio", laptop].sort(),
     );
     await assert.rejects(chatCommand(team), /Choose a connected T3/);
-    await worker(laptop, "laptop");
+    await worker(laptop, "laptop", true);
     await send("studio", "personal");
     await action("disconnect");
     const solo = await action("status");
@@ -437,7 +483,7 @@ test(
       "--confirm",
     );
     assert.equal((await grants())[0].granted, true);
-    await worker(laptop, "laptop");
+    await worker(laptop, "laptop", true);
     assert.equal(modes.at(-1), "auto");
     await send(laptop, "laptop");
     assert.equal(modes.at(-1), "approval-required");

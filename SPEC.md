@@ -12,6 +12,7 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 | provider | Defaults to mock in portable definitions. Use unconfigured with enabled set to false to defer provider setup. Other names select configured workers. |
 | instructions | Up to 64 KiB. Mock mode replaces every `{{input}}` or appends the input. |
 | model, repo, environment | Optional execution metadata for the selected provider |
+| autoSettle | Defaults to true. T3 Connect settles successful agent threads after Factory commits the result. Set false to keep them open. No migration required. |
 | runtimeMode | Optional T3 Code execution mode. Defaults to `approval-required`. The other choices are `auto-accept-edits`, `auto` and `full-access`, subject to [host authorization](integrations/t3/README.md#agent-permissions). Existing definitions and task snapshots need no migration. |
 | agentRouting | Optional boolean. When true, the agent chooses the destinations and text for each task. Defaults to false for broadcast. |
 | watches, outputs | Lists of workspace board IDs. An empty watch list allows direct starts only. |

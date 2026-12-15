@@ -210,6 +210,17 @@ pub fn manage(
     match operation {
         Operation::Status => {}
         Operation::Disconnect => {
+            // Serialize the removal with the Node OAuth callback's final
+            // compare-and-replace. No credentials are stored in this lock.
+            let _lock = if path.parent().is_some_and(Path::is_dir) {
+                let lock = rusqlite::Connection::open(path.with_extension("json.lock"))
+                    .map_err(|_| "Cannot lock T3 connection.")?;
+                lock.execute_batch("BEGIN IMMEDIATE")
+                    .map_err(|_| "T3 connection is busy. Try again.")?;
+                Some(lock)
+            } else {
+                None
+            };
             if let Err(e) = std::fs::remove_file(&path)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
@@ -218,8 +229,16 @@ pub fn manage(
         }
         Operation::Connect => {
             let current = status(&path)?;
-            if current["connected"] == true || current["pending"] == true {
+            if current["connected"] == true {
                 return Err("This T3 connection name is in use. Choose a different name.".into());
+            }
+            if current["pending"] == true
+                && !url
+                    .as_deref()
+                    .and_then(|s| reqwest::Url::parse(s).ok())
+                    .is_some_and(|endpoint| current["url"] == endpoint.as_str())
+            {
+                return Err("This T3 connection is waiting for approval at another URL. Use the same MCP URL to restart or choose a different name.".into());
             }
             let reply = invoke(&path, workspace, operation, url, name)?;
             auth = Some(reply["authorizationUrl"].clone());
@@ -332,6 +351,7 @@ pub async fn execute(
     if task.reconnecting_to_t3() && agent.runtime_mode.supervised() {
         saved.runtime_mode = agent.runtime_mode;
     }
+    saved.auto_settle = agent.auto_settle;
     if !saved.enabled
         || json!(saved) != json!(agent)
         || !configured(project, &task.workspace, agent)
@@ -345,6 +365,28 @@ pub async fn execute(
         connection_key(project, &task.workspace, agent)
     };
     let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":task.reconnecting_to_t3(),"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"routing":task.routing_prompt(),"input":if previous.is_some(){&task.input}else{input},"review":review_context(previous.unwrap_or(task)),"revision":previous.map(|source|json!({"previousOutput":source.result_context(),"feedback":task.feedback})),"created":task.created});
+    let value = invoke_worker(payload).await?;
+    let answer = value["answer"].as_str().ok_or("T3 returned no answer.")?;
+    crate::engine::check_text(answer)?;
+    Ok(answer.to_owned())
+}
+
+pub(crate) async fn settle_thread(
+    project: &Path,
+    task: &Task,
+    agent: &Agent,
+) -> Result<(), String> {
+    let (target, environment) = resolve(&file(project, &task.workspace)?, &agent.environment)?;
+    invoke_worker(json!({
+        "operation":"settle", "file":target, "receipt":receipt(project,task)?,
+        "environment":environment, "workspace":task.workspace,"repo":agent.repo,
+        "task":task.id,"agent":task.agent,"attempt":task.attempt
+    }))
+    .await?;
+    Ok(())
+}
+
+async fn invoke_worker(payload: Value) -> Result<Value, String> {
     let mut child = tokio::process::Command::from(command())
         .kill_on_drop(true)
         .spawn()
@@ -358,10 +400,7 @@ pub async fn execute(
         .await
         .map_err(|_| NODE)?;
     let output = child.wait_with_output().await.map_err(|_| NODE)?;
-    let value = response(&output.stdout)?;
-    let answer = value["answer"].as_str().ok_or("T3 returned no answer.")?;
-    crate::engine::check_text(answer)?;
-    Ok(answer.to_owned())
+    response(&output.stdout)
 }
 
 fn rows(value: &Value) -> &[Value] {

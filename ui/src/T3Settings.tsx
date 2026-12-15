@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { CheckCircle2, ExternalLink, RefreshCw, Unplug, Plus } from 'lucide-react'
+import { ExternalLink, RefreshCw, Plus, Laptop, RotateCw } from 'lucide-react'
 import { request } from './api'
 import { useEditor } from './editor'
 import { describe } from './store'
@@ -9,6 +9,7 @@ function authLink(raw?: string) {
   if (!raw) return
   try {
     const url = new URL(raw)
+    if (url.username || url.password) return
     if (
       url.protocol === 'https:' ||
       (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
@@ -29,100 +30,133 @@ function Connection({
   row,
   busy,
   authorization,
+  starting,
   send,
 }: {
   row: T3Connection
   busy: boolean
+  starting: boolean
   authorization?: string
-  send: (operation: 'status' | 'refresh' | 'disconnect', connection?: string) => void
+  send: (
+    operation: 'status' | 'refresh' | 'disconnect' | 'connect',
+    connection?: string,
+    endpoint?: string,
+  ) => void
 }) {
   const { workspace } = useEditor()
+  const state = row.connected ? 'connected' : row.pending ? 'pending' : 'offline'
+  const refresh = row.connected ? 'Refresh' : 'Check status'
+  const endpoint = authLink(row.url)
   return (
-    <section className="t3-connection" aria-label={row.name}>
-      <div className="t3-heading">
-        <h2>{row.name}</h2>
-        {row.connected && (
-          <span className="row">
-            <CheckCircle2 />
-            Connected
-          </span>
-        )}
+    <section className="t3-connection" aria-label={row.name} data-state={state}>
+      <div className="t3-identity">
+        <div className="t3-machine">
+          <Laptop size={19} />
+        </div>
+        <div className="t3-target">
+          <div className="t3-heading">
+            <h3>{row.name}</h3>
+            <span>
+              {row.connected ? 'Connected' : row.pending ? 'Waiting for approval' : 'Disconnected'}
+            </span>
+          </div>
+          {endpoint && <small title={endpoint}>{new URL(endpoint).host}</small>}
+        </div>
+        <div className="t3-row-actions">
+          {(row.connected || row.pending) && (
+            <button
+              type="button"
+              className="icon"
+              aria-label={refresh}
+              title={refresh}
+              disabled={busy}
+              onClick={() => (row.connected ? send('refresh', row.id) : send('status'))}
+            >
+              <RefreshCw />
+            </button>
+          )}
+          <button
+            type="button"
+            className="t3-unlink"
+            disabled={busy}
+            onClick={() => {
+              if (
+                row.pending ||
+                window.confirm(
+                  'Disconnect ' +
+                    row.name +
+                    ' from ' +
+                    workspace.name +
+                    '? Agents using this connection will stop receiving new runs.',
+                )
+              )
+                send('disconnect', row.id)
+            }}
+          >
+            {row.pending ? 'Cancel' : row.connected ? 'Disconnect' : 'Remove'}
+          </button>
+        </div>
       </div>
-      {row.url && <small>{row.url}</small>}
       {row.error && (
         <p className="error" role="alert">
           {row.error}
         </p>
       )}
-      {row.pending ? (
-        <div className="t3-pending">
-          <strong>Waiting for approval in T3 Code</strong>
-          <p>Approve access in the new tab. This page updates automatically.</p>
-          {authorization && (
-            <a className="link" href={authorization} target="_blank" rel="noopener noreferrer">
-              Open authorization <ExternalLink size={14} />
-            </a>
+      {!row.connected && (
+        <div className="t3-approval">
+          {row.pending && (
+            <p>
+              {authorization
+                ? 'Approve access in T3 Code. This page updates automatically.'
+                : 'Approve in the original T3 Code tab, or restart to get a new link.'}
+            </p>
           )}
-        </div>
-      ) : (
-        row.connected && (
-          <>
-            {row.environments.map((env) => (
-              <details key={env.id} className="t3-env">
-                <summary>{env.name}</summary>
-                <h3>Repositories</h3>
-                {env.projects.map((p) => (
-                  <p key={p.id}>
-                    {p.name}
-                    <small>{p.path}</small>
-                  </p>
-                ))}
-                {!env.projects.length && <small>No repositories available</small>}
-                <h3>Providers and models</h3>
-                {env.providers.map((p) => (
-                  <p key={p.id}>
-                    {p.name}
-                    <small>{p.models.map((m) => m.name).join(' · ') || 'No models available'}</small>
-                  </p>
-                ))}
-                {!env.providers.length && <small>No providers available</small>}
-              </details>
-            ))}
-            {!row.environments.length && (
-              <small>No environments available. Check T3 Code and refresh.</small>
+          <div className="row">
+            {authorization && row.pending && (
+              <a className="t3-open" href={authorization} target="_blank" rel="noopener noreferrer">
+                Open authorization <ExternalLink size={14} />
+              </a>
             )}
-          </>
-        )
+            {endpoint && (
+              <button
+                type="button"
+                disabled={busy}
+                className={authorization ? 't3-retry' : 't3-open'}
+                onClick={() => send('connect', row.id, endpoint)}
+              >
+                <RotateCw />
+                {starting ? 'Opening…' : row.pending ? 'Restart approval' : 'Reconnect'}
+              </button>
+            )}
+          </div>
+        </div>
       )}
-      <div className="setup-actions">
-        <button
-          disabled={busy}
-          className="secondary"
-          onClick={() => (row.connected ? send('refresh', row.id) : send('status'))}
-        >
-          <RefreshCw />
-          {row.connected ? 'Refresh' : 'Check status'}
-        </button>
-        <button
-          className="danger"
-          disabled={busy}
-          onClick={() => {
-            if (
-              row.pending ||
-              window.confirm(
-                'Disconnect ' +
-                  row.name +
-                  ' from ' +
-                  workspace.name +
-                  '? Agents using this connection will stop receiving new runs.',
-              )
-            )
-              send('disconnect', row.id)
-          }}
-        >
-          <Unplug /> {row.pending ? 'Cancel' : 'Disconnect'}
-        </button>
-      </div>
+      {row.connected && (
+        <>
+          {row.environments.map((env) => (
+            <details key={env.id} className="t3-env">
+              <summary>{env.name}</summary>
+              <h3>Repositories</h3>
+              {env.projects.map((p) => (
+                <p key={p.id}>
+                  {p.name}
+                  <small>{p.path}</small>
+                </p>
+              ))}
+              {!env.projects.length && <small>No repositories available</small>}
+              <h3>Providers and models</h3>
+              {env.providers.map((p) => (
+                <p key={p.id}>
+                  {p.name}
+                  <small>{p.models.map((m) => m.name).join(' · ') || 'No models available'}</small>
+                </p>
+              ))}
+              {!env.providers.length && <small>No providers available</small>}
+            </details>
+          ))}
+          {!row.environments.length && <small>No environments available. Check T3 Code and refresh.</small>}
+        </>
+      )}
     </section>
   )
 }
@@ -134,8 +168,13 @@ export function T3Settings() {
   const [name, setName] = useState('')
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [starting, setStarting] = useState<string>()
   const [error, setError] = useState('')
   const serial = useRef(0)
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (adding) form.current?.querySelector('input')?.focus()
+  }, [adding])
   const [links, setLinks] = useState<Map<string, string>>(() => new Map())
   const rows = connections(status)
   const waiting = rows.some((row) => row.pending)
@@ -153,14 +192,19 @@ export function T3Settings() {
     setUrl('')
     setAdding(false)
   }
-  async function send(operation: 'status' | 'connect' | 'disconnect' | 'refresh', connection?: string) {
+  async function send(
+    operation: 'status' | 'connect' | 'disconnect' | 'refresh',
+    connection?: string,
+    endpoint?: string,
+  ) {
     const ticket = ++serial.current
     if (operation !== 'status') setBusy(true)
+    if (operation === 'connect') setStarting(connection)
     setError('')
     try {
       const data = await request<T3Status>(
         operation === 'connect'
-          ? { action: 't3', workspace: workspace.id, operation, url: url.trim(), connection }
+          ? { action: 't3', workspace: workspace.id, operation, url: endpoint ?? url.trim(), connection }
           : { action: 't3', workspace: workspace.id, operation, connection },
         AbortSignal.timeout(60000),
       )
@@ -177,13 +221,16 @@ export function T3Settings() {
         return next
       })
       if (operation === 'connect' && !data.error) {
-        reset()
+        if (!endpoint) reset()
         if (href) window.open(href, '_blank', 'noopener,noreferrer')
       }
     } catch (reason) {
       if (ticket === serial.current) setError(describe(reason))
     } finally {
-      if (ticket === serial.current) setBusy(false)
+      if (ticket === serial.current) {
+        setBusy(false)
+        setStarting(undefined)
+      }
     }
   }
   useEffect(() => {
@@ -204,10 +251,7 @@ export function T3Settings() {
         <img alt="" width="32" height="32" src="/assets/client-t3.png" />
         T3 Code
       </h1>
-      <p>
-        Connect {workspace.name} to one or more T3 servers. Choose an environment, repository and model for
-        each agent.
-      </p>
+      <p>Manage the T3 servers available to agents in {workspace.name}.</p>
       {(error || (status?.error && !rows.length)) && (
         <p role="alert" className="error">
           {error || status?.error}
@@ -223,14 +267,34 @@ export function T3Settings() {
         )
       ) : (
         <>
-          {rows.length > 0 && !adding && (
-            <button type="button" className="secondary" disabled={busy} onClick={() => setAdding(true)}>
-              <Plus />
-              Add connection
-            </button>
+          {rows.length > 0 && (
+            <div className="t3-list">
+              <div className="t3-list-head">
+                <h2>
+                  Connections <span>{rows.length}</span>
+                </h2>
+                {!adding && (
+                  <button type="button" className="t3-open" disabled={busy} onClick={() => setAdding(true)}>
+                    <Plus />
+                    Add connection
+                  </button>
+                )}
+              </div>
+              {rows.map((row) => (
+                <Connection
+                  key={row.id}
+                  row={row}
+                  busy={busy}
+                  send={send}
+                  starting={starting === row.id}
+                  authorization={links.get(row.id)}
+                />
+              ))}
+            </div>
           )}
           {(adding || !rows.length) && (
             <form
+              ref={form}
               onSubmit={(e) => {
                 e.preventDefault()
                 if (canConnect) void send('connect', id)
@@ -316,7 +380,7 @@ export function T3Settings() {
               </small>
               <div className="row">
                 <button className="primary" disabled={!canConnect}>
-                  {busy ? 'Connecting…' : 'Connect T3 Code'}
+                  {starting === id ? 'Connecting…' : 'Connect T3 Code'}
                 </button>
                 {rows.length > 0 && (
                   <button type="button" className="secondary" disabled={busy} onClick={reset}>
@@ -326,9 +390,6 @@ export function T3Settings() {
               </div>
             </form>
           )}
-          {rows.map((row) => (
-            <Connection key={row.id} row={row} busy={busy} send={send} authorization={links.get(row.id)} />
-          ))}
         </>
       )}
     </div>

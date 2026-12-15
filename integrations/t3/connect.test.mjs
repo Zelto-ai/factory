@@ -49,6 +49,7 @@ test(
       laptop: "Design",
     };
     const launches = [];
+    const settled = [];
     const modes = [];
     const prompts = [];
     let signingIn, interrupt;
@@ -69,6 +70,11 @@ test(
         prompts.push(args.message);
         launches.push(account);
         return ids;
+      },
+      t3_thread_organize: (args, account) => {
+        assert.deepEqual(args, {environmentId:"studio",threadId:ids.threadId,action:"settle"});
+        settled.push(account);
+        return {ok:true};
       },
       t3_thread_wait: () => ({ ...ids, status: "completed", timedOut: false }),
       t3_thread_read: (_, account) => ({
@@ -116,6 +122,20 @@ test(
     };
     let challenge, redirect;
     let tokenRequests = 0;
+    let rejectRegistration = false;
+    let registrationGate, tokenGate;
+    function gate() {
+      const reached = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      return {
+        reached: reached.promise,
+        release: release.resolve,
+        wait() {
+          reached.resolve();
+          return release.promise;
+        },
+      };
+    }
     let failure;
     const server = createServer(async (req, res) => {
       function json(value, status = 200) {
@@ -126,6 +146,8 @@ test(
         let body = "";
         for await (const data of req) body += data;
         if (req.url === "/oauth/mcp/register") {
+          if (rejectRegistration) return json({ error: "unavailable" }, 503);
+          if (registrationGate) await registrationGate.wait();
           const registration = JSON.parse(body);
           return json({ ...registration, client_id: "test-client" }, 201);
         }
@@ -145,6 +167,7 @@ test(
             assert.equal(form.get("refresh_token"), "fake-refresh-token");
           }
           tokenRequests++;
+          if (tokenGate) await tokenGate.wait();
           return json({
             token_type: "Bearer",
             access_token: "fake-access-token-" + signingIn,
@@ -220,10 +243,8 @@ test(
     });
     await cli("init", "--template", "content");
     const url = "http://127.0.0.1:" + server.address().port + "/mcp";
-    async function authorize(account, name) {
-      signingIn = account;
-      const before = tokenRequests;
-      const auth = new URL(
+    async function begin(name) {
+      return new URL(
         (
           await action(
             "connect",
@@ -233,6 +254,10 @@ test(
           )
         ).authorizationUrl,
       );
+    }
+    async function approve(account, auth, expectedStatus = 200) {
+      signingIn = account;
+      const before = tokenRequests;
       assert.equal(auth.origin, new URL(url).origin);
       assert.equal(auth.searchParams.get("client_id"), "test-client");
       assert.equal(auth.searchParams.get("code_challenge_method"), "S256");
@@ -245,10 +270,29 @@ test(
       assert.equal(tokenRequests, before);
       callback.searchParams.set("state", auth.searchParams.get("state"));
       const response = await fetch(callback, { redirect: "manual" });
-      assert.ok(response.status < 400, await response.text());
+      assert.equal(response.status, expectedStatus, await response.text());
       assert.equal(tokenRequests, before + 1);
     }
-    await authorize("personal");
+    await t.test("a restarted pending sign-in invalidates its old callback", async () => {
+      const first = await begin();
+      await assert.rejects(
+        action("connect", "--url", url.replace("127.0.0.1", "localhost")),
+        /another URL/,
+      );
+      const second = await begin();
+      assert.notEqual(first.searchParams.get("state"), second.searchParams.get("state"));
+      assert.notEqual(first.searchParams.get("code_challenge"), second.searchParams.get("code_challenge"));
+      const stale = new URL(first.searchParams.get("redirect_uri"));
+      stale.searchParams.set("state", first.searchParams.get("state"));
+      stale.searchParams.set("code", "ignored");
+      const response = await fetch(stale);
+      assert.equal(response.status, 400);
+      assert.match(await response.text(), /latest link/);
+      assert.equal(tokenRequests, 0);
+      assert.equal((await action("status")).pending, true);
+      await approve("personal", second);
+      await assert.rejects(begin(), /name is in use/);
+    });
     const status = await action("status");
     assert.equal(status.connected, true);
     assert.equal(status.environments[0].projects[0].name, titles.personal);
@@ -260,8 +304,40 @@ test(
       titles.personal,
     );
     assert.equal(status.environments[0].id, "studio");
-    await authorize("team", "Team Mac");
-    await authorize("laptop", "Laptop");
+    await t.test("failed registration preserves pending approval and completed approval wins over a late registration", async () => {
+      const first = await begin("Team Mac");
+      rejectRegistration = true;
+      await assert.rejects(begin("Team Mac"), /refused/);
+      rejectRegistration = false;
+      assert.equal((await action("status")).pending, true);
+      registrationGate = gate();
+      const restart = assert.rejects(begin("Team Mac"), /connection changed/i);
+      await registrationGate.reached;
+      try {
+        await approve("team", first);
+      } finally {
+        registrationGate.release();
+        registrationGate = undefined;
+      }
+      await restart;
+      assert.equal((await action("status")).pending, false);
+    });
+    await t.test("a callback already exchanging a code cannot replace a newer approval", async () => {
+      const first = await begin("Laptop");
+      tokenGate = gate();
+      const stale = approve("laptop", first, 400);
+      await tokenGate.reached;
+      let second;
+      try {
+        second = await begin("Laptop");
+      } finally {
+        tokenGate.release();
+        tokenGate = undefined;
+      }
+      await stale;
+      assert.equal((await action("status")).pending, true);
+      await approve("laptop", second);
+    });
     const all = await action("status");
     assert.equal(all.connections.length, 3);
     assert.equal(new Set(all.connections.map((c) => c.id)).size, 3);
@@ -341,6 +417,7 @@ test(
     );
     async function worker(environment, account, restart = false) {
       chatting = false;
+      const before = settled.length;
       saveAgent(environment);
       const task = JSON.parse(
         await cli("run", "-w", "content", "writer", "Article", "--json"),
@@ -390,6 +467,7 @@ test(
         );
       }
       assert.equal(completed.output, "Draft from " + account);
+      assert.deepEqual(settled.slice(before),workspace.factories[0].agents[0].autoSettle===false ? [] : [account]);
       const tasks = JSON.parse(await cli("tasks", "-w", "content", "--json"));
       assert.equal(
         tasks.filter(
@@ -565,6 +643,10 @@ test(
     agent.instructions = "Draft the article.";
     agent.runtimeMode = "auto";
     saveAgent(laptop);
+    agent.autoSettle = false;
+    routedReply = undefined;
+    agent.outputs = ["output"];
+    await worker(laptop, "laptop");
     await action("disconnect", "--connection", "Laptop");
     assert.deepEqual(await grants(), []);
     assert.equal((await action("status")).connected, false);

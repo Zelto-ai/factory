@@ -1713,6 +1713,9 @@ test('T3 uses the saved mode without a second Factory authorization', async ({ s
   await p.getByLabel('Repository', { exact: true }).selectOption('content')
   await p.getByLabel('T3 provider', { exact: true }).selectOption('claude')
   await p.getByLabel('Model', { exact: true }).selectOption('opus')
+  const settle = p.getByRole('switch', { name: /Auto-settle T3 threads/ })
+  await expect(settle).toBeChecked()
+  await settle.click()
   const mode = button(p, 'Approval mode')
   await expect(mode).toHaveText('Supervised')
   await mode.click()
@@ -1722,6 +1725,7 @@ test('T3 uses the saved mode without a second Factory authorization', async ({ s
   await p.reload()
   await writer.click()
   await expect(mode).toHaveText('Full access')
+  await expect(settle).not.toBeChecked()
   await expect(button(p, 'Authorize T3 Code for new tasks')).toHaveCount(0)
   await expect(button(p, 'Run once')).toBeEnabled()
   await expect(p.getByText('Authorized on this host')).toHaveCount(0)
@@ -2068,4 +2072,80 @@ test('GitHub PR badge opens separately from the delivered report', async ({ stud
     'href',
     url,
   )
+})
+
+test('restart pending T3 approval after reload and reconnect an expired server', async ({
+  studio: p,
+}, info) => {
+  const endpoint = 'https://studio.example.invalid/mcp'
+  const approval = 'https://studio.example.invalid/oauth/mcp/authorize?state=mock'
+  let expired = false
+  let attempts = 0
+  await p
+    .context()
+    .route('https://studio.example.invalid/**', (route) => route.fulfill({ body: 'Approval' }))
+  await p.route('**/api/v1/command', async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action !== 't3') return route.fallback()
+    if (body.operation === 'connect') {
+      expect(body).toEqual({
+        action: 't3',
+        workspace: 'studio',
+        operation: 'connect',
+        connection: 'MacBook Pro',
+        url: endpoint,
+      })
+      attempts++
+      expired = false
+    } else expect(body.operation).toBe('status')
+    await route.fulfill({
+      json: {
+        connected: true,
+        authorizationUrl: body.operation === 'connect' ? approval : undefined,
+        environments: [],
+        connections: [
+          {
+            id: 'default',
+            name: 'Office',
+            connected: true,
+            environments: [],
+            url: 'https://office.example.invalid/mcp',
+          },
+          {
+            id: 'MacBook Pro',
+            name: 'MacBook Pro',
+            url: endpoint,
+            connected: false,
+            pending: !expired,
+            error: expired ? 'T3 authorization expired. Connect again.' : undefined,
+            environments: [],
+          },
+        ],
+      },
+    })
+  })
+  await button(p, 'Settings').click()
+  await button(p, 'T3 Code').click()
+  const machine = p.getByRole('region', { name: 'MacBook Pro' })
+  const restart = machine.getByRole('button', { name: 'Restart approval' })
+  await expect(restart).toBeVisible()
+  await p.reload()
+  await expect(restart).toBeVisible()
+  await p.locator('.t3-settings').screenshot({ path: info.outputPath('connections.png') })
+  const opened = p.waitForEvent('popup')
+  await restart.click()
+  const tab = await opened
+  await expect(tab).toHaveURL(approval)
+  await tab.close()
+  await expect(machine.getByRole('link', { name: 'Open authorization' })).toHaveAttribute('href', approval)
+  await expect(p.getByRole('region', { name: 'Office' })).toContainText('Connected')
+  expired = true
+  await machine.getByRole('button', { name: 'Check status' }).click()
+  await expect(machine.getByRole('link')).toHaveCount(0)
+  await p.setViewportSize({ width: 375, height: 800 })
+  await machine.getByRole('button', { name: 'Reconnect' }).click()
+  await expect(restart).toBeVisible()
+  await expect(machine.getByRole('link', { name: 'Open authorization' })).toBeVisible()
+  expect(await p.locator('.setup-content').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(attempts).toBe(2)
 })

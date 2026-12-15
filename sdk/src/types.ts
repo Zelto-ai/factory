@@ -25,6 +25,7 @@ export type Trigger = TriggerInput & {
 export type T3RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
 export interface Agent {
+  autoSettle?: boolean;
   runtimeMode?: T3RuntimeMode;
   id: string;
   name: string;

@@ -23,6 +23,7 @@ export interface Factory extends Named {
 }
 export type T3RuntimeMode = 'approval-required' | 'auto-accept-edits' | 'auto' | 'full-access'
 export interface Agent extends Named {
+  autoSettle?: boolean
   runtimeMode?: T3RuntimeMode
   instructions: string
   provider: string

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Toggle } from './controls'
 import { ModePicker } from './PermissionPicker'
 import { LockKeyhole, PenLine, ShieldCheck, ShieldOff } from 'lucide-react'
 import { request, type Agent, type T3RuntimeMode } from './api'
@@ -183,6 +184,12 @@ export function useT3Agent(agent: Agent, owner: boolean) {
                       : 'Choose a mode supported by this provider.'}
                   </small>
                 </div>
+                <Toggle
+                  label="Auto-settle T3 threads"
+                  hint="Settle successful runs in T3. Threads waiting for you or reporting a failure stay open."
+                  checked={agent.autoSettle !== false}
+                  onChange={(enabled) => update({ autoSettle: enabled ? undefined : false })}
+                />
                 {environment && !environment.projects.length && (
                   <small>No repositories are available in this environment.</small>
                 )}

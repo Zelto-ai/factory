@@ -73,7 +73,7 @@ enum Command {
         /// Refresh without a name updates all connections. Status lists every connection.
         #[arg(long, value_name = "NAME")]
         connection: Option<String>,
-        /// MCP endpoint copied from T3 Connect (connect only)
+        /// MCP endpoint copied from T3 Connect. Repeat connect with the same name and URL to restart approval.
         #[arg(long, value_name = "MCP_URL")]
         url: Option<String>,
     },

@@ -580,7 +580,27 @@ impl Runtime {
         {
             task.fail(error);
         }
-        self.boards.settle(task)?;
+        let committed = self.boards.settle(task)?;
+        // Thread housekeeping must never fail or replay a committed handoff.
+        if committed.status == Status::Completed
+            && let Some(agent) = &committed.snapshot
+            && agent.provider == "t3-connect"
+            && agent.auto_settle
+            && let Some(project) = &self.project
+            && !matches!(
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(8),
+                    crate::service::t3::settle_thread(project, &committed, agent)
+                )
+                .await,
+                Ok(Ok(()))
+            )
+        {
+            eprintln!(
+                "Task {} completed. Could not settle its T3 thread.",
+                committed.id
+            );
+        }
         Ok(true)
     }
 

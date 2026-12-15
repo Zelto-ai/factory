@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   Clapperboard,
-  Cpu,
   History,
   LoaderCircle,
   LockKeyhole,
@@ -22,6 +21,7 @@ import { useEditor } from './editor'
 import { Icon } from './controls'
 import { describe } from './store'
 import { chat, type ChatState, type ChatTurn, type ChatProvider } from './chat-api'
+import { ModelPicker } from './ModelPicker'
 import './chat.css'
 
 type Props = {
@@ -29,7 +29,7 @@ type Props = {
   selectThread: (id?: string) => void
   openCanvas: (id?: string) => void
 }
-type Preference = { provider: string; model: string }
+type Preference = { provider: string; model: string; effort?: string }
 function preference(key: string): Preference | undefined {
   try {
     const value = JSON.parse(localStorage.getItem(key) || 'null')
@@ -191,6 +191,7 @@ function Turn({
           <small>
             {turn.provider}
             {turn.model && turn.model !== 'default' ? ' · ' + turn.model : ''}
+            {turn.effort ? ' · ' + turn.effort : ''}
           </small>
         </div>
         {pending && (
@@ -282,7 +283,7 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
   const turns = active?.turns || []
   const pending = turns.find((t) => t.status === 'pending')
   const proposal = [...turns].reverse().find((t) => t.status === 'proposed')
-  const [threadChoice, setThreadChoice] = useState<{ id: string; model: string }>()
+  const [threadChoice, setThreadChoice] = useState<{ id: string; model: string; effort?: string }>()
   const pinned = turns[0]?.provider
   const provider = pinned
     ? providers?.find((p) => p.id === pinned)
@@ -293,29 +294,42 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
   const models = provider?.models?.length ? provider.models : ['default']
   const preferred = pinned
     ? threadChoice?.id === thread
-      ? threadChoice?.model
-      : turns.at(-1)?.model
+      ? threadChoice
+      : turns.at(-1)
     : choice?.provider === provider?.id
-      ? choice?.model
+      ? choice
       : undefined
-  const model = preferred && models.includes(preferred) ? preferred : models[0]
+  const model = preferred?.model || models[0]
+  const missing = provider?.available && !models.includes(model)
+  const effort =
+    preferred?.model === model &&
+    preferred.effort &&
+    provider?.catalog?.find((m) => m.id === model)?.efforts.includes(preferred.effort)
+      ? preferred.effort
+      : undefined
   const loading = Boolean(thread && !active)
   const canSend = Boolean(
-    provider?.available && !busy && !loading && !pending && draft.trim() && draft.length <= 8000,
+    provider?.available &&
+    !missing &&
+    !busy &&
+    !loading &&
+    !pending &&
+    draft.trim() &&
+    draft.length <= 8000,
   )
 
   useEffect(() => {
     dirty(Boolean(draft))
     return () => dirty(false)
   }, [draft, dirty])
-  function remember(provider: string, model: string) {
+  function remember(provider: string, model: string, effort?: string) {
     if (thread) {
-      setThreadChoice({ id: thread, model })
+      setThreadChoice({ id: thread, model, effort })
       return
     }
-    choose({ provider, model })
+    choose({ provider, model, effort })
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ provider, model }))
+      localStorage.setItem(storageKey, JSON.stringify({ provider, model, effort }))
     } catch {
       /* Session-only preference. */
     }
@@ -405,6 +419,7 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
               thread,
               provider: provider!.id,
               model,
+              effort,
               text: draft.trim(),
             })
           : await chat(workspace.id, { operation, thread: thread!, turn: turn!.id })
@@ -545,44 +560,17 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
             }}
           />
           <div className="chat-actions">
-            <label className="chat-picker">
-              {provider?.id === 'codex' ? <img src="/assets/client-codex.png" alt="" /> : <Cpu size={16} />}
-              <span>{provider?.name || (providers || providerError ? 'Provider' : 'Checking…')}</span>
-              <ChevronDown size={13} />
-              <select
-                aria-label="Provider"
-                value={provider?.id || ''}
-                disabled={!!thread || !providers?.length || busy}
-                title={thread ? 'Start a new chat to change providers' : 'Select a provider'}
-                onChange={(e) => {
-                  const p = providers?.find((p) => p.id === e.target.value)
-                  if (p) remember(p.id, p.models[0] || 'default')
-                }}
-              >
-                {providers?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                    {p.available ? '' : ' · Unavailable'}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="chat-picker">
-              <span>{model === 'default' ? 'Default model' : model}</span>
-              <ChevronDown size={13} />
-              <select
-                aria-label="Model"
-                value={model}
-                disabled={!provider?.available || busy}
-                onChange={(e) => remember(provider!.id, e.target.value)}
-              >
-                {models.map((m) => (
-                  <option key={m} value={m}>
-                    {m === 'default' ? 'Default model' : m}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ModelPicker
+              providers={providers ?? []}
+              provider={provider}
+              model={model}
+              effort={effort}
+              choose={remember}
+              disabled={busy || loading || !!pending}
+              locked={!!thread}
+              storageKey={storageKey}
+              refresh={() => setReload((n) => n + 1)}
+            />
             {draft.length > 7500 && <small>{8000 - draft.length}</small>}
             {pending ? (
               <button
@@ -608,11 +596,13 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
             )}
           </div>
         </form>
-        {(providerError || (providers && !provider?.available)) && (
+        {(providerError || missing || (providers && !provider?.available)) && (
           <div className="chat-setup">
             <p>
               {providerError ||
-                provider?.detail ||
+                (missing
+                  ? 'This model is no longer listed on the host. Choose another model to send your message.'
+                  : provider?.detail) ||
                 'To get started, install Codex CLI and run codex login on the Factory host.'}
             </p>
             <button className="link" onClick={() => setReload((n) => n + 1)}>

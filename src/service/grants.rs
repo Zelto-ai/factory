@@ -35,7 +35,9 @@ fn validate(agent: &Agent) -> Result<()> {
         return Err("Enable the agent and require approval before authorizing it.".into());
     }
     if agent.provider == "factory-codex" {
-        if !super::chat_provider::MODELS.contains(&agent.model.as_str()) {
+        // This path also runs in offline status checks. Grant creation and
+        // execution verify membership in the installed CLI's actual catalog.
+        if !super::chat_provider::valid_codex_id(&agent.model) {
             return Err("Choose a supported Codex model or default.".into());
         }
     } else {

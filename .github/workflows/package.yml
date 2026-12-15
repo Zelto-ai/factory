@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/20-agent-models]
+    branches: [stack/21-model-picker]
 
 permissions:
   contents: read

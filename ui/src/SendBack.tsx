@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, Undo2 } from 'lucide-react'
 import type { Task } from './api'
@@ -26,6 +27,16 @@ export function SendBack({ run, failed }: { run: Task; failed?: Task }) {
   const [editing, setEditing] = useState(!!failed)
   const [authorized, setAuthorized] = useState(false)
   const [text, setText] = useState(failed?.feedback ?? '')
+  useReloadDraft(
+    ['send-back', run.id, run.version, failed?.id],
+    editing ? text : (failed?.feedback ?? ''),
+    (value) => {
+      setEditing(true)
+      setText(value)
+    },
+    failed?.feedback ?? '',
+  )
+
   const factory = workspace.factories.find((f) => f.id === run.factory)
   const agent = factory?.agents.find((a) => a.id === run.agent)
   const needsAccess = agent && isLocal(agent.provider)

@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, Triangle } from 'lucide-react'
 import { request } from './api'
@@ -18,6 +19,19 @@ export function BoardInspector() {
   const [local, mode] = useState(true)
   const [team, scope] = useState('')
   const [name, remote] = useState('General')
+  useReloadDraft(['inspector-team'], team, (value) => {
+    mode(false)
+    scope(value)
+  })
+  useReloadDraft(
+    ['inspector-board'],
+    name,
+    (value) => {
+      mode(false)
+      remote(value)
+    },
+    'General',
+  )
   const [busy, start] = useState(false)
   const [error, fail] = useState('')
   async function run(operation: string) {

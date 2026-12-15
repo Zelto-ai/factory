@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
@@ -66,6 +67,9 @@ export function WorkspacePage({
   const original = base.workspaces.find((w) => w.id === workspace.id) ?? workspace
   const [name, setName] = useState(creating ? initialName : workspace.name)
   const [manualId, setManualId] = useState<string>()
+  useReloadDraft(['workspace-name', mode], name, setName, creating ? initialName : original.name)
+  useReloadDraft(['workspace-id', mode], manualId ?? '', setManualId)
+
   const id = creating ? (manualId ?? uniqueId(name, base.workspaces, 'workspace')) : workspace.id
   const [logo, setLogo] = useState(creating ? '' : (workspace.logo ?? ''))
   const [processing, setProcessing] = useState(false)

@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { useEffect, useState, useRef } from 'react'
 import { ExternalLink, RefreshCw, Plus, Laptop, RotateCw } from 'lucide-react'
 import { request } from './api'
@@ -167,6 +168,11 @@ export function T3Settings() {
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
   const [adding, setAdding] = useState(false)
+  useReloadDraft(['t3-name'], adding ? name : '', (value) => {
+    setAdding(true)
+    setName(value)
+  })
+
   const [busy, setBusy] = useState(false)
   const [starting, setStarting] = useState<string>()
   const [error, setError] = useState('')

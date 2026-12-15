@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { ChannelReviews } from './Reviews'
 import { ConnectAgent } from './ConnectAgent'
 import { ImagePanel } from './CanvasImage'
@@ -72,6 +73,9 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   const initial = panel.kind === 'rename' ? list.find((item) => item.id === panel.id)?.name || '' : ''
   const [name, setName] = useState(panel.kind === 'create' ? (panel.name ?? '') : initial)
   const [newId, setNewId] = useState<string>()
+  const scope = [factory.id, panel.kind, panel.item, panel.kind === 'rename' ? panel.id : null]
+  useReloadDraft([...scope, 'name'], name, setName, initial)
+  useReloadDraft([...scope, 'id'], newId ?? '', setNewId)
   const id = panel.kind === 'rename' ? panel.id : (newId ?? uniqueId(name, list, panel.item))
   const noun = channels && panel.item === 'board' ? 'channel' : panel.item
   const title = (panel.kind === 'create' ? 'New ' : 'Rename ') + noun
@@ -416,7 +420,7 @@ function BoardPanel({
 }
 
 function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation' }> }) {
-  const { graph, snapshot, change, open, dirty, workspace } = useEditor()
+  const { graph, snapshot, change, open, dirty, workspace, factory } = useEditor()
   const viewer = useViewer(workspace.id)
   const [base] = useState(snapshot.config)
   const station = graph.nodes.get(annotationKey(panel.id ?? ''))
@@ -424,6 +428,7 @@ function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation'
   const initial = current && 'text' in current ? current.text : ''
   const [text, setText] = useState(initial)
   const type = current?.type || panel.type
+  useReloadDraft(['annotation', factory.id, type, panel.id], text, setText, initial)
   useEffect(() => {
     dirty(text !== initial)
     return () => dirty(false)

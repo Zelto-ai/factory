@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useReactFlow, useViewport } from '@xyflow/react'
 import { ArrowUp, Check, Pencil, RotateCcw, Sparkles, Trash2, X } from 'lucide-react'
@@ -64,11 +65,12 @@ function Composer({
   at?: Point
   close: (saved: boolean) => void
 }) {
-  const { busy, change, snapshot } = useEditor()
+  const { busy, change, snapshot, factory } = useEditor()
   const name = useTargetName()
   const flow = useReactFlow()
   const [base] = useState(snapshot.config)
   const [text, setText] = useState(draft.text)
+  useReloadDraft(['canvas-comment', factory.id, draft.id], text, setText, draft.text)
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const mentions = useMentions(input, text, setText)
@@ -191,9 +193,18 @@ function Composer({
 
 function Replies({ comment, viewer }: { comment: CanvasComment; viewer: boolean }) {
   const { user } = useAuth()
-  const { change, busy } = useEditor()
+  const { change, busy, factory } = useEditor()
   const [text, set] = useState('')
   const [editing, edit] = useState<string>()
+  useReloadDraft(['canvas-reply-edit', factory.id, comment.id], editing ?? '', (id) => {
+    const reply = comment.replies?.find((r) => r.id === id)
+    if (reply && !viewer && !comment.resolved) {
+      set(reply.text)
+      edit(id)
+    }
+  })
+  const initial = comment.replies?.find((r) => r.id === editing)?.text ?? ''
+  useReloadDraft(['canvas-reply', factory.id, comment.id, editing], text, set, initial)
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (busy || !text.trim() || [...text.trim()].length > 4000) return
@@ -295,13 +306,16 @@ function CommentList({
   onAskAgent,
   initial,
 }: Props & { initial?: string }) {
-  const { busy, change } = useEditor()
+  const { busy, change, factory } = useEditor()
   const flow = useReactFlow()
   const name = useTargetName()
   const panel = useRef<HTMLElement>(null)
   const [resolved, filter] = useState(false)
   const [selected, select] = useState(initial ? [initial] : [])
   const [editing, edit] = useState<CanvasComment>()
+  useReloadDraft(['canvas-edit', factory.id, initial], editing?.id ?? '', (id) => {
+    if (!viewer) edit(comments.find((c) => c.id === id && !c.resolved))
+  })
   const { x, y, zoom } = useViewport()
   const chosenPin = comments.find((c) => c.id === initial && !c.resolved)
   const anchored = chosenPin && locate(chosenPin, moving)
@@ -484,8 +498,24 @@ function CommentList({
 export function CanvasComments(props: Props) {
   const { comments, focus, show, moving, viewer } = props
   const { zoom, x, y } = useViewport()
-  const { busy, change, snapshot } = useEditor()
+  const { busy, change, snapshot, factory } = useEditor()
   const flow = useReactFlow()
+  // A new pin gets a random ID, so reopen it at its original coordinates.
+  useReloadDraft(
+    ['canvas-comment-focus', factory.id, viewer],
+    focus ? JSON.stringify(focus) : '',
+    (raw) => {
+      if (viewer) return
+      const saved = JSON.parse(raw)
+      if (
+        saved?.kind === 'new' &&
+        isCanvasComment({ ...saved.draft, text: 'Draft' }) &&
+        saved.draft?.text === ''
+      )
+        show(saved)
+      else if (saved?.kind === 'list' && (!saved.id || comments.some((c) => c.id === saved.id))) show(saved)
+    },
+  )
   const [drag, setDrag] = useState<{
     id: string
     start: Point

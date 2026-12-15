@@ -57,6 +57,12 @@ Choose a provider and model in the composer. [Set up Codex, Claude Code or Ollam
 
 [Watch a real Codex turn from prompt to canvas](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat.mp4) · [Chat access, history and commands](docs/chat-providers.md)
 
+## Recover a draft after a reload
+
+Reloading the same tab restores unsent task text and its selected channel or agent. Factory also recovers chat and channel messages, replies, review feedback, agent instructions, canvas comments, notes, and common setup fields. Review the restored text before submitting. Recovery never sends a task or saves an edit for you.
+
+Drafts use browser session storage scoped to your account and workspace. They expire after 24 hours. Keep the tab open and allow browser storage. Credentials, uploaded files and the raw workspace definition are excluded. A browser crash can prevent the page from saving the draft.
+
 ## Try the support example from source
 
 Use stable Rust and Node 24. From the repository root, build the editor before compiling the binary.

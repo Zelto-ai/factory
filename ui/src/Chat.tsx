@@ -18,6 +18,7 @@ import { isConnection, connectionNames } from './providers'
 import { withT3Targets, shortT3Model } from './t3'
 import { useAuth } from './Auth'
 import { useEditor } from './editor'
+import { useReloadDraft } from './drafts'
 import { Icon } from './controls'
 import { describe } from './store'
 import { Artifacts, reportTitle } from './Artifacts'
@@ -220,6 +221,17 @@ function OwnerChat({
   const [record, setRecord] = useState<ChatState>()
   const [error, setError] = useState('')
   const [draft, setDraft] = useState('')
+  // Clear the previous conversation before restoring this thread's draft.
+  const draftThread = useRef(thread)
+  useLayoutEffect(() => {
+    if (draftThread.current !== thread) setDraft('')
+    draftThread.current = thread
+  }, [thread])
+  const clearDraft = useReloadDraft(
+    canvas ? ['canvas-chat', factory.id, thread] : ['chat', thread],
+    draft,
+    setDraft,
+  )
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const log = useRef<HTMLDivElement>(null)
@@ -362,7 +374,6 @@ function OwnerChat({
     }
   }, [workspace.id, reload])
   useEffect(() => {
-    setDraft('')
     setRecord((current) => (current?.thread?.id === thread ? current : undefined))
     setError('')
     setBusy(false)
@@ -441,6 +452,7 @@ function OwnerChat({
       if (operation === 'send') {
         dirty(false)
         canvas?.clear()
+        clearDraft()
         setDraft('')
         if (!thread && next.thread) {
           setSelection({ thread: next.thread.id, mode: permission })
@@ -460,6 +472,7 @@ function OwnerChat({
   function navigate(id?: string) {
     if (!id && !thread) {
       if (draft.trim() && !window.confirm('Discard your unsent message?')) return
+      clearDraft()
       setDraft('')
       setError('')
       setSelection(undefined)

@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { AgentProvider } from './AgentProvider'
 import { isConnection, isLocal } from './providers'
 import { fingerprint } from './store'
@@ -28,6 +29,14 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   const [readyConnection, setReadyConnection] = useState<string>()
   const [authorized, setAuthorized] = useState(false)
   const [value, setValue] = useState(agent)
+  const scope = ['agent', factory.id, agent.id]
+  useReloadDraft([...scope, 'name'], value.name, (name) => update({ name }), agent.name)
+  useReloadDraft(
+    [...scope, 'instructions'],
+    value.instructions,
+    (instructions) => update({ instructions }),
+    agent.instructions,
+  )
   const formId = useId()
   const previousName = useRef(agent.name)
   const [tab, setTab] = useState<(typeof tabs)[number]>(trigger ? 'Triggers' : 'Settings')
@@ -52,6 +61,27 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
     agent.model === value.model &&
     agent.repo === value.repo &&
     agent.environment === value.environment
+  // Freeform session fields only belong to the provider they were typed for.
+  const session = [...scope, value.provider]
+  const manualFields = !local && !t3.active && !unconfigured && value.provider === agent.provider
+  useReloadDraft(
+    [...session, 'model'],
+    manualFields ? value.model : agent.model,
+    (model) => update({ model }),
+    agent.model,
+  )
+  useReloadDraft(
+    [...session, 'repo'],
+    manualFields ? value.repo : agent.repo,
+    (repo) => update({ repo }),
+    agent.repo,
+  )
+  useReloadDraft(
+    [...session, 'environment'],
+    manualFields ? value.environment : agent.environment,
+    (environment) => update({ environment }),
+    agent.environment,
+  )
   const cannotSave = !changed || stale || !value.name.trim() || (missingConnection && !pausing)
   useEffect(() => {
     if (waiting && stale) {
@@ -376,6 +406,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
         <div hidden={tab !== 'Triggers'} onInvalidCapture={() => setTab('Triggers')}>
           <Triggers
             initial={trigger}
+            onRestore={() => setTab('Triggers')}
             triggers={value.triggers}
             setTriggers={(triggers) => update({ triggers })}
             owner={{ kind: 'agent', id: agent.id }}

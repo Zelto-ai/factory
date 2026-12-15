@@ -1,3 +1,4 @@
+import { usePageDraft } from './drafts'
 import { isConnection } from './providers'
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -108,6 +109,17 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     canvasDraft.current = value
   }, [])
   const edits = useRef(false)
+  usePageDraft(
+    [user.id, workspace.id, 'panel', selectionHash(selection)],
+    () => (edits.current && panel && panel.kind !== 'wire' ? JSON.stringify(panel) : ''),
+    (text) => {
+      if (viewer || unavailable) return
+      const saved: Panel = JSON.parse(text)
+      if (['run', 'task', 'agent', 'board', 'create', 'rename', 'annotation'].includes(saved.kind))
+        setPanel(saved)
+    },
+  )
+
   const dirty = useCallback((changed: boolean) => {
     edits.current = changed
   }, [])

@@ -1485,6 +1485,19 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
     if !task.assignee.is_empty() {
         lines.push(format!("Assigned to {}", display_text(&task.assignee)));
     }
+    for item in task
+        .artifacts
+        .iter()
+        .chain(&task.input_artifacts)
+        .chain(task.deliveries.iter().flat_map(|d| &d.artifacts))
+    {
+        lines.push(format!(
+            "Artifact · {}  {}  {}",
+            display_text(&item.kind),
+            display_text(&item.title),
+            display_text(&item.url)
+        ));
+    }
     if !task.parent.is_empty() {
         lines.push(format!("Parent   {command} tasks {}", task.parent));
     }

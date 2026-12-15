@@ -216,6 +216,8 @@ fn read(db: &Connection, workspace: &str, thread: &str) -> Result<Value, String>
     let rows=q.query_map([thread],|r|{
         let changes:Vec<String>=serde_json::from_str(&r.get::<_,String>(7)?).unwrap_or_default();
         let mut row=json!({"id":r.get::<_,String>(0)?,"text":r.get::<_,String>(1)?,"provider":r.get::<_,String>(2)?,"model":r.get::<_,String>(3)?,"created":r.get::<_,i64>(4)?,"status":r.get::<_,String>(5)?,"answer":r.get::<_,String>(6)?,"changes":changes});
+        let refs=crate::runtime::artifacts::detect(row["answer"].as_str().unwrap_or_default());
+        if !refs.is_empty(){row["artifacts"]=json!(refs);}
         if let Some(details)=r.get::<_,Option<String>>(8)? {row["details"]=json!(details)}
         if let Some(factory)=r.get::<_,Option<String>>(9)? {row["factory"]=json!(factory)}
         if let Some(effort)=r.get::<_,Option<String>>(10)? {row["effort"]=json!(effort)}

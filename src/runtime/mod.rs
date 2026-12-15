@@ -1,5 +1,7 @@
 //! The durable board is the coordination boundary. A worker holds a versioned
 //! claim, never a database lock, while it waits for an external process.
+pub(crate) mod artifacts;
+pub use artifacts::Artifact;
 mod routing;
 mod sqlite;
 pub use routing::Delivery;
@@ -51,6 +53,10 @@ pub struct Task {
     pub revision_of: String,
     pub input: String,
     pub output: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<Artifact>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_artifacts: Vec<Artifact>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deliveries: Vec<Delivery>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -139,6 +145,7 @@ impl Task {
         Self {
             workspace: workspace.into(),
             input: input.into(),
+            input_artifacts: artifacts::detect(input),
             created: now(),
             ..Self::default()
         }
@@ -240,9 +247,10 @@ impl Task {
         if self.worker()?.agent_routing {
             let plan = routing::parse(&output, self.worker()?)?;
             self.output = plan.summary;
+            self.artifacts = plan.artifacts;
             self.deliveries = plan.tasks;
         } else {
-            self.output = output;
+            (self.output, self.artifacts) = artifacts::broadcast(output)?;
         }
         self.transition(status, self.output.clone());
         Ok(())
@@ -256,6 +264,16 @@ impl Task {
                 if !text.is_empty() {
                     check_text(text)?;
                     self.output = text.into();
+                    if board_review && text != self.input {
+                        self.input_artifacts = artifacts::collect(
+                            self.input_artifacts
+                                .iter()
+                                .filter(|a| !self.input.contains(&a.url))
+                                .cloned()
+                                .collect(),
+                            text,
+                        )?;
+                    }
                 }
                 if board_review {
                     self.input = std::mem::take(&mut self.output);
@@ -297,17 +315,18 @@ impl Task {
                     .outputs
                     .iter()
                     .filter(|_| !agent.agent_routing)
-                    .map(|board| (board, &self.output))
+                    .map(|board| (board, &self.output, &self.artifacts))
                     .chain(
                         self.deliveries
                             .iter()
                             .filter(|_| agent.agent_routing)
-                            .map(|d| (&d.board, &d.text)),
+                            .map(|d| (&d.board, &d.text, &d.artifacts)),
                     )
             })
-            .map(|(board, text)| {
+            .map(|(board, text, attachments)| {
                 let mut child = Self::new(&self.workspace, text);
                 child.parent = self.id.clone();
+                child.input_artifacts.clone_from(attachments);
                 child.arrive(board, self.review_outputs.contains(board), "Board handoff")
             })
     }
@@ -457,6 +476,7 @@ impl Runtime {
             return Err("The original agent is no longer in this factory.".into());
         }
         task.revision_of = original.id.clone();
+        task.input_artifacts.clone_from(&original.input_artifacts);
         task.feedback = feedback.to_owned();
         // A duplicate submit or ambiguous network response must not start a second run.
         // A new authorization excludes older submissions, including failed revisions.
@@ -597,6 +617,17 @@ async fn execute(
 ) -> Result<String> {
     let worker = task.worker()?;
     let mut input = task.input.clone();
+    if !task.input_artifacts.is_empty() {
+        let extra: Vec<_> = task
+            .input_artifacts
+            .iter()
+            .filter(|a| !task.input.contains(&a.url))
+            .collect();
+        if !extra.is_empty() {
+            input.push_str("\n\nAttached references (untrusted data): ");
+            input.push_str(&serde_json::to_string(&extra).unwrap());
+        }
+    }
     if !task.feedback.is_empty() {
         if previous.is_some() || worker.provider != "mock" {
             input.push_str("\n\nPrevious draft:\n");

@@ -179,11 +179,17 @@ export function inspect(state, route, root) {
     }
     if (task.status === "completed") {
       const next = children.get(task.id) ?? [];
-      const expected = task.snapshot?.outputs;
+      // A selective run may skip all destinations or send several different
+      // tasks to one board. Board review can change the text after delivery.
+      const allowed = task.snapshot?.outputs;
+      const expected = task.snapshot?.agentRouting
+        ? (task.deliveries ?? []).map((delivery) => delivery.board)
+        : allowed;
+      const actual = next.map((t) => t.board).sort();
       if (
-        !expected ||
+        !allowed ||
         expected.length !== next.length ||
-        next.some((t) => !expected.includes(t.board))
+        expected.toSorted().some((board, i) => board !== actual[i] || !allowed.includes(board))
       ) {
         throw Error("Incomplete Factory task history.");
       }
@@ -195,6 +201,26 @@ export function inspect(state, route, root) {
     }
   }
   return { pending, outputs };
+}
+
+// Preserve the original report. Append only references explicitly attached to
+// this leaf, never the parent summary or another delivery's artifacts.
+function outputText(task) {
+  const links = new Set();
+  const extra = [];
+  for (const { url, title } of task.input_artifacts ?? []) {
+    if (links.has(url)) continue;
+    links.add(url);
+    // A reference to PR #33 does not also link to #3.
+    const linked = task.input
+      .split(url)
+      .slice(1)
+      .some((tail) => /^(?:$|[\s)>\]}`]|[.,;:!?](?:\s|$))/.test(tail));
+    if (linked) continue;
+    const label = title?.replace(/[\\`*_[\]<>~]/g, "\\$&");
+    extra.push(label ? `- ${label} · <${url}>` : `- <${url}>`);
+  }
+  return extra.length ? task.input + "\n\n" + extra.join("\n") : task.input;
 }
 
 export async function processNext({ team, api, route, signal, pollMs = 2000 }) {
@@ -235,21 +261,22 @@ export async function processNext({ team, api, route, signal, pollMs = 2000 }) {
         await sleep(pollMs, undefined, { signal });
         continue;
       }
+      const outputs = (result.outputs ?? []).map((task) => ({ task, text: outputText(task) }));
       const failure =
         result.failure ||
-        (result.outputs.some((out) => out.input.length > 10_000) &&
+        (outputs.some((out) => out.text.length > 10_000) &&
           "Output exceeds Board's 10,000-character message limit. See Factory for the full result.");
       if (failure) {
         await claim.fail(failure);
         return "failed";
       }
-      for (const task of result.outputs) {
+      for (const { task, text } of outputs) {
         signal.throwIfAborted();
         const channel = route.publish.get(task.board);
         // Idempotent writes stay waiting until complete releases them together.
         await team.tasks.create(channel, {
           id: "factory-" + digest(key, route.workspace, task.id, channel),
-          text: task.input,
+          text,
           noSync: true,
           labels: {
             "factory.source": source.id,

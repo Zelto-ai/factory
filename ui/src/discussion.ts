@@ -1,5 +1,6 @@
-import { request } from './api'
+import { request, type Artifact } from './api'
 export interface ChannelMessage {
+  artifacts?: Artifact[]
   image?: string
   id: number
   thread: number | null

@@ -1,3 +1,4 @@
+import { Artifacts, reportTitle, taskArtifacts } from './Artifacts'
 import { SendBack } from './SendBack'
 import { RunningTask } from './RunningTask'
 import { TaskAssignment } from './Channels'
@@ -679,9 +680,10 @@ export function TaskPanel({ task }: { task: Task }) {
             <pre>{task.snapshot.instructions}</pre>
           </div>
         )}
+        <Artifacts items={taskArtifacts(task)} />
         <div>
           <h3>{delivered ? 'Output' : 'Input'}</h3>
-          <pre>{task.input}</pre>
+          <pre>{reportTitle(task.input, task.input_artifacts)}</pre>
         </div>
         {revisionSource && (
           <button
@@ -728,7 +730,7 @@ export function TaskPanel({ task }: { task: Task }) {
                   ? 'Run summary'
                   : 'Output'}
             </h3>
-            <pre>{task.output}</pre>
+            <pre>{reportTitle(task.output, task.artifacts)}</pre>
           </div>
         )}
         {!viewer && producer?.status === 'completed' && <SendBack run={producer} />}
@@ -744,29 +746,29 @@ export function TaskPanel({ task }: { task: Task }) {
               const nextFactory = workspace.factories.find((f) => f.id === t.factory)
               const destination = workspace.boards.find((b) => b.id === t.board)
               return (
-                <button
-                  key={t.id}
-                  className="handoff"
-                  onClick={() =>
-                    switchFactory(nextFactory?.id || task.factory || factory.id, { kind: 'task', id: t.id })
-                  }
-                >
-                  <span>
-                    {destination?.name || t.board}
-                    {task.snapshot?.agentRouting && (
+                <div key={t.id}>
+                  <button
+                    className="handoff"
+                    onClick={() =>
+                      switchFactory(nextFactory?.id || task.factory || factory.id, {
+                        kind: 'task',
+                        id: t.id,
+                      })
+                    }
+                  >
+                    <span>
+                      {destination?.name || t.board}
+                      {task.snapshot?.agentRouting && <small>{taskTitle(t)}</small>}
                       <small>
-                        {t.input.slice(0, 120)}
-                        {t.input.length > 120 ? '…' : ''}
+                        {[nextFactory?.name, statusText[displayStatus(t, workspace)]]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </small>
-                    )}
-                    <small>
-                      {[nextFactory?.name, statusText[displayStatus(t, workspace)]]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </small>
-                  </span>
-                  <ArrowRight />
-                </button>
+                    </span>
+                    <ArrowRight />
+                  </button>
+                  {task.snapshot?.agentRouting && <Artifacts items={t.input_artifacts} />}
+                </div>
               )
             })}
           </div>

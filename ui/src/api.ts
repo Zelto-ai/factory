@@ -46,7 +46,14 @@ export interface Trigger {
   channel: string
 }
 export type Status = 'queued' | 'running' | 'answer' | 'review' | 'completed' | 'rejected' | 'failed'
+export interface Artifact {
+  kind: 'pull_request' | 'linear_issue' | 'document' | 'image' | 'file' | 'deployment' | 'link'
+  url: string
+  title?: string
+}
 export interface Task {
+  artifacts?: Artifact[]
+  input_artifacts?: Artifact[]
   t3Thread?: { environmentId: string; threadId: string }
   id: string
   workspace: string
@@ -60,7 +67,7 @@ export interface Task {
   assignee?: string
   parent: string
   revision_of?: string
-  deliveries?: { board: string; text: string }[]
+  deliveries?: { board: string; text: string; artifacts?: Artifact[] }[]
   destinations?: Record<string, string>
   feedback: string
   created: number

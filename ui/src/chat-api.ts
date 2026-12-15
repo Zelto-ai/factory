@@ -1,4 +1,4 @@
-import { request, type Workspace } from './api'
+import { request, type Artifact, type Workspace } from './api'
 
 export type ChatProvider = {
   id: string
@@ -12,6 +12,7 @@ export type ChatProvider = {
   detail: string
 }
 export type ChatTurn = {
+  artifacts?: Artifact[]
   id: string
   text: string
   answer: string

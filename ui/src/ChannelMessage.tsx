@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Artifacts, taskArtifacts, reportTitle } from './Artifacts'
+import { taskTitle } from './Stations'
 import { Portrait } from './Portrait'
 import {
   Bookmark,
@@ -148,17 +150,20 @@ export function ChannelMessage({
             </button>
           </form>
         ) : (
-          <RichText text={msg.text} />
+          <RichText text={reportTitle(msg.text, msg.artifacts)} />
         )}
         {!msg.deleted && msg.image && (
           <a download={'attachment-' + id} href={msg.image}>
             <img className="room-image" src={msg.image} alt="Message attachment" />
           </a>
         )}
+        {!msg.deleted && menu !== 'edit' && (
+          <Artifacts items={[...(msg.artifacts ?? []), ...(task ? taskArtifacts(task) : [])]} />
+        )}
         {task && (
           <button className="linked-task" onClick={() => open({ kind: 'task', id: task.id })}>
             <ClipboardCheck />
-            {task.input.slice(0, 90)} · {task.status}
+            {taskTitle(task)} · {task.status}
           </button>
         )}
         {!msg.deleted && (

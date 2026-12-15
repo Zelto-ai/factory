@@ -19,6 +19,8 @@ The smoke test creates disposable local Board and Factory databases. It creates 
 
 ## Run the bridge
 
+If you use the bundled `factory board` commands, rerun `factory board setup` after upgrading to this bridge version. Factory installs each adapter version in its own cache.
+
 Start `factory serve` from the root with the [starter definition](../../factory.yaml). Set up the owner in the UI and invite a dedicated editor to the target workspace. The example uses mock workers. Workspaces with host commands require the owner.
 
 In another shell, run these commands from `integrations/vercel-board`. Supply the bridge account's `FACTORY_EMAIL` and `FACTORY_PASSWORD` to the **bridge process** through a private environment or secret manager. Keep them out of arguments, shell history, Board tasks and project files. In HTTP mode, omit both only for a disposable `factory serve --local-no-auth` project.
@@ -89,6 +91,10 @@ The bridge polls the Factory state and renews its Board lease. A source thread g
 
 A published task waits on the source via Board's `needs` relationship. Output IDs are deterministic, so a retry after a lost response does not duplicate a handoff. The bridge uses `noSync` for output tasks. Treat mapped channels as destinations authorized to see the full result.
 
-A rejected or failed Factory task fails the source. A result over 10,000 characters fails the source instead of silently truncating text. For a recoverable failure, retry the Factory task first and then reopen the Board task. Transport errors release the claim for retry. If release fails, the lease expires. Canceling a source does not cancel work already in Factory.
+With [selective delivery](../../SPEC.md#selective-delivery), the bridge waits for the tasks the agent actually sent. A skipped channel needs no mapping. Two reports sent to one mapped channel produce two Board tasks. A successful run that sends no tasks completes its source without posting.
 
-This adapter transfers only task text. Attachments, identities, comments and credentials stay on the source system. It publishes only descendants of tasks it claimed. Schedule and webhook runs remain local. Factory can continue running without this process, and paused or pending tasks consume bridge worker slots. Use this bridge for small queues, since it reads the full Factory state while waiting.
+For each mapped output the bridge preserves its text and appends any missing HTTPS links from that task’s `input_artifacts`, including their titles when available. A report can include a PR link while a separate request for help omits it. References attached only to a parent’s summary stay in Factory. The bridge never fetches linked files. Live GitHub and Linear labels remain on their synced Board threads.
+
+A rejected or failed Factory task fails the source. The bridge checks every outgoing message, including appended references, against Board's 10,000-character limit before writing any of them. A result over the limit fails the source. For a recoverable failure, retry the Factory task first and then reopen the Board task. Transport errors release the claim for retry. If release fails, the lease expires. Canceling a source does not cancel work already in Factory.
+
+This adapter transfers task text and outgoing artifact links. Binary attachments, identities, comments and credentials stay on the source system. It publishes only descendants of tasks it claimed. Schedule and webhook runs remain local. Factory can continue running without this process, and paused or pending tasks consume bridge worker slots. Use this bridge for small queues, since it reads the full Factory state while waiting.

@@ -18,7 +18,8 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth, useViewer } from './Auth'
-import { request, type Board } from './api'
+import { Artifacts, taskArtifacts } from './Artifacts'
+import { displayStatus, statusText, request, type Board } from './api'
 import { Icon } from './controls'
 import { useEditor } from './editor'
 import { InboxContext } from './Reviews'
@@ -170,7 +171,12 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
     ...messages.map((m) => ({ created: m.created, message: m })),
     ...(!thread && !query && !label && tab === 'Messages'
       ? channelTasks
-          .filter((t) => actionable(t) && !linked.has(t.id))
+          .filter(
+            (t) =>
+              !linked.has(t.id) &&
+              (actionable(t) ||
+                (displayStatus(t, workspace) === 'delivered' && taskArtifacts(t).length > 0)),
+          )
           .map((t) => ({ created: t.created, task: t }))
       : []),
   ].sort((a, b) => a.created - b.created)
@@ -296,10 +302,15 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
               </button>
             )}
             {channelTasks.map((t) => (
-              <button key={t.id} onClick={() => open({ kind: 'task', id: t.id })}>
-                <span className={'status ' + t.status}>{t.status}</span>
-                {taskTitle(t)}
-              </button>
+              <div key={t.id}>
+                <button onClick={() => open({ kind: 'task', id: t.id })}>
+                  <span className={'status ' + displayStatus(t, workspace)}>
+                    {statusText[displayStatus(t, workspace)]}
+                  </span>
+                  {taskTitle(t)}
+                </button>
+                <Artifacts items={taskArtifacts(t)} />
+              </div>
             ))}
             {!channelTasks.length && <p>No tasks in this channel yet.</p>}
           </div>
@@ -376,11 +387,16 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
                             })}
                           </time>
                         </div>
-                        <div className="room-card">
+                        <div className={'room-card ' + displayStatus(item.task, workspace)}>
                           <b>
-                            {item.task.status === 'review' ? 'Review requested' : 'Question for the team'}
+                            {item.task.status === 'review'
+                              ? 'Review requested'
+                              : item.task.status === 'answer'
+                                ? 'Question for the team'
+                                : 'Delivered'}
                           </b>
                           <p>{taskTitle(item.task)}</p>
+                          <Artifacts items={taskArtifacts(item.task)} />
                           <div className="row">
                             <button
                               className="secondary"
@@ -388,7 +404,7 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
                             >
                               View task
                             </button>
-                            {!item.task.assignee && !viewer && !ownerOnly && (
+                            {actionable(item.task) && !item.task.assignee && !viewer && !ownerOnly && (
                               <button
                                 className="primary"
                                 disabled={busy || (panel?.kind === 'task' && panel.id === item.task.id)}

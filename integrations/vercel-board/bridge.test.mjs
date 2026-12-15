@@ -93,6 +93,76 @@ test("holds the source during review then delivers to the configured channel onc
   assert.equal(await run(), "idle");
 });
 
+test("each published leaf gets its own references once, with separate tasks for one board", async () => {
+  const { team, state, finish, run, source } = setup();
+  await source();
+  finish();
+  const [, spec, fix] = state.tasks;
+  const pr = "https://github.com/example/docs/pull/3";
+  const file = "https://example.org/instructions.pdf";
+  spec.snapshot = { outputs: ["resolved"], agentRouting: true };
+  spec.artifacts = [{ url: "https://example.org/private.pdf", kind: "document" }];
+  spec.deliveries = [
+    { board: "resolved", text: "Change report" },
+    { board: "resolved", text: "Instructions" },
+  ];
+  fix.input = `See [#33](${pr}3)`;
+  fix.input_artifacts = [
+    { url: pr + "3", kind: "pull_request" },
+    { url: pr, kind: "pull_request", title: "[Earlier] PR" },
+    { url: pr, kind: "pull_request" },
+  ];
+  state.tasks.push({
+    ...fix,
+    id: "instructions",
+    input: "Instructions",
+    input_artifacts: [{ url: file, kind: "document" }],
+  });
+  assert.equal(await run(), "completed");
+  const results = await team.tasks.list({ channel: "done" });
+  assert.deepEqual(results.tasks.map((t) => t.message.text).sort(), [
+    `Instructions\n\n- <${file}>`,
+    `See [#33](${pr}3)\n\n- \\[Earlier\\] PR · <${pr}>`,
+  ]);
+});
+
+test("selective delivery validates board multiplicities, the allowlist and empty plans", () => {
+  const { state, route, finish } = setup();
+  finish();
+  const [, spec, fix] = state.tasks;
+  spec.snapshot = { outputs: ["resolved", "help"], agentRouting: true };
+  spec.deliveries = [{ board: "resolved" }];
+  assert.deepEqual(inspect(state, route, "root").outputs, [fix]);
+  spec.deliveries.push({ board: "help" });
+  state.tasks.push({ ...fix, id: "duplicate" });
+  assert.throws(() => inspect(state, route, "root"), /Incomplete/);
+  state.tasks.pop();
+  spec.deliveries = [{ board: "unexpected" }];
+  fix.board = "unexpected";
+  assert.throws(() => inspect(state, route, "root"), /Incomplete/);
+  state.tasks.pop();
+  delete spec.deliveries;
+  assert.deepEqual(inspect(state, route, "root"), { pending: false, outputs: [] });
+});
+
+test("the Board limit includes references and is checked before any write", async () => {
+  const { team, state, finish, run, source, status } = setup();
+  const id = await source();
+  finish();
+  const [, spec, fix] = state.tasks;
+  spec.snapshot.agentRouting = true;
+  spec.deliveries = [{ board: "resolved" }, { board: "resolved" }];
+  state.tasks.push({
+    ...fix,
+    id: "too-long",
+    input: "x".repeat(9999),
+    input_artifacts: [{ url: "https://example.org/doc.pdf", kind: "document" }],
+  });
+  assert.equal(await run(), "failed");
+  assert.equal(await status(id), "failed");
+  assert.equal((await team.tasks.list({ channel: "done" })).tasks.length, 0);
+});
+
 test("transport loss after a Board write keeps output waiting and reuses both keys", async () => {
   const { team, calls, finish, run, source, status } = setup();
   const id = await source();

@@ -389,6 +389,14 @@ impl View<'_> {
                     "pinned": r.get::<_,bool>(9)?,
                     "following": r.get::<_,bool>(10)?,
                 });
+                if result["deleted"] == false {
+                    let refs = crate::runtime::artifacts::detect(
+                        result["text"].as_str().unwrap_or_default(),
+                    );
+                    if !refs.is_empty() {
+                        result["artifacts"] = json!(refs);
+                    }
+                }
                 if let Some(image) = r.get::<_, Option<String>>(11)? {
                     result["image"] = Value::String(image);
                 }

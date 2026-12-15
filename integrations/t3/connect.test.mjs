@@ -509,7 +509,8 @@ test(
     const message = prompts.at(-1);
     assert.match(message, /Factory channel review approved/);
     assert.ok(message.includes(proposal.id));
-    assert.ok(message.endsWith("Process Article edit $& only."));
+    assert.match(message, /^Process Article edit \$& only\.$/m);
+    assert.match(message, /For deliverables,.*"artifacts"/);
     assert.doesNotMatch(message, /Unreviewed draft|\{\{input\}\}/);
     assert.equal(message.split("Article edit").length, 2);
     const finished = JSON.parse(

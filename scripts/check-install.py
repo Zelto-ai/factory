@@ -38,6 +38,10 @@ def unpack(archive, tmp):
                   f"Unexpected archive entry {item.name}")
             required.discard(relative)
         check(not required, f"Missing package files {required}")
+        with package.extractfile(name + "/install.md") as guide:
+            for target in re.findall(r"\]\(([^)]+)\)", guide.read().decode("utf-8")):
+                check(target.startswith(("https://", "http://127.0.0.1:", "#")),
+                      f"Install guide links outside the standalone package: {target}")
         item = package.getmember(name + "/factory")
         check(item.mode & 0o111, "Packaged binary is missing executable permissions.")
         binary = tmp / "factory"

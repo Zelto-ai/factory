@@ -11,6 +11,20 @@ Build teams of agents and people that pick up work from shared boards. You can d
 
 [Watch a topic become a script](https://raw.githubusercontent.com/Zelto-ai/factory/fc2fdacf9011682908dbba227cdcf7dc3909537b/gate-content.mp4) · [Read the content starter](examples/content/factory.yaml) · [Build a factory with an agent](docs/agents.md)
 
+## Install the preview
+
+Use [the install guide](docs/install.md) for requirements, platform archives and upgrades. On macOS or Linux with stable Rust, a C compiler and Node 24, start from this checkout.
+
+```sh
+./scripts/install.sh
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+mkdir my-factory && cd my-factory
+factory init --template content
+factory serve
+```
+
+Open the loopback URL printed by Factory, then create your owner account. The executable includes the editor. Each project keeps its own settings, users and history.
+
 ## Try it on the canvas
 
 Use stable Rust and Node 24. From the repository root, build the editor before compiling the binary.

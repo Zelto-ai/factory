@@ -1836,3 +1836,40 @@ pre {
   font: 500 12px/1.6 var(--mono);
   resize: vertical;
 }
+
+/* Workspace diagnostics */
+.panel-body section.diagnostics {
+  gap: 0;
+  overflow-wrap: anywhere;
+}
+.diagnostics .ok {
+  color: var(--mint);
+}
+.diagnostics ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.diagnostics li {
+  padding-top: 8px;
+}
+.diagnostics li + li {
+  border-top: 1px solid var(--edge);
+  margin-top: 12px;
+}
+.diagnostics li button {
+  padding: 0 6px;
+  margin-left: -6px;
+  max-width: 100%;
+  color: var(--accent);
+  text-align: left;
+}
+.diagnostics li span,
+.diagnostics li button {
+  font-weight: 600;
+}
+.diagnostics li small {
+  font: 11px var(--mono);
+  margin-top: 4px;
+  color: var(--muted);
+}

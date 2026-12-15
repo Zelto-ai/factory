@@ -13,7 +13,7 @@ export type Panel =
   | { kind: 'task'; id: string }
   | { kind: 'wire'; wire: Wire }
   | { kind: 'run'; agent?: string; board?: string; input?: string }
-  | { kind: 'activity' | 'help' | 'definition' }
+  | { kind: 'activity' | 'help' | 'definition' | 'doctor' }
 export type Selection = { workspace: string; factory?: string }
 export type Mutation = (factory: Factory, workspace: Workspace, config: Config) => void
 

@@ -337,3 +337,38 @@ test('keyboard users can inspect, move, edit and return to canvas nodes', async 
   await p.keyboard.press('Enter')
   await expect(button(p, 'Disconnect')).toBeVisible()
 })
+
+test('workspace checks are on demand and can be rescanned after a pause', async ({ studio: p }) => {
+  const scans: string[] = []
+  p.on('request', (request) => {
+    if (!request.url().endsWith('/api/v1/command')) return
+    const command = request.postDataJSON()
+    if (command.action === 'doctor') scans.push(command.workspace)
+  })
+  await button(p, 'Check workspace').click()
+  const report = inspector(p)
+  await expect(report.getByText('Workspace is active.')).toBeVisible()
+  await button(p, 'Pause workspace').click()
+  await expect(button(p, 'Resume workspace')).toBeVisible()
+  expect(scans).toEqual(['studio'])
+  await button(p, 'Rescan').click()
+  await expect(report.getByRole('region', { name: 'Warnings' })).toContainText('workspace_paused')
+  await expect(report.getByText('Workspace is active.')).toHaveCount(0)
+  expect(scans).toEqual(['studio', 'studio'])
+})
+
+test('phone command palette opens checks and links to a failing trigger', async ({ studio: p }) => {
+  await button(p, 'Edit webhook trigger ticket').click()
+  await p.getByRole('switch', { name: 'Enable webhook' }).check()
+  await button(p, 'Save agent').click()
+  await expect(inspector(p)).toHaveCount(0)
+  await p.setViewportSize({ width: 390, height: 844 })
+  await button(p, 'Commands').click()
+  await p.getByRole('combobox', { name: 'Search commands' }).fill('Check workspace')
+  await p.keyboard.press('Enter')
+  const errors = inspector(p).getByRole('region', { name: 'Errors' })
+  await expect(errors).toContainText('hook_secret_missing')
+  expect(await errors.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+  await errors.getByRole('button', { name: 'trigger/ticket' }).click()
+  await expect(p.getByLabel('Signing secret variable')).toHaveValue('FACTORY_HOOK_TICKET')
+})

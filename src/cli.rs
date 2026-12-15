@@ -6,7 +6,7 @@ use factory::{
     triggers,
 };
 use serde_json::{Value, json};
-use std::{collections::HashMap, io::Write, path::PathBuf};
+use std::{io::Write, path::PathBuf};
 
 #[derive(Parser)]
 #[command(version, about = "Zelto Factory • Build and run workspaces of agents")]
@@ -34,7 +34,7 @@ enum Command {
     Legacy,
     /// Serve Factory tools over MCP stdio (use serve separately for background workers)
     Mcp {
-        /// Expose only state, schema, validation, preview and simulation
+        /// Expose only state, schema, diagnostics, validation, preview and simulation
         #[arg(long)]
         read_only: bool,
     },
@@ -45,6 +45,8 @@ enum Command {
         #[arg(long,default_value_t=2,value_parser=clap::value_parser!(u8).range(1..=32))]
         workers: u8,
     },
+    /// Inspect workspace readiness and outstanding tasks without running agents
+    Doctor,
     /// Post a task on a shared workspace board
     Enqueue {
         board: String,
@@ -159,7 +161,7 @@ async fn execute(cli: &Cli) -> Output {
         Command::Dispatch => {
             let action: Action =
                 serde_json::from_reader(std::io::stdin().lock()).map_err(|e| e.to_string())?;
-            return Ok((Service::open(&cli.config)?.execute(action)?, String::new()));
+            return Ok((Service::execute_at(&cli.config, action)?, String::new()));
         }
         Command::Init => {
             let mut f = std::fs::File::create_new(&cli.config)
@@ -251,7 +253,7 @@ async fn execute(cli: &Cli) -> Output {
                         }
                     }
                 }
-                let labels = idle_boards(w);
+                let labels = w.idle_boards();
                 for board in &w.boards {
                     if let Some(reason) = labels.get(board.id.as_str()) {
                         lines.push(format!("  #{} · {reason} · tasks stay queued", board.id));
@@ -297,6 +299,22 @@ async fn execute(cli: &Cli) -> Output {
             let ws = selected
                 .or_else(|| (config.workspaces.len() == 1).then(|| &config.workspaces[0]))
                 .ok_or("Select a workspace with -w <id>. See factory plan.")?;
+            if matches!(cli.command, Command::Doctor) {
+                let report = Service::execute_at(
+                    &cli.config,
+                    Action::Doctor {
+                        workspace: ws.id.clone(),
+                    },
+                )?;
+                let mut lines = vec![format!("Factory doctor · {}", ws.id)];
+                for check in report["checks"].as_array().unwrap() {
+                    let level = check["level"].as_str().unwrap().to_uppercase();
+                    let target = check["target"].as_str().unwrap();
+                    let message = check["message"].as_str().unwrap();
+                    lines.push(format!("{level:7}  {target}  {}", display_text(message)));
+                }
+                return Ok((report, lines.join("\n")));
+            }
             operate(cli, Service::open(&cli.config)?, ws)
         }
     }
@@ -405,30 +423,10 @@ fn status(status: Status) -> &'static str {
     }
 }
 
-// A terminal board is an intentional place to collect results. A board
-// with disabled consumers will resume delivery when one is enabled again.
-fn idle_boards(ws: &Workspace) -> HashMap<&str, &'static str> {
-    let mut labels: HashMap<_, _> = ws
-        .boards
-        .iter()
-        .map(|b| (b.id.as_str(), "terminal board · no watchers"))
-        .collect();
-    for a in ws.agents() {
-        for id in &a.watches {
-            if a.enabled {
-                labels.remove(id.as_str());
-            } else if let Some(label) = labels.get_mut(id.as_str()) {
-                *label = "all watchers disabled";
-            }
-        }
-    }
-    labels
-}
-
 fn list(cli: &Cli, ws: &Workspace, tasks: &[Task]) -> String {
     let workspace = &ws.id;
     let command = prefix(cli, workspace);
-    let labels = idle_boards(ws);
+    let labels = ws.idle_boards();
     if tasks.is_empty() {
         return format!(
             "No tasks in {workspace}. See available boards and agents with {command} plan."
@@ -544,7 +542,7 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
                 lines.push(format!("\nRestore or enable agent '{}' to process this task.",task.agent));
             } else if task.agent.is_empty() && !ws.boards.iter().any(|b| b.id == task.board) {
                 lines.push(format!("\nRestore board #{} to make this task available.", task.board));
-            } else if task.agent.is_empty() && let Some(label) = idle_boards(ws).get(task.board.as_str()) {
+            } else if task.agent.is_empty() && let Some(label) = ws.idle_boards().get(task.board.as_str()) {
                 lines.push(format!("\n#{} · {label} · tasks stay queued", task.board));
             } else {
                 lines.push(format!("\nProcess pending work with {command} work"));

@@ -320,6 +320,11 @@ export class WorkspaceClient {
     ).output;
   }
 
+  /** Inspect a workspace on the server without starting any work. */
+  doctor(signal?: AbortSignal) {
+    return this.#client.command({ action: "doctor", workspace: this.id }, signal);
+  }
+
   pause() {
     return this.#client.command({ action: "pause", workspace: this.id });
   }

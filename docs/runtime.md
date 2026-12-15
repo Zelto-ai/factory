@@ -2,6 +2,14 @@
 
 Run `cargo build --locked` and put the absolute path of `target/debug` on PATH. Create a disposable project with `factory init` in an empty directory. Keep the generated `factory.yaml` in version control, and ignore `.factory/` in your project. Do not commit task history. Use `--config path/to/factory.yaml` to target a different project.
 
+## Check a workspace
+
+Run `factory doctor -w studio` before enabling a worker or investigating a stalled inbox. For automation, use `--json` and inspect each check's `level`, `code`, `target` and `message`. A successful command means the report was produced. Check for `error` entries before sending real work. A warning can be intentional, for example while the team is reviewing a draft or has paused the workspace.
+
+In the editor, open **Check workspace**, follow a failing trigger or agent to its settings, then run the check again. The same report is available through `factory_doctor` in MCP and `client.workspace("studio").doctor()` in the SDK.
+
+The check only inspects local settings and queue state. It does not run an agent, send a test event or verify remote credentials. The CLI and MCP see their own process environments. Use the editor or SDK to check the running server. Restart that server after changing its environment or session bindings.
+
 ## Review a draft across two factories
 
 ```sh

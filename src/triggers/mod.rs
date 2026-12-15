@@ -3,6 +3,7 @@
 
 mod schedule;
 mod webhook;
+pub(crate) use webhook::has_secret;
 
 use crate::model::Trigger;
 pub use schedule::{due, preview};

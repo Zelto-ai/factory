@@ -17,6 +17,7 @@ import {
   Plus,
   Search,
   StickyNote,
+  Stethoscope,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -166,6 +167,13 @@ export function Sidebar({ hide }: { hide: () => void }) {
         <span>Activity</span>
         {reviews.length > 0 && <b className="count">{reviews.length}</b>}
       </button>
+      <button
+        className={'nav-item' + (panel?.kind === 'doctor' ? ' current' : '')}
+        onClick={() => open({ kind: 'doctor' })}
+      >
+        <Stethoscope />
+        <span>Check workspace</span>
+      </button>
       <div className="sidebar-scroll">
         <div className="group-title">
           <h2>Factories</h2>
@@ -291,6 +299,7 @@ export function Palette({ close }: { close: () => void }) {
     ['New factory', Factory, () => open({ kind: 'create', item: 'factory' })],
     ['New workspace', Layers, () => open({ kind: 'create', item: 'workspace' })],
     ['Workspace definition and schema', FileJson, () => open({ kind: 'definition' })],
+    ['Check workspace', Stethoscope, () => open({ kind: 'doctor' })],
     ['Activity', Activity, () => open({ kind: 'activity' })],
     ['Quick start', CircleHelp, () => open({ kind: 'help' })],
   )

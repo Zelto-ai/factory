@@ -57,6 +57,16 @@ impl SqliteBoard {
         }
         db.execute_batch(include_str!("schema.sql"))
             .map_err(storage)?;
+        Self::from_connection(db)
+    }
+
+    pub(super) fn inspect(path: &Path) -> Result<Self> {
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(storage)?;
+        Self::from_connection(db)
+    }
+
+    fn from_connection(db: Connection) -> Result<Self> {
         // Counters are local to this connection. A restart must invalidate
         // validators issued before the new connection opened.
         let instance = db
@@ -142,6 +152,25 @@ impl BoardProvider for SqliteBoard {
             .optional()
             .map_err(storage)?
             .ok_or_else(|| "Unknown task in this workspace.".into())
+    }
+
+    fn summary(&self, workspace: &str) -> Result<super::QueueSummary> {
+        self.connection()?
+            .query_row(
+                "SELECT count(*) FILTER (WHERE status='review'),
+                    count(*) FILTER (WHERE status='answer'),
+                    count(*) FILTER (WHERE status='failed')
+             FROM factory_tasks WHERE workspace=?1",
+                [workspace],
+                |row| {
+                    Ok(super::QueueSummary {
+                        review: row.get(0)?,
+                        answer: row.get(1)?,
+                        failed: row.get(2)?,
+                    })
+                },
+            )
+            .map_err(storage)
     }
 
     fn paused(&self) -> Result<Vec<String>> {

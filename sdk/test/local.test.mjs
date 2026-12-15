@@ -57,6 +57,11 @@ test(
 
     const test = client.workspace("test");
     assert.deepEqual(await test.pause(), { paused: true });
+    const report = await test.doctor();
+    assert.equal(report.workspace, "test");
+    assert.ok(report.checks.some((check) => check.level === "warning"));
+    assert.deepEqual(await test.tasks(), []);
+    await assert.rejects(client.workspace("missing").doctor(), /workspace/i);
     await test.createBoard({ id: "inbox", name: "Inbox" });
     await test.createFactory({ id: "auth", name: "Authentication" });
     const agent = await test.createAgent("auth", {

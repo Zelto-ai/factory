@@ -16,3 +16,5 @@ Run `factory validate`, inspect the plan and simulate each changed agent with `f
 Report the definition diff, the checks run, how to start the factory and any remaining live integrations or approvals. Distinguish a queued terminal output from an unprocessed input.
 
 See the repository’s [runtime guide](../../docs/runtime.md) for revision-aware decisions and [trigger guide](../../docs/triggers.md) for signing details when working in a source checkout.
+
+Before sending real work, use `factory doctor -w WORKSPACE --json` or `factory_doctor` on the saved workspace. Report errors and explain relevant warnings. Keep secret values out of output. A CLI or MCP check sees its own environment. Use the running server's Check workspace panel or SDK when its environment differs.

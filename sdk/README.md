@@ -96,3 +96,14 @@ npm run test:live
 ```
 
 The live test launches `../target/debug/factory` on a random loopback port with its own temporary definition, runs the example and exercises every operator action. Override the binary path with `FACTORY_BIN`.
+
+## Check a workspace before sending work
+
+`doctor()` reads the running server's configuration and local task store. It does not contact a provider or send a webhook. A healthy report cannot confirm that a remote credential is valid.
+
+```ts
+const { checks } = await client.workspace("pilot").doctor();
+for (const { level, target, message } of checks) {
+  if (level !== "ok") console.warn(level, target, message);
+}
+```

@@ -169,12 +169,14 @@ function Turn({
   actionable,
   busy,
   apply,
+  retry,
   openCanvas,
 }: {
   turn: ChatTurn
   actionable: boolean
   busy: boolean
   apply: () => void
+  retry: () => void
   openCanvas: Props['openCanvas']
 }) {
   const applied = turn.status === 'applied'
@@ -204,6 +206,11 @@ function Turn({
           <p className="error">The provider couldn’t finish this request. Check the model and try again.</p>
         )}
         {turn.status === 'cancelled' && <small>Stopped</small>}
+        {['failed', 'cancelled'].includes(turn.status) && (
+          <button type="button" className="link" disabled={busy} onClick={retry}>
+            Edit and retry
+          </button>
+        )}
         {turn.status === 'superseded' && <small>Replaced by a newer proposal</small>}
         {(turn.status === 'proposed' || applied) && (
           <div className="chat-review">
@@ -223,6 +230,11 @@ function Turn({
                   <li key={i}>{change}</li>
                 ))}
               </ul>
+            )}
+            {turn.changes.some((c) => c.startsWith('Add mock')) && (
+              <p>
+                Mock agents render templates. Choose a live provider on the canvas for AI-generated work.
+              </p>
             )}
             {turn.details && (
               <details>
@@ -270,14 +282,23 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
   const turns = active?.turns || []
   const pending = turns.find((t) => t.status === 'pending')
   const proposal = [...turns].reverse().find((t) => t.status === 'proposed')
-  const provider =
-    providers?.find((p) => p.id === choice?.provider) ||
-    providers?.find((p) => p.available && p.id === 'codex') ||
-    providers?.find((p) => p.available) ||
-    providers?.[0]
+  const [threadChoice, setThreadChoice] = useState<{ id: string; model: string }>()
+  const pinned = turns[0]?.provider
+  const provider = pinned
+    ? providers?.find((p) => p.id === pinned)
+    : providers?.find((p) => p.id === choice?.provider) ||
+      providers?.find((p) => p.available && p.id === 'codex') ||
+      providers?.find((p) => p.available) ||
+      providers?.[0]
   const models = provider?.models?.length ? provider.models : ['default']
-  const model =
-    choice && choice.provider === provider?.id && models.includes(choice.model) ? choice.model : models[0]
+  const preferred = pinned
+    ? threadChoice?.id === thread
+      ? threadChoice?.model
+      : turns.at(-1)?.model
+    : choice?.provider === provider?.id
+      ? choice?.model
+      : undefined
+  const model = preferred && models.includes(preferred) ? preferred : models[0]
   const loading = Boolean(thread && !active)
   const canSend = Boolean(
     provider?.available && !busy && !loading && !pending && draft.trim() && draft.length <= 8000,
@@ -288,6 +309,10 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
     return () => dirty(false)
   }, [draft, dirty])
   function remember(provider: string, model: string) {
+    if (thread) {
+      setThreadChoice({ id: thread, model })
+      return
+    }
     choose({ provider, model })
     try {
       localStorage.setItem(storageKey, JSON.stringify({ provider, model }))
@@ -460,6 +485,11 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
                 turn={t}
                 busy={busy}
                 actionable={!pending && t === proposal}
+                retry={() => {
+                  if (draft && !window.confirm('Replace your unsent message?')) return
+                  setDraft(t.text)
+                  input.current?.focus()
+                }}
                 apply={() => void action('apply', t)}
                 openCanvas={openCanvas}
               />
@@ -522,7 +552,8 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
               <select
                 aria-label="Provider"
                 value={provider?.id || ''}
-                disabled={!providers?.length || busy}
+                disabled={!!thread || !providers?.length || busy}
+                title={thread ? 'Start a new chat to change providers' : 'Select a provider'}
                 onChange={(e) => {
                   const p = providers?.find((p) => p.id === e.target.value)
                   if (p) remember(p.id, p.models[0] || 'default')
@@ -618,7 +649,9 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
         )}
         <p className="chat-foot">
           <LockKeyhole size={12} />
-          Private history · Your model receives your message and workspace context.
+          {thread
+            ? 'Start a new chat to switch providers. Follow-ups include recent messages and workspace context.'
+            : 'Your model receives your message and workspace context. History stays on this host.'}
         </p>
       </div>
     </section>

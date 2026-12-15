@@ -439,24 +439,37 @@ async fn execute(cli: &Cli) -> Output {
                     },
                 )?;
                 let mut summary = String::new();
-                if let Some(turn) = value["turns"].as_array().and_then(|v| v.last()) {
-                    summary = format!(
-                        "{}\n\nThread {} · {} · {}",
-                        turn["answer"].as_str().unwrap_or(""),
-                        value["thread"]["id"].as_str().unwrap_or(""),
-                        turn["id"].as_str().unwrap_or(""),
-                        turn["status"].as_str().unwrap_or("")
-                    );
-                    if let Some(details) = turn["details"].as_str() {
-                        summary.push_str(&format!("\n{details}"));
-                    }
-                    if turn["status"] == "proposed" {
-                        summary.push_str(&format!(
-                            "\nTo apply, run factory chat apply -w {} {} {}",
-                            ws.id,
-                            value["thread"]["id"].as_str().unwrap(),
-                            turn["id"].as_str().unwrap()
+                if let Some(turns) = value["turns"].as_array() {
+                    let thread = value["thread"]["id"].as_str().unwrap_or("");
+                    if matches!(request, factory::service::chat::Request::Send { .. })
+                        && let Some(failure) = turns.last().filter(|t| t["status"] == "failed")
+                    {
+                        return Err(format!(
+                            "{} (chat {thread})",
+                            display_text(failure["answer"].as_str().unwrap_or("Send failed."))
                         ));
+                    }
+                    let selected = match request {
+                        factory::service::chat::Request::Read { .. } => turns.as_slice(),
+                        _ => turns.last_chunk::<1>().map_or(&[][..], |v| &v[..]),
+                    };
+                    for turn in selected {
+                        let id = turn["id"].as_str().unwrap_or("");
+                        let status = turn["status"].as_str().unwrap_or("");
+                        let user = display_text(turn["text"].as_str().unwrap_or(""));
+                        let answer = display_text(turn["answer"].as_str().unwrap_or(""));
+                        summary.push_str(&format!(
+                            "You · {user}\nFactory · {answer}\nThread {thread} · {id} · {status}\n"
+                        ));
+                        if let Some(details) = turn["details"].as_str() {
+                            summary.push_str(&format!("{details}\n"));
+                        }
+                        if status == "proposed" {
+                            summary.push_str(&format!(
+                                "To apply, run factory chat apply -w {} {thread} {id}\n",
+                                ws.id
+                            ));
+                        }
                     }
                 }
                 return Ok((value, summary));

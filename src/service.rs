@@ -217,6 +217,15 @@ impl Service {
     }
 
     fn save(&self, base: Config, config: Config) -> Result<Value, String> {
+        self.save_checked(base, config, None)
+    }
+
+    fn save_checked(
+        &self,
+        base: Config,
+        config: Config,
+        proposal: Option<&str>,
+    ) -> Result<Value, String> {
         config.validate()?;
         let data = serde_yaml_ng::to_string(&config).map_err(err)?;
         if data.len() > MAX_BYTES {
@@ -228,6 +237,11 @@ impl Service {
             return Err("Factory changed on disk. Reload before saving.".into());
         }
         self.check_workspace_ids(&base, &config)?;
+        let _queue = if let Some(id) = proposal {
+            Some(self.guard_queued_work(base.workspace(id)?, config.workspace(id)?)?)
+        } else {
+            None
+        };
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap()).map_err(err)?;
         file.write_all(data.as_bytes()).map_err(err)?;
         file.as_file()

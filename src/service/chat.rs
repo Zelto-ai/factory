@@ -1,7 +1,7 @@
 //! Private operator chat. Store proposed operations separately from the project.
 //! A model may suggest a plan, but only a version-checked apply can write it.
 use super::{Service, Workspace, chat_plan, chat_provider, err, now};
-use crate::runtime::Status;
+
 use rusqlite::{Connection, TransactionBehavior, params};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -204,6 +204,50 @@ impl Job {
 }
 
 impl Service {
+    // Called inside the project edit lock. Hold the task writer lock until
+    // the rename finishes so a new board submission cannot race this check.
+    pub(super) fn guard_queued_work(
+        &self,
+        old: &Workspace,
+        next: &Workspace,
+    ) -> Result<Connection, String> {
+        let queue = Connection::open(self.directory.join("tasks.sqlite3")).map_err(err)?;
+        queue.execute_batch("BEGIN IMMEDIATE").map_err(err)?;
+        let watchers = |ws: &Workspace, board: &str| {
+            ws.agents()
+                .filter(|a| a.watches.iter().any(|b| b == board))
+                .map(|a| {
+                    json!([
+                        a.id,
+                        a.enabled,
+                        a.provider,
+                        a.model,
+                        a.repo,
+                        a.environment,
+                        a.instructions,
+                        a.outputs,
+                        a.approval
+                    ])
+                })
+                .collect::<Vec<_>>()
+        };
+        {
+            let mut q=queue.prepare("SELECT DISTINCT board FROM factory_tasks WHERE workspace=?1 AND status='queued' AND agent=''").map_err(err)?;
+            for row in q
+                .query_map([&old.id], |r| r.get::<_, String>(0))
+                .map_err(err)?
+            {
+                let board = row.map_err(err)?;
+                if watchers(old, &board) != watchers(next, &board) {
+                    return Err(format!(
+                        "Board {board} has queued work. Finish it before changing its agents."
+                    ));
+                }
+            }
+        }
+        Ok(queue)
+    }
+
     pub fn chat(
         &self,
         workspace: &str,
@@ -254,30 +298,13 @@ impl Service {
                     );
                 }
                 let (_, _, next) = chat_plan::propose(ws, &details)?;
-                let watchers = |w: &Workspace, b: &str| {
-                    w.agents()
-                        .filter(|a| a.watches.iter().any(|id| id == b))
-                        .map(|a| a.id.clone())
-                        .collect::<Vec<_>>()
-                };
-                for task in self.runtime.tasks()? {
-                    if task.workspace == workspace
-                        && task.status == Status::Queued
-                        && watchers(ws, &task.board) != watchers(&next, &task.board)
-                    {
-                        return Err(format!(
-                            "Board {} has queued work. Review it before changing its watchers.",
-                            task.board
-                        ));
-                    }
-                }
                 let mut config = base.clone();
                 *config
                     .workspaces
                     .iter_mut()
                     .find(|w| w.id == workspace)
                     .unwrap() = next;
-                self.save(base, config)?;
+                self.save_checked(base, config, Some(workspace))?;
                 tx.execute("UPDATE turns SET status='applied' WHERE id=?1", [&turn])
                     .map_err(err)?;
                 thread
@@ -322,6 +349,9 @@ impl Service {
                 };
                 let previous = read(&tx, workspace, &thread)?;
                 let turns = previous["turns"].as_array().unwrap();
+                if turns.iter().any(|t| t["provider"] != provider) {
+                    return Err("This conversation belongs to a different provider. Start a new chat to switch.".into());
+                }
                 if turns.len() >= 100 {
                     return Err("This conversation is full. Start a new chat.".into());
                 }
@@ -398,5 +428,33 @@ impl Service {
         };
         tx.commit().map_err(err)?;
         read(&db, workspace, &thread)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unchanged_watcher_ids_do_not_let_an_edit_bypass_pending_reviews() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("factory.yaml");
+        std::fs::write(&path, include_bytes!("../../examples/content/factory.yaml")).unwrap();
+        let svc = Service::open(&path).unwrap();
+        let base = svc.config().unwrap();
+        let ws = &base.workspaces[0];
+        let mut edited = ws.clone();
+        let worker = &mut edited.factories[0].agents[0];
+        assert!(worker.approval);
+        worker.approval = false;
+        let board = worker.watches[0].clone();
+        svc.execute(super::super::Action::Enqueue {
+            workspace: ws.id.clone(),
+            board,
+            input: "Pending".into(),
+            key: None,
+        })
+        .unwrap();
+        assert!(svc.guard_queued_work(ws, &edited).is_err());
+        assert!(svc.guard_queued_work(ws, ws).is_ok());
     }
 }

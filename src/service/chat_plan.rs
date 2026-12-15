@@ -12,7 +12,8 @@ Use an empty changes array for questions or if essential details are unclear. Yo
 Use only these operations, at most 64. Use stable existing IDs exactly. New IDs must be unique within their kind, 1-96 lowercase letters, digits, underscores or hyphens. Agent IDs are workspace-wide. Create factories before adding their agents.
 {"op":"add_factory","id":"editorial","name":"Editorial"}
 {"op":"add_board","id":"ideas","name":"Ideas"}
-{"op":"add_board","id":"drafts","name":"Drafts"}
+{"op":"add_board","id":"drafts","name":"Drafts","factory":"editorial"}
+For a standalone board, include the factory for placement. Only omit factory when wiring the board to an agent.
 {"op":"add_agent","factory":"editorial","id":"writer","name":"Writer","provider":"mock","instructions":"Draft a script from {{input}}","watches":["ideas"],"outputs":["drafts"],"approval":true}
 {"op":"update_agent","id":"writer","instructions":"Draft a 30 second script from {{input}}","watches":["ideas"],"outputs":["drafts"],"approval":true}
 {"op":"rename","kind":"agent","id":"writer","name":"Script writer"}
@@ -44,6 +45,7 @@ enum Change {
         name: String,
     },
     AddBoard {
+        factory: Option<String>,
         id: String,
         name: String,
     },
@@ -290,7 +292,7 @@ impl Change {
                 });
                 Ok(message)
             }
-            Self::AddBoard { id, name } => {
+            Self::AddBoard { id, name, .. } => {
                 let name = label(name)?;
                 let message = format!("Create board {name} ({id})");
                 ws.boards.push(Board {
@@ -473,8 +475,55 @@ pub fn propose(ws: &Workspace, reply: &str) -> Result<(String, Vec<String>, Work
     let protected = protected_boards(ws);
     let mut proposed = ws.clone();
     let mut summary = Vec::new();
+    let mut boards = Vec::new();
     for change in changes {
+        if let Change::AddBoard { id, factory, .. } = &change {
+            boards.push((id.clone(), factory.clone()))
+        }
         summary.push(change.apply(&mut proposed, &protected)?);
+    }
+    // A board without an edge needs a position to appear on the canvas.
+    for (board, target) in boards {
+        let wired = |f: &Factory| {
+            f.agents
+                .iter()
+                .any(|a| a.watches.contains(&board) || a.outputs.contains(&board))
+        };
+        if target.is_none() && proposed.factories.iter().any(wired) {
+            continue;
+        }
+        let index = match target {
+            Some(id) => proposed
+                .factories
+                .iter()
+                .position(|f| f.id == id)
+                .ok_or("Choose an existing factory to display this board.")?,
+            None if proposed.factories.len() > ws.factories.len() => ws.factories.len(),
+            None if !proposed.factories.is_empty() => 0,
+            None => continue,
+        };
+        let factory = &mut proposed.factories[index];
+        if wired(factory) {
+            continue;
+        }
+        if factory.layout.is_null() {
+            factory.layout = json!({})
+        }
+        let positions = factory
+            .layout
+            .as_object_mut()
+            .ok_or("Unsupported layout. Add the board on the canvas.")?
+            .entry("positions")
+            .or_insert(json!({}))
+            .as_object_mut()
+            .ok_or("Unsupported positions. Add the board on the canvas.")?;
+        let x = positions
+            .values()
+            .filter_map(|p| p["x"].as_f64())
+            .fold(0f64, f64::min)
+            - 330.;
+        positions.insert(format!("board:{board}"), json!({"x":x,"y":0}));
+        summary.push(format!("Show {board} on {}", factory.name));
     }
     let mut config = Config {
         version: 1,
@@ -497,6 +546,18 @@ mod tests {
 
     fn reply(changes: Value) -> String {
         json!({"answer":"Review the proposal.","changes":changes}).to_string()
+    }
+
+    #[test]
+    fn shows_standalone_boards_on_the_requested_canvas() {
+        let before = sample();
+        let (_, _, after) = propose(
+            &before,
+            &reply(json!([{"op":"add_board","id":"ideas","name":"Ideas","factory":"script"}])),
+        )
+        .unwrap();
+        assert!(after.factories[1].layout["positions"]["board:ideas"]["x"].is_number());
+        assert_eq!(after.factories[0].layout, before.factories[0].layout);
     }
 
     #[test]

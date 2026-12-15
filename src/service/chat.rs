@@ -35,9 +35,20 @@ pub enum Request {
         /// Optional reasoning effort supported by the selected Codex model
         #[arg(long)]
         effort: Option<String>,
+        /// Apply validated, non-live edits directly for this turn only
+        #[arg(long)]
+        #[serde(default)]
+        auto_apply: bool,
     },
+    /// Compile the proposed workspace without saving it
+    Preview { thread: String, turn: String },
     /// Apply the exact reviewed proposal
-    Apply { thread: String, turn: String },
+    Apply {
+        thread: String,
+        turn: String,
+        #[arg(long)]
+        revision: Option<String>,
+    },
     /// Stop a pending message
     Cancel { thread: String, turn: String },
     /// Permanently remove the local conversation
@@ -111,7 +122,29 @@ fn read(db: &Connection, workspace: &str, thread: &str) -> Result<Value, String>
     Ok(json!({"thread":head,"turns":rows.collect::<Result<Vec<_>,_>>().map_err(err)?}))
 }
 
+// A stale proposal can be reviewed again only when it is wholly additive
+// and isolated from every existing factory and board.
+fn independent(ws: &Workspace, next: &Workspace) -> bool {
+    let old_boards = ws.boards.len();
+    let old_factories = ws.factories.len();
+    next.factories.len() > old_factories
+        && next.boards.len() >= old_boards
+        && json!(next.factories[..old_factories]) == json!(ws.factories)
+        && json!(next.boards[..old_boards]) == json!(ws.boards)
+        && next.factories[old_factories..]
+            .iter()
+            .flat_map(|f| &f.agents)
+            .all(|a| {
+                a.watches
+                    .iter()
+                    .chain(&a.outputs)
+                    .all(|b| next.boards[old_boards..].iter().any(|n| n.id == *b))
+            })
+}
+
 struct Job {
+    project: PathBuf,
+    auto_apply: bool,
     path: PathBuf,
     ws: Workspace,
     thread: String,
@@ -123,6 +156,31 @@ struct Job {
 }
 
 impl Job {
+    fn apply_automatically(&self, details: &str) -> Result<(), String> {
+        let service = Service::open(&self.project)?;
+        let base = service.config()?;
+        let ws = base.workspace(&self.ws.id)?;
+        if fingerprint(ws) != fingerprint(&self.ws) {
+            return Err("Workspace changed.".into());
+        }
+        let (_, _, next) = chat_plan::propose(ws, details)?;
+        // Removing a review gate is a separate decision, including on new agents.
+        if next
+            .agents()
+            .any(|a| !a.approval && ws.agent(&a.id).map_or(true, |old| old.approval))
+        {
+            return Err("Review required.".into());
+        }
+        let mut config = base.clone();
+        *config
+            .workspaces
+            .iter_mut()
+            .find(|w| w.id == ws.id)
+            .unwrap() = next;
+        service.save_checked(base, config, Some(&self.ws.id))?;
+        Ok(())
+    }
+
     fn finish(self) -> Result<(), String> {
         let mut db = open(&self.path)?;
         let stop = AtomicBool::new(false);
@@ -205,7 +263,15 @@ impl Job {
                     "answered"
                 } else {
                     tx.execute("UPDATE turns SET status='superseded' WHERE thread=?1 AND status='proposed'",[&self.thread]).map_err(err)?;
-                    "proposed"
+                    if self.auto_apply
+                        && details
+                            .as_deref()
+                            .is_some_and(|data| self.apply_automatically(data).is_ok())
+                    {
+                        "applied"
+                    } else {
+                        "proposed"
+                    }
                 };
                 (status, answer, changes, details, factory)
             }
@@ -328,15 +394,32 @@ impl Service {
                 if tx.execute("UPDATE turns SET status='cancelled',answer='Stopped.' WHERE thread=?1 AND id=?2 AND status='pending'",params![thread,turn]).map_err(err)?!=1{return Err("Message is no longer pending.".into())}
                 thread
             }
-            Apply { thread, turn } => {
+            Preview { thread, turn } => {
+                let (digest,details):(String,String)=tx.query_row("SELECT base,details FROM turns JOIN conversations c ON c.id=turns.thread WHERE c.workspace=?1 AND turns.thread=?2 AND turns.id=?3 AND status='proposed'",params![workspace,thread,turn],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"This proposal is no longer available.")?;
+                let revision = fingerprint(ws);
+                let (_, _, next) = chat_plan::propose(ws, &details)?;
+                if digest != revision && !independent(ws, &next) {
+                    return Err("Workspace changed. Ask for a revised proposal.".into());
+                }
+                return Ok(json!({"preview":next,"revision":revision,"updated":digest!=revision}));
+            }
+            Apply {
+                thread,
+                turn,
+                revision,
+            } => {
                 read(&tx, workspace, &thread)?;
                 let (digest,details):(String,String)=tx.query_row("SELECT base,details FROM turns WHERE thread=?1 AND id=?2 AND status='proposed' AND NOT EXISTS (SELECT 1 FROM turns WHERE thread=?1 AND status='pending')",params![thread,turn],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"This proposal is no longer available. Check the latest reply.")?;
-                if digest != fingerprint(ws) {
+                let (_, _, next) = chat_plan::propose(ws, &details)?;
+                let current = fingerprint(ws);
+                let reviewed = revision.as_ref().is_some_and(|r| *r == current);
+                if (revision.is_some() && !reviewed)
+                    || (digest != current && (!reviewed || !independent(ws, &next)))
+                {
                     return Err(
                         "Workspace changed since this proposal. Ask for an updated plan.".into(),
                     );
                 }
-                let (_, _, next) = chat_plan::propose(ws, &details)?;
                 let mut config = base.clone();
                 *config
                     .workspaces
@@ -353,6 +436,7 @@ impl Service {
                 provider,
                 model,
                 effort,
+                auto_apply,
                 thread,
             } => {
                 let text = text.trim();
@@ -442,6 +526,8 @@ impl Service {
                 .map_err(err)?;
                 tx.commit().map_err(err)?;
                 let job = Job {
+                    project: self.path.clone(),
+                    auto_apply,
                     path,
                     ws: ws.clone(),
                     thread: thread.clone(),

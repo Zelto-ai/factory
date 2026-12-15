@@ -200,7 +200,7 @@ function ports(source: Point, target: Point) {
   return dy > 0 ? [Position.Bottom, Position.Top] : [Position.Top, Position.Bottom]
 }
 
-export function Canvas({ inert }: { inert: boolean }) {
+export function Canvas({ inert, preview = false }: { inert: boolean; preview?: boolean }) {
   const { graph, tasks, panel, open, tool, setTool, change, busy, notify, factory, workspace } = useEditor()
   const viewer = useViewer(workspace.id)
   const images = useImageImport(!viewer && !!factory.id && !inert)
@@ -314,7 +314,7 @@ export function Canvas({ inert }: { inert: boolean }) {
         }}
         fitView
         fitViewOptions={fit}
-        minZoom={0.15}
+        minZoom={preview ? 0.03 : 0.15}
         maxZoom={2.75}
         nodeTypes={nodeTypes}
         nodes={nodes}

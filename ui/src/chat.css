@@ -475,3 +475,123 @@
     margin-top: 4px;
   }
 }
+
+.chat-studio {
+  display: flex;
+  flex: 1;
+  height: 100%;
+  width: 100%;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.chat-workflow {
+  width: min(60%, calc(100% - 390px));
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  border-left: 1px solid var(--edge);
+  background: var(--nav);
+}
+.chat-mode {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  color: var(--soft);
+  font-size: 12px;
+  white-space: nowrap;
+  border-radius: 8px;
+  min-height: 34px;
+}
+.chat-mode:hover {
+  background: var(--hover);
+}
+.chat-mode:focus-within {
+  outline: 2px solid var(--accent);
+}
+.chat-mode svg {
+  width: 15px;
+  height: 15px;
+}
+.chat-mode svg:last-of-type {
+  width: 12px;
+}
+.chat-mode select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  min-height: 0;
+}
+.chat-mode.automatic {
+  color: var(--gold);
+  background: #ffd3780e;
+}
+.chat-review-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.chat-review-actions button {
+  flex: 0 0 auto;
+}
+.chat-workspace {
+  container-type: inline-size;
+}
+@container (max-width: 540px) {
+  .chat-width {
+    width: calc(100% - 24px);
+  }
+  .chat-actions {
+    flex-wrap: wrap;
+  }
+  .chat-actions .chat-picker {
+    max-width: calc(100% - 60px);
+  }
+  .chat-actions .chat-send {
+    margin-left: auto;
+  }
+  .chat-toolbar {
+    padding: 10px;
+  }
+}
+@container (max-width: 430px) {
+  .chat-mode {
+    padding-inline: 4px;
+  }
+  .chat-mode svg:last-of-type,
+  .chat-actions .effort-trigger svg:first-child {
+    display: none;
+  }
+  .chat-actions .chat-picker {
+    max-width: 41%;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .chat-actions .effort-trigger {
+    max-width: 23%;
+  }
+  .chat-actions {
+    gap: 2px;
+  }
+}
+@media (max-width: 1000px) {
+  .chat-studio.with-workflow .chat-workspace {
+    display: none;
+  }
+  .chat-workflow {
+    width: 100%;
+    border: 0;
+  }
+  .diagram-save {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-top: 1px solid var(--edge);
+  }
+}

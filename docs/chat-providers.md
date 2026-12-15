@@ -51,7 +51,9 @@ Use `factory chat providers -w content --json` to inspect the model catalog. To 
 
 Chat is the owner's home page. Choose the provider and model under the composer. Factory remembers the choice in this browser per account and workspace. A message sends the current workspace's design context and recent conversation to that model. Each conversation stays with one provider. Choose another model within that provider or start a new chat to switch providers. Keep private data out of prompts. No model request is sent until you submit a message.
 
-Review the suggested changes and expand **Review details** for the exact operations. A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and mock or manual agents, rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, ask for a new proposal. Review pending tasks before changing which agents consume a board.
+The **Ask first** setting opens a read-only view of the actual Factory canvas beside Chat. Zoom, inspect a node, expand the diagram, or switch factories. On a phone use **Show diagram**. Press **Approve** to save. Expand **Review details** for the exact operations.
+
+**Auto-apply** saves eligible edits directly while this Chat view is open. Reloading returns to **Ask first**. Auto-apply cannot authorize a provider, enable a trigger, or remove a review gate. An edit needing further review remains a proposal. A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and mock or manual agents, rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
 
 To run a new agent with a model after applying a proposal, [choose its provider and review host access](local-agents.md). Chat sign-in alone cannot run it.
 
@@ -65,7 +67,10 @@ factory chat send -w content --provider codex --model default "Add a mock podcas
 factory chat list -w content
 factory chat read -w content THREAD
 factory chat send -w content --thread THREAD "Add a second review step."
+factory chat preview -w content THREAD TURN
 factory chat apply -w content THREAD TURN
 ```
 
 The CLI and full-access MCP tool `factory_chat` wait for a response. Call the tool with `workspace` and `request`. For example, use `{"workspace":"content","request":{"operation":"list"}}`. The owner SDK method `client.chat("content", request)` uses the same request. Over HTTP, send returns the thread with a pending turn. Read it again until the turn settles, or issue cancel with both IDs. Review the exact turn before apply. Each conversation holds up to 100 turns. Start a new one after that.
+
+The CLI flag `--auto-apply` on `chat send` and the SDK or MCP request field `auto_apply: true` opt in for one message. For review, use the `preview` operation with the thread and turn IDs. It returns the proposed workspace, an `updated` indicator and a revision. Pass the reviewed revision as `--revision` or the `revision` field of `apply` to confirm the exact version you saw.

@@ -1,4 +1,4 @@
-import { request } from './api'
+import { request, type Workspace } from './api'
 
 export type ChatProvider = {
   id: string
@@ -23,6 +23,9 @@ export type ChatTurn = {
 }
 export type ChatThread = { id: string; title: string; updated: number }
 export type ChatState = {
+  preview?: Workspace
+  revision?: string
+  updated?: boolean
   threads?: ChatThread[]
   providers?: ChatProvider[]
   thread?: ChatThread
@@ -31,8 +34,16 @@ export type ChatState = {
 export type ChatRequest =
   | { operation: 'providers' | 'list' }
   | { operation: 'read' | 'delete'; thread: string }
-  | { operation: 'cancel' | 'apply'; thread: string; turn: string }
-  | { operation: 'send'; thread?: string; text: string; provider: string; model: string; effort?: string }
+  | { operation: 'cancel' | 'preview' | 'apply'; thread: string; turn: string; revision?: string }
+  | {
+      operation: 'send'
+      thread?: string
+      text: string
+      provider: string
+      model: string
+      effort?: string
+      auto_apply?: boolean
+    }
 
 export function chat(workspace: string, data: ChatRequest) {
   return request<ChatState>({ action: 'chat', workspace, request: data })

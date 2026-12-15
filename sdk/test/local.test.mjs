@@ -197,6 +197,7 @@ test(
     };
     const initial = await owner.setup(ownerAccount);
     assert.ok(initial.user.owner);
+    assert.deepEqual(await owner.chat("test",{operation:"list"}), {threads:[]});
     const preview = await owner.boardSync({operation:"create",scope:"acme",remote:"General",channel:"issues",provider:"linear",connector:"linear/acme"});
     assert.equal(preview.result,"preview");
     assert.equal(preview.plan.connect.connector,"linear/acme");
@@ -221,6 +222,8 @@ test(
     });
     assert.equal(joined.user.roles.test, "viewer");
     assert.ok(!joined.user.owner);
+    await assert.rejects(member.chat("test",{operation:"list"}), {status:403});
+    await assert.rejects(member.chat("test",{operation:"send",text:"should be denied",provider:"codex",model:"default"}), {status:403});
     await assert.rejects(member.boardSync({operation:"status"}), {status:403});
     await assert.rejects(member.connection(), { status: 403 });
     assert.deepEqual(

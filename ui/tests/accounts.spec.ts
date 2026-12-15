@@ -36,6 +36,9 @@ test('owner setup, onboarding, invitation and live removal in separate browser s
     }
     await credentials(page, 'Ana', 'ana@example.com')
     await button(page, 'Create owner account').click()
+    await expect(page).toHaveURL(/#workspace=studio&page=chat$/)
+    await button(page, 'Canvas').click()
+    await expect(page).toHaveURL(/#workspace=studio&factory=support$/)
     await button(page, 'Workspace Studio').click()
     await button(page, 'New workspace').click()
     await expect(page).toHaveURL(/page=new/)
@@ -55,7 +58,10 @@ test('owner setup, onboarding, invitation and live removal in separate browser s
     await button(guest, 'Accept invitation').click()
     await expect(button(guest, 'Workspace Weekly video')).toBeVisible()
     await expect(button(guest, 'New task')).toHaveCount(0)
-    await expect(guest).not.toHaveURL(/invite=/)
+    await expect(guest).toHaveURL(/#workspace=weekly-video&factory=research$/)
+    await guest.goto(url + '/#workspace=weekly-video&page=chat&thread=private')
+    await expect(guest).toHaveURL(/#workspace=weekly-video&factory=research$/)
+    await expect(guest.locator('.chat-surface')).toHaveCount(0)
     expect(
       (await guest.request.post(url + '/api/v1/command', { data: { action: 'connection' } })).status(),
     ).toBe(403)

@@ -1,0 +1,61 @@
+# Chat providers
+
+Workspace chat runs a CLI on the Factory host under the account that started Factory. Only the project owner can use it. An agent on the canvas has its own provider setting. Connecting a coding client over [MCP](agents.md) is separate.
+
+## Use Codex with ChatGPT
+
+Install the [Codex CLI](https://developers.openai.com/codex/cli/) on the same machine as Factory. Run these commands as the user who starts Factory.
+
+```sh
+codex login
+codex login status
+```
+
+Choose **Sign in with ChatGPT**. Factory checks for `Logged in using ChatGPT` before each request. API-key and token-only logins do not qualify. If you installed the CLI after starting the server, restart Factory so it sees the updated PATH. Use **default** to let Codex select the model. The explicit choices are suggestions and access varies by [account and CLI version](https://developers.openai.com/codex/models).
+
+When you send a message, Codex sends the prompt and its supplied workspace context to OpenAI. Usage counts toward the signed-in account. Factory leaves credentials in Codex’s own store. It passes the host’s home directory and optional `CODEX_HOME` to Codex and does not forward API keys, Factory secrets or custom provider URLs.
+
+Each turn uses [non-interactive Codex](https://developers.openai.com/codex/noninteractive/) in a temporary working directory. Factory requests an ephemeral, read-only run, forces ChatGPT authentication and disables user settings, web search, shell tools, apps, plugins, hooks and subagents through CLI flags. It reads only the last assistant message from a completed turn. CLI diagnostics stay off the chat transcript. These controls depend on the installed CLI. Use a trusted host and current binaries. The runner targets CLI 0.177.1 and does not retry without restrictions if a flag is unsupported.
+
+## Use Ollama locally
+
+Install [Ollama](https://docs.ollama.com/cli) on the host. Start its local server with [cloud features disabled](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features). If you already run the desktop app, configure that server instead of starting a second one.
+
+```sh
+OLLAMA_NO_CLOUD=1 ollama serve
+```
+
+In another terminal, install a text model that fits your machine, then launch Factory from your project folder.
+
+```sh
+ollama pull gemma4
+ollama list
+FACTORY_OLLAMA=1 factory serve
+```
+
+The pull downloads model files. Factory itself lists installed models only when enabled. It connects to `127.0.0.1:11434`, ignores custom hosts and excludes cloud tags and remote entries. It checks the installed list again before sending a prompt. Choose a model that supports text generation. Avoid image and audio paths in your conversation because the Ollama CLI can interpret them as file attachments. Factory rejects prompts containing potential attachments.
+
+## Limits
+
+Provider checks have a four-second timeout. A turn has 150 seconds after its check. The runner accepts up to 256 KiB of prompt text including context and 64 KiB of assistant text. Cancellation stops the local CLI process. A request already sent to a provider may still count toward usage.
+
+## Work with a proposal
+
+Chat is the owner's home page. Choose the provider and model under the composer. Factory remembers the choice in this browser per account and workspace. A message sends the current workspace's design context and recent conversation to that model. When switching providers, previous messages can go to the new provider too. Keep private data out of prompts. No model request is sent until you submit a message.
+
+Review the suggested changes and expand **Review details** for the exact operations. A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and mock or manual agents, rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, ask for a new proposal. Review pending tasks before changing which agents consume a board.
+
+History is local to the project in `.factory/chat.sqlite3`. The owner and trusted local operators share access. The definition contains no chat transcript. Deleting a conversation does not undo applied changes or remove a provider’s own records. Stopping a request interrupts the local process. Provider usage may already have occurred.
+
+## CLI, SDK and MCP
+
+```sh
+factory chat providers -w content
+factory chat send -w content --provider codex --model default "Add a mock podcast outline writer with human approval."
+factory chat list -w content
+factory chat read -w content THREAD
+factory chat send -w content --thread THREAD "Add a second review step."
+factory chat apply -w content THREAD TURN
+```
+
+The CLI and full-access MCP tool `factory_chat` wait for a response. Call the tool with `workspace` and `request`. For example, use `{"workspace":"content","request":{"operation":"list"}}`. The owner SDK method `client.chat("content", request)` uses the same request. Over HTTP, send returns the thread with a pending turn. Read it again until the turn settles, or issue cancel with both IDs. Review the exact turn before apply. Each conversation holds up to 100 turns. Start a new one after that.

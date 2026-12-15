@@ -6,6 +6,7 @@ import '@xyflow/react/dist/style.css'
 import './style.css'
 import type { Factory, Snapshot, Workspace } from './api'
 import { Canvas, fit } from './Canvas'
+import { Chat } from './Chat'
 import { EditorContext, type Editor, type Panel, type Selection, type Tool } from './editor'
 import { selectionFromHash, selectionHash } from './location'
 import { position, stations } from './graph'
@@ -14,7 +15,7 @@ import { MobileOverview } from './MobileOverview'
 import { HelpPanel, Panels } from './Panels'
 import { describe, useFactory } from './store'
 import { WorkspacePage } from './WorkspacePage'
-import { AuthGate, AccountMenu, useViewer } from './Auth'
+import { AuthGate, AccountMenu, useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
 
 const empty: Factory = { id: '', name: '', layout: {}, agents: [] }
@@ -33,9 +34,18 @@ const shortcuts: Record<string, Tool> = {
 function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; snapshot: Snapshot }) {
   const flow = useReactFlow()
   const { config } = snapshot
-  const [selection, setSelection] = useState<Selection>(() => selectionFromHash(location.hash, config))
+  const { user } = useAuth()
+  const lastCanvas = useRef(new Map<string, string>())
+  const [selection, setSelection] = useState<Selection>(() =>
+    selectionFromHash(location.hash, config, user.owner),
+  )
   const workspace = config.workspaces.find((w) => w.id === selection.workspace) ?? unavailableWorkspace
-  const factory = workspace.factories.find((f) => f.id === selection.factory) ?? empty
+  const chatting = selection.page === 'chat'
+  const selectedId = chatting ? lastCanvas.current.get(workspace.id) : selection.factory
+  const factory =
+    workspace.factories.find((f) => f.id === selectedId) ??
+    (chatting ? workspace.factories[0] : undefined) ??
+    empty
   const unavailable = !workspace.id || (selection.factory !== undefined && !factory.id)
   const viewer = useViewer(workspace.id)
   const [prefill, setPrefill] = useState('')
@@ -74,7 +84,11 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   }, [])
 
   function canLeave() {
-    if (edits.current && !window.confirm('Discard unsaved edits?')) return false
+    if (
+      edits.current &&
+      !window.confirm(chatting ? 'Discard your unsent message?' : 'Discard unsaved edits?')
+    )
+      return false
     edits.current = false
     return true
   }
@@ -99,9 +113,21 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   function open(next?: Panel) {
     if (next?.kind === 'help') return setConnecting(true)
     if (next && JSON.stringify(next) === JSON.stringify(panel)) return
+    if (
+      chatting &&
+      next &&
+      !((next.kind === 'create' || next.kind === 'rename') && next.item === 'workspace')
+    ) {
+      navigate(workspace.id, factory.id, next)
+      return
+    }
     if (!canLeave()) return
     if ((next?.kind === 'create' || next?.kind === 'rename') && next.item === 'workspace') {
-      const target: Selection = { ...selection, page: next.kind === 'create' ? 'new' : 'settings' }
+      const target: Selection = {
+        workspace: workspace.id,
+        factory: factory.id || undefined,
+        page: next.kind === 'create' ? 'new' : 'settings',
+      }
       setPrefill(next.kind === 'create' ? (next.name ?? '') : '')
       history.pushState(null, '', selectionHash(target))
       visit(target)
@@ -116,6 +142,17 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     setConnecting(false)
     setTool('select')
     display(next)
+  }
+  function selectChat(ws: string, thread?: string) {
+    if (!user.owner) return
+    if (chatting && workspace.id === ws && selection.thread === thread) {
+      if (narrow()) setSidebar(false)
+      return
+    }
+    if (!canLeave()) return
+    const target: Selection = { workspace: ws, page: 'chat', thread }
+    history.pushState(null, '', selectionHash(target))
+    visit(target)
   }
   function navigate(ws: string, id?: string, next?: Panel) {
     if (!canLeave()) return
@@ -144,7 +181,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
         history.replaceState(null, '', selectionHash(selection))
         return
       }
-      visit(selectionFromHash(location.hash, config))
+      visit(selectionFromHash(location.hash, config, user.owner))
     }
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
@@ -230,7 +267,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   }
 
   useEffect(() => {
-    document.title = (factory.name || workspace.name) + ' · Factory'
+    if (!selection.page && factory.id) lastCanvas.current.set(workspace.id, factory.id)
+    document.title = (chatting ? 'Chat · ' + workspace.name : factory.name || workspace.name) + ' · Factory'
     const canvas = root.current?.querySelector('.canvas')
     if (!canvas) return
     const observer = new ResizeObserver(() => {
@@ -242,6 +280,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (chatting && e.key === 'Escape' && narrow() && sidebar && !connecting && !e.defaultPrevented)
+        setSidebar(false)
       if (selection.page || unavailable || connecting || palette || e.defaultPrevented) return
       if (e.key === 'Escape') {
         if (narrow() && sidebar) setSidebar(false)
@@ -329,6 +369,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     panel,
     paused,
     open,
+    chatting,
+    openChat: (ws = workspace.id) => selectChat(ws, ws === workspace.id ? selection.thread : undefined),
     navigate,
     switchFactory: (id, next) => navigate(workspace.id, id, next),
     change,
@@ -338,7 +380,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     dirty,
   }
   const editorId = workspace.id + '/' + factory.id
-  if (selection.page)
+  if (selection.page && selection.page !== 'chat')
     return (
       <EditorContext.Provider value={context}>
         <WorkspacePage
@@ -366,9 +408,21 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
               <Sidebar hide={() => setSidebar(false)} />
             </>
           )}
-          <Canvas key={editorId} inert={Boolean((phone && panel) || (narrow() && sidebar))} />
-          {phone && <MobileOverview inert={!!panel || sidebar} />}
-          {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
+          {chatting ? (
+            <div className="chat-surface" inert={narrow() && sidebar}>
+              <Chat
+                thread={selection.thread}
+                selectThread={(id) => selectChat(workspace.id, id)}
+                openCanvas={(id) => navigate(workspace.id, id || factory.id)}
+              />
+            </div>
+          ) : (
+            <>
+              <Canvas key={editorId} inert={Boolean((phone && panel) || (narrow() && sidebar))} />
+              {phone && <MobileOverview inert={!!panel || sidebar} />}
+              {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
+            </>
+          )}
         </main>
         {connecting && <HelpPanel close={() => setConnecting(false)} />}
         {palette && <Palette close={() => setPalette(false)} />}

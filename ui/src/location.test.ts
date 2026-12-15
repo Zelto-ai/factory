@@ -34,3 +34,36 @@ test('stale URLs stay distinct from the active workspace', () => {
   expect(selectionFromHash('#workspace=studio&workspace=sandbox', config).workspace).toBe('')
   expect(selectionFromHash('#factory=support', config).workspace).toBe('')
 })
+
+test('owner home opens Chat, while explicit canvas bookmarks and member home keep their factory', () => {
+  expect(selectionHash(selectionFromHash('', config, true))).toBe('#workspace=studio&page=chat')
+  expect(selectionHash(selectionFromHash('', config, false))).toBe('#workspace=studio&factory=support')
+  expect(selectionFromHash('#workspace=studio', config, true)).toEqual({
+    workspace: 'studio',
+    factory: 'support',
+  })
+  expect(selectionFromHash('#workspace=studio&factory=support', config, true)).toEqual({
+    workspace: 'studio',
+    factory: 'support',
+  })
+  expect(selectionFromHash('', { version: 1, workspaces: [] }, true)).toEqual({ workspace: '' })
+})
+
+test('private thread links are workspace-scoped, survive encoding and never open Chat for members', () => {
+  const url = '#workspace=studio&page=chat&thread=editorial%2F1%26x'
+  expect(selectionFromHash(url, config, true)).toEqual({
+    workspace: 'studio',
+    page: 'chat',
+    thread: 'editorial/1&x',
+  })
+  expect(selectionHash(selectionFromHash(url, config, true))).toBe(url)
+  expect(selectionHash(selectionFromHash(url, config, false))).toBe('#workspace=studio&factory=support')
+  expect(selectionHash(selectionFromHash('#workspace=missing&page=chat&thread=1', config, true))).toBe(
+    '#workspace=missing&page=chat&thread=1',
+  )
+  for (const invalid of ['#page=chat&thread=1', url + '&thread=2', url + '&page=settings'])
+    expect(selectionFromHash(invalid, config, true).workspace).toBe('')
+  expect(selectionHash({ workspace: 'studio', factory: 'support', thread: 'private' })).toBe(
+    '#workspace=studio&factory=support',
+  )
+})

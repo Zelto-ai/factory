@@ -32,6 +32,11 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Plan and review factory changes with your local chat client
+    Chat {
+        #[command(subcommand)]
+        request: factory::service::chat::Request,
+    },
     /// Connect a Factory board to Slack, Linear, GitHub or Jira via Vercel Board
     Board {
         #[command(subcommand)]
@@ -425,6 +430,37 @@ async fn execute(cli: &Cli) -> Output {
             let ws = selected
                 .or_else(|| (config.workspaces.len() == 1).then(|| &config.workspaces[0]))
                 .ok_or("Select a workspace with -w <id>. See factory plan.")?;
+            if let Command::Chat { request } = &cli.command {
+                let value = Service::execute_at(
+                    &cli.config,
+                    Action::Chat {
+                        workspace: ws.id.clone(),
+                        request: Box::new(request.clone()),
+                    },
+                )?;
+                let mut summary = String::new();
+                if let Some(turn) = value["turns"].as_array().and_then(|v| v.last()) {
+                    summary = format!(
+                        "{}\n\nThread {} · {} · {}",
+                        turn["answer"].as_str().unwrap_or(""),
+                        value["thread"]["id"].as_str().unwrap_or(""),
+                        turn["id"].as_str().unwrap_or(""),
+                        turn["status"].as_str().unwrap_or("")
+                    );
+                    if let Some(details) = turn["details"].as_str() {
+                        summary.push_str(&format!("\n{details}"));
+                    }
+                    if turn["status"] == "proposed" {
+                        summary.push_str(&format!(
+                            "\nTo apply, run factory chat apply -w {} {} {}",
+                            ws.id,
+                            value["thread"]["id"].as_str().unwrap(),
+                            turn["id"].as_str().unwrap()
+                        ));
+                    }
+                }
+                return Ok((value, summary));
+            }
             if let Command::Image { command } = &cli.command {
                 return image::execute(cli, &config, &ws.id, command);
             }

@@ -88,6 +88,7 @@ export type Work =
 
 export type Template = 'content' | 'support'
 type Command =
+  | { action: 'chat'; workspace: string; request: import('./chat-api').ChatRequest }
   | { action: 'members'; workspace: string }
   | { action: 'invite'; workspace: string; email: string; role: string }
   | { action: 'set_role'; workspace: string; id: string; role: string }

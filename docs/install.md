@@ -7,11 +7,11 @@ Factory runs as one native executable with the browser editor, CLI, MCP server, 
 Use stable Rust with Cargo, Node.js 24 with npm, Git and a C compiler. On macOS, install the Xcode Command Line Tools. On Ubuntu, install the build-essential package. The build uses the repository’s npm and Cargo lockfiles.
 
 ```sh
-git clone --depth 1 --branch stack/17-board-sync https://github.com/Zelto-ai/factory.git factory-src &&
+git clone --depth 1 --branch stack/18-chat https://github.com/Zelto-ai/factory.git factory-src &&
   (cd factory-src && ./scripts/install.sh)
 ```
 
-This command uses the preview branch. To choose another revision, replace `stack/17-board-sync` with the desired tag or branch. The installer builds the editor before compiling Rust. A plain Cargo Git install skips the editor. The default destination is `$HOME/.cargo/bin/factory`, or `$CARGO_HOME/bin/factory` if you set Cargo’s home. To choose a different directory, run `./scripts/install.sh --bin-dir "$HOME/.local/bin"`. The installer leaves shell profiles alone and refuses to replace an existing executable unless you pass `--force`.
+This command uses the preview branch. To choose another revision, replace `stack/18-chat` with the desired tag or branch. The installer builds the editor before compiling Rust. A plain Cargo Git install skips the editor. The default destination is `$HOME/.cargo/bin/factory`, or `$CARGO_HOME/bin/factory` if you set Cargo’s home. To choose a different directory, run `./scripts/install.sh --bin-dir "$HOME/.local/bin"`. The installer leaves shell profiles alone and refuses to replace an existing executable unless you pass `--force`.
 
 If your shell cannot find the command, use the full path printed by the installer or add the chosen directory to your shell’s PATH. For the default installation, run this in the current shell.
 
@@ -19,6 +19,10 @@ If your shell cannot find the command, use the full path printed by the installe
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 factory --version
 ```
+
+## Choose a chat provider
+
+The owner lands in Chat. To use a ChatGPT subscription, install the Codex CLI and run `codex login` on the Factory machine. Choose ChatGPT during sign-in. Alternatively, [enable local Ollama](chat-providers.md). Select **Canvas** to work without a model. Invited members open the canvas directly.
 
 ## Start a project
 

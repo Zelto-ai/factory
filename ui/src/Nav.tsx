@@ -10,6 +10,8 @@ import {
   FileJson,
   Hash,
   Layers,
+  MessageSquare,
+  Workflow,
   PanelLeft,
   Pause,
   Pencil,
@@ -30,7 +32,7 @@ import { agentKey, boardKey } from './graph'
 import { needsAttention, Robot, taskTitle } from './Stations'
 
 function WorkspaceMenu() {
-  const { snapshot, workspace, open, navigate } = useEditor()
+  const { snapshot, workspace, open, navigate, chatting, openChat } = useEditor()
   const { user } = useAuth()
   const [show, setShow] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -68,7 +70,7 @@ function WorkspaceMenu() {
         <div className="menu panel" onClick={() => setShow(false)}>
           <h2>Workspaces</h2>
           {snapshot.config.workspaces.map((ws) => (
-            <button key={ws.id} onClick={() => navigate(ws.id)}>
+            <button key={ws.id} onClick={() => (chatting ? openChat(ws.id) : navigate(ws.id))}>
               <WorkspaceLogo workspace={ws} />
               <span>{ws.name}</span>
               {workspace.id === ws.id && <Check />}
@@ -95,7 +97,8 @@ function WorkspaceMenu() {
 }
 
 export function Header({ toggle, expanded }: { toggle: () => void; expanded: boolean }) {
-  const { workspace, factory, paused, offline, command, open, busy, palette, notify } = useEditor()
+  const { workspace, factory, paused, offline, command, open, busy, palette, notify, chatting, navigate } =
+    useEditor()
   const viewer = useViewer(workspace.id)
   const { user } = useAuth()
   const canPause = user.owner || user.roles[workspace.id] === 'admin'
@@ -106,7 +109,9 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
   }
   return (
     <header>
-      <h1 className="sr-only">{factory.name || workspace.name} · Factory</h1>
+      <h1 className="sr-only">
+        {chatting ? 'Chat · ' + workspace.name : factory.name || workspace.name} · Factory
+      </h1>
       <picture className="brand">
         <source media="(max-width: 880px)" srcSet="/assets/mark-dark.svg" />
         <img src="/assets/factory-dark.svg" alt="Factory" />
@@ -115,48 +120,66 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
         <PanelLeft />
       </Icon>
       <WorkspaceMenu />
-      {factory.id && (
-        <>
-          <span className="slash">/</span>
-          {viewer ? (
-            <span className="factory-title">
-              <span>{factory.name}</span>
-            </span>
-          ) : (
-            <button
-              className="factory-title"
-              onClick={() => open({ kind: 'rename', item: 'factory', id: factory.id })}
-              title="Rename factory"
-            >
-              <span>{factory.name}</span>
-              <Pencil />
-            </button>
-          )}
-        </>
+      {chatting ? (
+        <span className="chat-caption">
+          <span className="slash">/</span>Chat
+        </span>
+      ) : (
+        factory.id && (
+          <>
+            <span className="slash">/</span>
+            {viewer ? (
+              <span className="factory-title">
+                <span>{factory.name}</span>
+              </span>
+            ) : (
+              <button
+                className="factory-title"
+                onClick={() => open({ kind: 'rename', item: 'factory', id: factory.id })}
+                title="Rename factory"
+              >
+                <span>{factory.name}</span>
+                <Pencil />
+              </button>
+            )}
+          </>
+        )
       )}
       <div className="header-end">
-        <Icon label="Commands" className="mobile-search" onClick={palette}>
-          <Search />
-        </Icon>
-        <div className="pause">
-          <span className={'lamp ' + (offline ? 'offline' : paused ? 'paused' : '')} />
-          <span role="status">{offline ? 'Offline' : paused ? 'Paused' : 'Live'}</span>
-          {canPause && (
-            <Icon
-              label={paused ? 'Resume workspace' : 'Pause workspace'}
-              disabled={busy || !!offline}
-              onClick={pause}
-            >
-              {paused ? <Play /> : <Pause />}
-            </Icon>
-          )}
-        </div>
-        {viewer ? (
-          <span className="viewer-badge">Read only</span>
-        ) : (
-          <button className="primary" disabled={!!offline || !canRun} onClick={() => open({ kind: 'run' })}>
-            <Plus /> New task
+        {chatting ? (
+          <button className="secondary canvas-link" onClick={() => navigate(workspace.id, factory.id)}>
+            <Workflow /> Canvas
           </button>
+        ) : (
+          <>
+            <Icon label="Commands" className="mobile-search" onClick={palette}>
+              <Search />
+            </Icon>
+            <div className="pause">
+              <span className={'lamp ' + (offline ? 'offline' : paused ? 'paused' : '')} />
+              <span role="status">{offline ? 'Offline' : paused ? 'Paused' : 'Live'}</span>
+              {canPause && (
+                <Icon
+                  label={paused ? 'Resume workspace' : 'Pause workspace'}
+                  disabled={busy || !!offline}
+                  onClick={pause}
+                >
+                  {paused ? <Play /> : <Pause />}
+                </Icon>
+              )}
+            </div>
+            {viewer ? (
+              <span className="viewer-badge">Read only</span>
+            ) : (
+              <button
+                className="primary"
+                disabled={!!offline || !canRun}
+                onClick={() => open({ kind: 'run' })}
+              >
+                <Plus /> New task
+              </button>
+            )}
+          </>
         )}
         <AccountMenu />
       </div>
@@ -165,20 +188,46 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
 }
 
 export function Sidebar({ hide }: { hide: () => void }) {
-  const { workspace, factory, panel, open, graph, switchFactory, palette, tasks, panTo } = useEditor()
+  const {
+    workspace,
+    factory,
+    panel,
+    open,
+    graph,
+    switchFactory,
+    palette,
+    tasks,
+    panTo,
+    chatting,
+    openChat,
+  } = useEditor()
+  const { user } = useAuth()
   const viewer = useViewer(workspace.id)
   const reviews = tasks.filter(needsAttention)
   return (
     <nav className="sidebar" aria-label="Workspace">
-      <div className="top-links">
-        <button onClick={palette} className="search" aria-keyshortcuts="Control+K Meta+K">
-          <Search />
-          Commands<kbd>{shortcut} K</kbd>
-        </button>
+      <div className={chatting ? 'top-links chat-links' : 'top-links'}>
+        {chatting ? (
+          <button className="nav-item" aria-current="page" onClick={() => openChat()}>
+            <MessageSquare />
+            <span>Chat</span>
+          </button>
+        ) : (
+          <button onClick={palette} className="search" aria-keyshortcuts="Control+K Meta+K">
+            <Search />
+            Commands<kbd>{shortcut} K</kbd>
+          </button>
+        )}
         <Icon label="Hide sidebar" onClick={hide}>
           <X />
         </Icon>
       </div>
+      {user.owner && !chatting && (
+        <button className="nav-item" onClick={() => openChat()}>
+          <MessageSquare />
+          <span>Chat</span>
+        </button>
+      )}
       <button
         className={'nav-item' + (panel?.kind === 'activity' ? ' current' : '')}
         onClick={() => open({ kind: 'activity' })}
@@ -207,7 +256,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
           <button
             key={f.id}
             className="nav-item"
-            aria-current={f.id === factory.id ? 'page' : undefined}
+            aria-current={!chatting && f.id === factory.id ? 'page' : undefined}
             onClick={() => switchFactory(f.id)}
           >
             <Factory />
@@ -248,7 +297,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
             </button>
           )
         })}
-        {factory.id && (
+        {!chatting && factory.id && (
           <>
             <div className="group-title">
               <h2>Agents</h2>
@@ -306,7 +355,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
 }
 
 export function Palette({ close }: { close: () => void }) {
-  const { workspace, factory, open, switchFactory, setTool } = useEditor()
+  const { workspace, factory, open, switchFactory, setTool, openChat } = useEditor()
   const { user } = useAuth()
   const viewer = useViewer(workspace.id)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -332,7 +381,11 @@ export function Palette({ close }: { close: () => void }) {
       ['Draw on canvas', Pencil, () => setTool('pen')],
     )
   if (!viewer) items.push(['New factory', Factory, () => open({ kind: 'create', item: 'factory' })])
-  if (user.owner) items.push(['New workspace', Layers, () => open({ kind: 'create', item: 'workspace' })])
+  if (user.owner)
+    items.push(
+      ['Chat', MessageSquare, () => openChat()],
+      ['New workspace', Layers, () => open({ kind: 'create', item: 'workspace' })],
+    )
   if (user.owner || user.roles[workspace.id] === 'admin')
     items.push([
       'Workspace settings',

@@ -3,6 +3,7 @@ import type {
   CanvasImage,
   Board,
   BoardRequest,
+  ChatRequest,
   Command,
   Config,
   ConfigInput,
@@ -235,6 +236,10 @@ export class Factory {
   /** Installs a local skill and configures the owner's MCP client. */
   installAgent(client: "codex" | "claude" | "t3", write = false) {
     return this.command({ action: "install_agent", client, write });
+  }
+
+  chat(workspace: string, request: ChatRequest) {
+    return this.command({action:"chat",workspace,request});
   }
 
   boardSync(request: BoardRequest) {

@@ -2,6 +2,9 @@
 mod access;
 pub mod agent_install;
 pub mod board_sync;
+pub mod chat;
+mod chat_plan;
+mod chat_provider;
 mod doctor;
 use crate::{
     engine::Sessions,
@@ -51,6 +54,10 @@ impl Template {
 pub enum Action {
     State,
     Connection,
+    Chat {
+        workspace: String,
+        request: Box<chat::Request>,
+    },
     BoardSync {
         request: Box<board_sync::Request>,
     },
@@ -297,6 +304,7 @@ impl Service {
             State => self.state(),
             InstallAgent { client, write } => self.install_agent(client, write),
             BoardSync { request } => self.board_sync(*request),
+            Chat { workspace, request } => self.chat(&workspace, *request, false),
             Connection => {
                 let executable = std::env::current_exe().map_err(err)?;
                 let safe_path = |p: &Path| {

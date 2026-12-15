@@ -59,7 +59,8 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  9 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 25
+            assert len(tools) == 26
+            assert call("chat", workspace="studio",request={"operation":"list"})["threads"] == []
             assert call("board_sync", request={"operation":"status"})["operation"] == "status"
             attempted = rpc("tools/call", {"name": "factory_invite", "arguments": {
                 "workspace": "studio", "email": "qa@example.org", "role": "viewer"}})

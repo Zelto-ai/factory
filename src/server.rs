@@ -69,7 +69,7 @@ async fn command(
     let Json(action) = body.map_err(|e| (e.status(), Json(json!({"error":e.body_text()}))))?;
     let result = if matches!(
         action,
-        Action::InstallAgent { .. } | Action::BoardSync { .. }
+        Action::InstallAgent { .. } | Action::BoardSync { .. } | Action::Chat { .. }
     ) {
         tokio::task::spawn_blocking(move || app.execute_as(&user, action))
             .await

@@ -1,3 +1,4 @@
+import { AgentGuide, AgentRuns } from './AgentRuns'
 import { AgentIcon, AvatarPicker } from './AgentIcon'
 import { readAvatar, saveAvatar } from './avatars'
 import { useEffect, useState } from 'react'
@@ -13,7 +14,7 @@ import { agentKey, removeStation } from './graph'
 import { Triggers } from './Triggers'
 import { needsAttention, taskTitle } from './Stations'
 
-const tabs = ['Settings', 'Boards', 'Triggers'] as const
+const tabs = ['Settings', 'Boards', 'Triggers', 'Runs'] as const
 
 export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string }) {
   const { factory, snapshot, workspace, change, open, notify, dirty, tasks, paused } = useEditor()
@@ -125,7 +126,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
           void save()
         }}
       >
-        <div className="tabs">
+        <div className="tabs agent-tabs">
           {tabs.map((t) => (
             <button type="button" key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
               {t}
@@ -133,6 +134,16 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
             </button>
           ))}
         </div>
+        {tab === 'Runs' ? (
+          <AgentRuns agent={agent} />
+        ) : (
+          <AgentGuide
+            key={agent.id}
+            agent={value}
+            go={setTab}
+            ready={!unconfigured && !missingT3 && (!local || authorized)}
+          />
+        )}
         {stale && (
           <p className="error" role="alert">
             The factory definition changed. Reopen this agent before saving.
@@ -341,10 +352,12 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
             owner={{ kind: 'agent', id: agent.id }}
           />
         </div>
-        <footer>
-          <span className="meta">{agent.id}</span>
-          <Submit disabled={cannotSave}>Save agent</Submit>
-        </footer>
+        {tab !== 'Runs' && (
+          <footer>
+            <span className="meta">{agent.id}</span>
+            <Submit disabled={cannotSave}>Save agent</Submit>
+          </footer>
+        )}
       </form>
     </Inspector>
   )

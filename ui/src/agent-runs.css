@@ -1,0 +1,97 @@
+.agent-guide {
+  margin: 14px 15px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  background: #102642;
+  border-radius: 10px;
+}
+.agent-guide summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 550;
+  color: #c4ddff;
+  cursor: pointer;
+}
+.agent-guide summary::after {
+  content: '+';
+  margin-left: auto;
+  font-size: 15px;
+}
+.agent-guide[open] summary::after {
+  content: '−';
+}
+.agent-path {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) 14px minmax(0, 1fr);
+  align-items: center;
+  gap: 3px;
+  margin: 13px 0 10px;
+}
+.agent-path button {
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  background: #193557;
+  border-radius: 7px;
+  padding: 9px 4px;
+  font-size: 11px;
+}
+.agent-path button:nth-child(3) {
+  background: #123b46;
+}
+.agent-path button svg {
+  color: #98c6ff;
+}
+.agent-path button:nth-child(3) svg {
+  color: #7df1ce;
+}
+.agent-path button small {
+  font-size: 10px;
+}
+.agent-path button span {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-path > svg {
+  width: 14px;
+  color: var(--soft);
+}
+.agent-guide p,
+.agent-runs .empty-list p {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+  color: var(--soft);
+}
+.agent-runs .row {
+  justify-content: space-between;
+}
+.agent-runs .queue-list button {
+  width: 100%;
+  gap: 6px;
+}
+.agent-runs .queue-list small {
+  grid-column: 1/-1;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.agent-runs .empty-list {
+  gap: 9px;
+  padding: 32px 12px;
+  text-align: center;
+}
+.agent-runs .empty-list strong {
+  color: white;
+}
+.tabs.agent-tabs {
+  padding-inline: 6px;
+}
+.tabs.agent-tabs button {
+  padding-inline: 3px;
+  gap: 3px;
+}

@@ -301,12 +301,14 @@ export function Triggers({
         )
       })}
       <div className="add-triggers">
-        {(Object.keys(kinds) as Trigger['kind'][]).map((kind) => (
-          <button type="button" key={kind} className="secondary" onClick={() => add(kind)}>
-            <Plus />
-            {kinds[kind].label}
-          </button>
-        ))}
+        {(Object.keys(kinds) as Trigger['kind'][])
+          .filter((kind) => owner.kind === 'board' || kind !== 'slack')
+          .map((kind) => (
+            <button type="button" key={kind} className="secondary" onClick={() => add(kind)}>
+              <Plus />
+              {kinds[kind].label}
+            </button>
+          ))}
       </div>
     </section>
   )

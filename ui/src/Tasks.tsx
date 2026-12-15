@@ -30,8 +30,8 @@ function timestamp(unix: number) {
     minute: '2-digit',
   })
 }
-function Queue({ tasks }: { tasks: Task[] }) {
-  const { open } = useEditor()
+export function Queue({ tasks, runs = false }: { tasks: Task[]; runs?: boolean }) {
+  const { open, workspace } = useEditor()
   return (
     <div className="queue-list">
       {tasks.map((task) => (
@@ -39,6 +39,14 @@ function Queue({ tasks }: { tasks: Task[] }) {
           <span className={'status ' + task.status}>{statusText[task.status]}</span>
           <time>{timestamp(task.updated)}</time>
           <span className="task-title">{taskTitle(task)}</span>
+          {runs && (
+            <small>
+              {task.board
+                ? '# ' + (workspace.boards.find((b) => b.id === task.board)?.name || task.board)
+                : 'Direct run'}
+              {task.attempt > 0 ? ' · Attempt ' + task.attempt : ''}
+            </small>
+          )}
         </button>
       ))}
       {!tasks.length && (

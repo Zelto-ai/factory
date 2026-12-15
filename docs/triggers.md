@@ -1,6 +1,6 @@
 # Start work on a timer or incoming event
 
-Open **Triggers** on either a board or an agent. Add a schedule, webhook or Slack source, configure it, then enable it. New canvas triggers start paused. Each ID must be unique across boards and agents in the workspace.
+Open **Triggers** on either a board or an agent. Add a schedule or webhook, configure it, then enable it. Add Slack sources on boards. New canvas triggers start paused. Each ID must be unique across boards and agents in the workspace.
 
 - **Board** creates an unassigned task, even when the queue has no available worker. The first eligible agent claims it. A shared board has one set of triggers across every factory where it appears.
 - **Agent** starts a task assigned to that agent even without an incoming board. Its output channels still apply their review rules.
@@ -93,7 +93,7 @@ Stop the local example with `kill "$server_pid"`. Unset the temporary credential
 
 ## Slack Events API
 
-Add a trigger under the intended agent. Use the actual Slack channel ID instead of its display name.
+Add a trigger under the intended board. Use the actual Slack channel ID instead of its display name.
 
 ```yaml
 triggers:

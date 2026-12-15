@@ -21,6 +21,7 @@ import {
   Trash2,
   Unplug,
 } from 'lucide-react'
+import { AgentRuns } from './AgentRuns'
 import { AgentPanel } from './AgentPanel'
 import { BoardTriggers } from './BoardTriggers'
 import type { Board, Factory, Named } from './api'
@@ -218,41 +219,56 @@ function TriggerSummary({ triggers = [], selected }: { triggers?: Trigger[]; sel
 }
 
 function AgentSummary({ agent, trigger }: { agent: Agent; trigger?: string }) {
+  const [runs, showRuns] = useState(false)
   const { factory, workspace, open } = useEditor()
   return (
     <Inspector title={agent.name} icon={<AgentIcon {...readAvatar(factory, agent.id)} />}>
-      <section>
-        <p>
-          {agent.provider} · {agent.enabled ? 'Enabled' : 'Paused'}
-        </p>
-        {agent.instructions && (
-          <div>
-            <h3>Instructions</h3>
-            <pre>{agent.instructions}</pre>
-          </div>
-        )}
-      </section>
-      {(['watches', 'outputs'] as const).map(
-        (key) =>
-          agent[key].length > 0 && (
-            <section key={key}>
-              <h3>{key === 'watches' ? 'Watches' : 'Sends work to'}</h3>
-              {agent[key].map((id) => (
-                <button className="resource" key={id} onClick={() => open({ kind: 'board', id })}>
-                  <Hash />
-                  {workspace.boards.find((board) => board.id === id)?.name || id}
-                  <ArrowUpRight />
-                </button>
-              ))}
-            </section>
-          ),
-      )}
-      {agent.triggers.length > 0 && (
+      <div className="tabs">
+        <button aria-pressed={!runs} onClick={() => showRuns(false)}>
+          Overview
+        </button>
+        <button aria-pressed={runs} onClick={() => showRuns(true)}>
+          Runs
+        </button>
+      </div>
+      {runs ? (
+        <AgentRuns agent={agent} />
+      ) : (
         <>
           <section>
-            <h3>Triggers</h3>
+            <p>
+              {agent.provider} · {agent.enabled ? 'Enabled' : 'Paused'}
+            </p>
+            {agent.instructions && (
+              <div>
+                <h3>Instructions</h3>
+                <pre>{agent.instructions}</pre>
+              </div>
+            )}
           </section>
-          <TriggerSummary triggers={agent.triggers} selected={trigger} />
+          {(['watches', 'outputs'] as const).map(
+            (key) =>
+              agent[key].length > 0 && (
+                <section key={key}>
+                  <h3>{key === 'watches' ? 'Watches' : 'Sends work to'}</h3>
+                  {agent[key].map((id) => (
+                    <button className="resource" key={id} onClick={() => open({ kind: 'board', id })}>
+                      <Hash />
+                      {workspace.boards.find((board) => board.id === id)?.name || id}
+                      <ArrowUpRight />
+                    </button>
+                  ))}
+                </section>
+              ),
+          )}
+          {agent.triggers.length > 0 && (
+            <>
+              <section>
+                <h3>Triggers</h3>
+              </section>
+              <TriggerSummary triggers={agent.triggers} selected={trigger} />
+            </>
+          )}
         </>
       )}
     </Inspector>

@@ -90,7 +90,7 @@ fn plan_answer(raw: &str) -> Result<String, String> {
 #[derive(Clone, Debug, Deserialize, JsonSchema, clap::Subcommand)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    /// Check local CLI sign-in and available models
+    /// Check host providers and available models
     Providers {},
     /// List this workspace's conversations
     List {},
@@ -101,7 +101,7 @@ pub enum Request {
         text: String,
         #[arg(long)]
         thread: Option<String>,
-        /// Chat provider (codex, claude or ollama). Claude Code requires FACTORY_CLAUDE=1 on your personal machine
+        /// Chat provider ID from chat providers (codex, claude, ollama, orca, antigravity, cursor, hermes, grok, openrouter or t3-connect)
         #[arg(long, default_value = "codex")]
         provider: String,
         #[arg(long, default_value = "default")]
@@ -305,6 +305,7 @@ impl Job {
                         &stop,
                     );
                 }
+                super::agent_connection::require(&self.project, &self.ws.id, &self.provider)?;
                 chat_provider::answer_with_effort(
                     &self.provider,
                     &self.model,
@@ -482,7 +483,7 @@ impl Service {
         let base = self.config()?;
         let ws = base.workspace(workspace)?;
         if matches!(request, Providers {}) {
-            let mut providers = chat_provider::providers()?;
+            let mut providers = chat_provider::providers(&self.connected_agents(workspace))?;
             let models = super::t3::chat_models(&self.path, workspace).unwrap_or_default();
             if !models.is_empty() {
                 providers.as_array_mut().ok_or("Invalid provider list.")?.push(json!({"id":"t3-connect","name":"T3 Code","models":models,"available":true,"detail":"Uses the T3 project and model selected in this workspace."}));
@@ -507,6 +508,7 @@ impl Service {
                     return Err("Choose a connected T3 project and model in this workspace.".into());
                 }
             } else {
+                super::agent_connection::require(&self.path, workspace, provider)?;
                 chat_provider::validate_selection(provider, model, effort.as_deref())?;
             }
             mode

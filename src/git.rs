@@ -3,6 +3,7 @@ use std::process::Command;
 
 fn git(args: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
+        .env_remove("OPENROUTER_API_KEY")
         .args(args)
         .output()
         .map_err(|e| e.to_string())?;

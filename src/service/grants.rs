@@ -1,6 +1,6 @@
 //! Local-model permissions belong to the operator's host, never to project YAML.
 //! A claim must match both the saved route and a still-live local SQLite lease.
-use super::Service;
+use super::{Service, chat_provider::agents};
 use crate::{
     model::{Agent, Config, Destination, Workspace},
     runtime::{Status, Task},
@@ -25,7 +25,13 @@ const STORAGE: &str = "Cannot verify the queue for this local agent.";
 type Result<T> = std::result::Result<T, String>;
 
 pub fn is_local(provider: &str) -> bool {
-    matches!(provider, "factory-codex" | "factory-ollama")
+    matches!(
+        provider,
+        "factory-codex" | "factory-ollama" | "factory-openrouter"
+    ) || provider
+        .strip_prefix("factory-")
+        .and_then(agents::agent_cli)
+        .is_some()
 }
 
 pub(super) fn needs_grant(a: &Agent) -> bool {
@@ -37,7 +43,7 @@ fn validate(ws: &Workspace, agent: &Agent) -> Result<()> {
         return Err("Enable the agent before authorizing it.".into());
     }
     if !is_local(&agent.provider) {
-        return Err("Select a local Codex or Ollama provider.".into());
+        return Err("Select a supported host provider.".into());
     }
     if agent.outputs.is_empty()
         || !agent
@@ -52,6 +58,10 @@ fn validate(ws: &Workspace, agent: &Agent) -> Result<()> {
         // execution verify membership in the installed CLI's actual catalog.
         if !super::chat_provider::valid_codex_id(&agent.model) {
             return Err("Choose a supported Codex model or default.".into());
+        }
+    } else if agent.provider != "factory-ollama" {
+        if !agents::valid_model(&agent.model) {
+            return Err("Choose a listed model or Orca agent.".into());
         }
     } else {
         let model = &agent.model;
@@ -81,14 +91,14 @@ struct Grant {
     through: i64,
 }
 
-struct Store {
-    directory: PathBuf,
+pub(super) struct Store {
+    pub(super) directory: PathBuf,
     db: PathBuf,
     identity: String,
 }
 
 impl Store {
-    fn host(project: &Path) -> Result<Self> {
+    pub(super) fn host(project: &Path) -> Result<Self> {
         let home = env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -140,7 +150,7 @@ impl Store {
             .map_err(|_| PRIVATE.into())
     }
 
-    fn private_dir(&self) -> Result<()> {
+    pub(super) fn private_dir(&self) -> Result<()> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -227,6 +237,17 @@ impl Store {
             ])
             .to_string(),
         );
+        // Disconnecting invalidates every grant for that workspace connection.
+        let fingerprint = if let Some(provider) = agent
+            .provider
+            .strip_prefix("factory-")
+            .and_then(super::agent_connection::Provider::from_id)
+        {
+            let generation = provider.generation(self, &ws.id).ok().flatten();
+            hash(json!([fingerprint, generation]).to_string())
+        } else {
+            fingerprint
+        };
         (fingerprint, triggers)
     }
 
@@ -443,7 +464,7 @@ impl Service {
         // Probe outside the edit lock. Revalidate the exact saved profile inside it.
         let local = is_local(&self.config()?.workspace(workspace)?.agent(agent)?.provider);
         let providers = if local {
-            super::chat_provider::providers()?
+            super::chat_provider::providers(&self.connected_agents(workspace))?
         } else {
             Value::Null
         };
@@ -454,6 +475,7 @@ impl Service {
         let worker = ws.agent(agent)?;
         validate(ws, worker)?;
         let id = worker.provider.trim_start_matches("factory-");
+        super::agent_connection::require(&self.path, workspace, id)?;
         let provider = providers
             .as_array()
             .and_then(|rows| rows.iter().find(|p| p["id"] == id))
@@ -557,6 +579,40 @@ mod tests {
         assert!(encoded.get("runtimeMode").is_none());
         encoded["runtimeMode"] = json!("not-a-mode");
         assert!(serde_json::from_value::<Agent>(encoded).is_err());
+    }
+
+    #[test]
+    fn workspace_connections_are_independent_and_reconnect_requires_new_consent() {
+        use super::super::agent_connection::Provider;
+        let (_root, store, mut cfg, _rt, _board) = fixture();
+        let ws = &mut cfg.workspaces[0];
+        ws.factories[1].agents[0].provider = "factory-cursor".into();
+        let cursor = Provider::Cursor;
+        cursor.connect(&store, &ws.id).unwrap();
+        assert!(cursor.generation(&store, "other").unwrap().is_none());
+        assert!(
+            Provider::Hermes
+                .generation(&store, &ws.id)
+                .unwrap()
+                .is_none()
+        );
+        let writer = ws.agent("writer").unwrap();
+        let fp = store.profile(ws, writer).0;
+        store.grant(ws, "writer", &fp, true).unwrap();
+        cursor.connect(&store, &ws.id).unwrap();
+        cursor.connect(&store, "other").unwrap();
+        assert_eq!(store.list(ws).unwrap()["agents"][0]["granted"], true);
+        cursor.disconnect(&store, &ws.id).unwrap();
+        cursor.disconnect(&store, &ws.id).unwrap();
+        assert_eq!(store.list(ws).unwrap()["agents"][0]["granted"], false);
+        assert!(cursor.generation(&store, "other").unwrap().is_some());
+        cursor.connect(&store, &ws.id).unwrap();
+        assert_eq!(store.list(ws).unwrap()["agents"][0]["granted"], false);
+        assert!(store.grant(ws, "writer", &fp, true).is_err());
+        store
+            .grant(ws, "writer", &store.profile(ws, writer).0, true)
+            .unwrap();
+        assert_eq!(store.list(ws).unwrap()["agents"][0]["granted"], true);
     }
 
     #[test]

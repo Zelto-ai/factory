@@ -69,7 +69,18 @@ test('private thread links are workspace-scoped, survive encoding and never open
 })
 
 test('workspace pages only carry their own parameters', () => {
-  for (const page of ['doctor', 'activity', 'members', 'settings', 'definition', 't3', 'updates']) {
+  for (const page of [
+    'doctor',
+    'activity',
+    'members',
+    'settings',
+    'definition',
+    't3',
+    'updates',
+    'cursor',
+    'orca',
+    'hermes',
+  ]) {
     const url = '#workspace=studio&page=' + page
     expect(
       selectionHash(selectionFromHash(url + '&factory=old&thread=private&channel=inbox', config)),

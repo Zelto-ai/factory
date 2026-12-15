@@ -278,6 +278,21 @@ await studio.setAgentAvatar("support", "archivist", null); // Reset to mint Gabl
 
 The exported `agentIcons` and `agentColors` list the presets. Custom colors accept six-digit hex values such as `#33cc99`. Appearance lives under the factory's `layout.agentAvatars`. Reset preserves unrelated metadata.
 
+## Cursor, Orca and Hermes
+
+Use the installation owner session and [enable the CLI on the host](../docs/chat-providers.md#use-orca-antigravity-cursor-or-hermes). Connections are specific to one project and workspace. The status reports whether the CLI is available and whether this workspace is connected. Orca lists installed agent IDs in `models`.
+
+```ts
+const studio = client.workspace("studio")
+const status = await studio.agentConnection("cursor")
+if (status.available && !status.connected) {
+  await studio.agentConnection("cursor", "connect")
+}
+const choices = await studio.agentConnection("cursor", "refresh")
+```
+
+Use `"orca"` or `"hermes"` for the other integrations. Each canvas agent still requires its own grant. Calling `await studio.agentConnection("cursor", "disconnect")` invalidates those grants and keeps existing chats.
+
 ## T3 Connect
 
 Use the installation owner session. A workspace can connect to several T3 accounts or machines. Choose a different name for each one, including when two accounts use the same endpoint. To start authorization, pass the MCP URL from T3 Connect and open the returned `authorizationUrl` privately in the owner’s browser.

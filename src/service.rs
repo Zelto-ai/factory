@@ -1,5 +1,6 @@
 //! All operator actions enter here, including those issued over stdio.
 mod access;
+pub mod agent_connection;
 pub mod agent_install;
 pub mod board_sync;
 pub mod chat;
@@ -28,6 +29,17 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
+
+#[derive(
+    Debug, Clone, Copy, clap::ValueEnum, serde::Deserialize, serde::Serialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionOperation {
+    Status,
+    Connect,
+    Refresh,
+    Disconnect,
+}
 
 /// Built-in starter projects. Only the first workspace is imported into an
 /// existing project. Initialization keeps the entire original YAML file.
@@ -114,6 +126,11 @@ pub enum Action {
         workspace: String,
         board: String,
         user: Option<String>,
+    },
+    AgentConnection {
+        workspace: String,
+        provider: agent_connection::Provider,
+        operation: ConnectionOperation,
     },
     T3 {
         workspace: String,
@@ -309,9 +326,7 @@ impl Service {
         };
         let sessions = session::load().map_err(err)?;
         if sessions.keys().any(|s| grants::is_local(s)) {
-            return Err(
-                "factory-codex and factory-ollama are reserved local model providers.".into(),
-            );
+            return Err("A session name conflicts with a reserved Factory model provider.".into());
         }
         if sessions.contains_key("mock") {
             return Err("The session name 'mock' is reserved.".into());
@@ -474,6 +489,11 @@ impl Service {
             BoardSync { request } => self.board_sync(*request),
             Update { request } => update::request(&self.path, request),
             Chat { workspace, request } => self.chat(&workspace, *request, false),
+            AgentConnection {
+                workspace,
+                provider,
+                operation,
+            } => self.agent_connection(&workspace, provider, operation),
             T3 {
                 workspace,
                 operation,

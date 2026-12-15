@@ -578,3 +578,25 @@
   top: 68px;
   bottom: auto;
 }
+.agent-connection-settings {
+  overflow-wrap: anywhere;
+}
+.agent-connection-settings h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.agent-connection-settings [data-ready='false'] {
+  color: var(--soft);
+}
+.agent-connection-settings details {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.agent-connection-settings summary {
+  cursor: pointer;
+}
+.agent-connection-settings details p {
+  margin: 10px 0;
+  line-height: 1.5;
+}

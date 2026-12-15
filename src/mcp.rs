@@ -68,6 +68,9 @@ fn description(name: &str) -> &'static str {
         "install_agent" => {
             "Install the Factory skill and connect a local MCP client. Changes user settings. Obtain explicit approval first. T3 requires separate project registration."
         }
+        "agent_connection" => {
+            "Check or manage a workspace connection to Cursor, Orca or Hermes on the Factory host. Obtain permission before connecting or disconnecting. Connecting enables chat. Canvas tasks still need a separate agent grant. Disconnecting invalidates those grants."
+        }
         "t3" => {
             "Manage T3 Connect MCP connections in one workspace. Status lists all connections with their environments, projects, providers and models. Specify connection by name for connect, refresh and disconnect. Without a name, refresh updates all and connect or disconnect targets default. Connect requires the owner’s MCP URL. Obtain permission before connect, refresh or disconnect. Keep authorization URLs private."
         }
@@ -81,7 +84,7 @@ fn description(name: &str) -> &'static str {
             "Read the Factory version and update status, check for a signed release, install it or set automatic updates to auto, notify or off. Installing finishes running tasks and restarts the server for every workspace. Obtain explicit approval before installing or changing the mode."
         }
         "chat" => {
-            "List and read private builder chats, discover providers, send a request, apply an exact proposal, cancel or delete. Send permission defaults to ask_first. Use plan_only for advice, auto_accept_edits for renames only, or auto_apply for eligible validated changes. Sending uses the local operator subscription or Ollama. Obtain explicit approval before sending, applying or deleting."
+            "List and read private builder chats, discover providers, send a request, apply an exact proposal, cancel or delete. Send permission defaults to ask_first. Use plan_only for advice, auto_accept_edits for renames only, or auto_apply for eligible validated changes. Sending uses the selected host provider or connected agent and may incur charges or invoke tools. Obtain explicit approval before sending, applying or deleting."
         }
         "agent_grants" => {
             "Read permission status and saved fingerprints for local models in a workspace."
@@ -228,12 +231,21 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 43);
+    assert_eq!(all.len(), 44);
     assert!(all.iter().any(|tool| tool.name == "factory_send_back"));
     assert!(
         !tools(true)
             .iter()
             .any(|tool| tool.name == "factory_send_back")
+    );
+    assert!(
+        all.iter()
+            .any(|tool| tool.name == "factory_agent_connection")
+    );
+    assert!(
+        !tools(true)
+            .iter()
+            .any(|tool| tool.name == "factory_agent_connection")
     );
     assert!(all.iter().any(|tool| tool.name == "factory_t3"));
     assert!(!tools(true).iter().any(|tool| tool.name == "factory_t3"));

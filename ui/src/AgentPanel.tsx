@@ -1,3 +1,4 @@
+import { agentProviderIcon, isConnection, isLocal, localProviders } from './providers'
 import { fingerprint } from './store'
 import { AgentGuide, AgentRuns } from './AgentRuns'
 import { AgentIcon, AvatarPicker } from './AgentIcon'
@@ -6,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, Hash, Play, Search, Trash2 } from 'lucide-react'
 import { useAuth } from './Auth'
 import { useT3Agent } from './T3Agent'
-import { LocalModel, isLocal, localProviders } from './LocalModel'
+import { LocalModel } from './LocalModel'
 import type { Agent } from './api'
 import './board-picker.css'
 import { Icon, Inspector, Submit, Toggle } from './controls'
@@ -22,6 +23,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   const [base, setBase] = useState(snapshot.config)
   const owner = useAuth().user.owner
   const [waiting, setWaiting] = useState(false)
+  const [readyConnection, setReadyConnection] = useState<string>()
   const [authorized, setAuthorized] = useState(false)
   const [value, setValue] = useState(agent)
   const [tab, setTab] = useState<(typeof tabs)[number]>(trigger ? 'Triggers' : 'Settings')
@@ -40,19 +42,22 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       value.provider,
     ]),
   ]
+  const providerIcon = agentProviderIcon(value.provider)
   const local = isLocal(value.provider)
   const unconfigured = value.provider === 'unconfigured'
   const t3 = useT3Agent(value, owner)
   const needsGrant = local
   const stale = base !== snapshot.config
-  const missingT3 = t3.active && !t3.ready
+  const connectedAgent = isConnection(value.provider.replace(/^factory-/, '')) && local
+  const missingConnection =
+    (t3.active && !t3.ready) || (connectedAgent && owner && readyConnection !== value.provider)
   const pausing =
-    agent.provider === 't3-connect' &&
+    agent.provider === value.provider &&
     !value.enabled &&
     agent.model === value.model &&
     agent.repo === value.repo &&
     agent.environment === value.environment
-  const cannotSave = !changed || stale || !value.name.trim() || (missingT3 && !pausing)
+  const cannotSave = !changed || stale || !value.name.trim() || (missingConnection && !pausing)
   useEffect(() => {
     if (waiting && stale) {
       if (!changed) setBase(snapshot.config)
@@ -108,7 +113,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       actions={
         <Icon
           label="Run once"
-          disabled={!agent.enabled || paused || changed || (needsGrant && !authorized) || missingT3}
+          disabled={!agent.enabled || paused || changed || (needsGrant && !authorized) || missingConnection}
           onClick={() =>
             open({
               kind: 'run',
@@ -143,7 +148,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
             key={agent.id}
             agent={value}
             go={setTab}
-            ready={!unconfigured && !missingT3 && (!needsGrant || authorized)}
+            ready={!unconfigured && !missingConnection && (!needsGrant || authorized)}
           />
         )}
         {stale && (
@@ -172,35 +177,52 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
           <AvatarPicker value={avatar} onChange={setAvatar} />
           <label>
             Provider
-            <select
-              aria-label="Provider"
-              value={value.provider}
-              onChange={(e) => {
-                const provider = e.target.value
-                const reset = provider === 't3-connect' || t3.active
-                update({
-                  provider,
-                  ...(reset ? { environment: '', repo: '', runtimeMode: undefined } : {}),
-                  ...(reset || local || isLocal(provider)
-                    ? { model: provider === 'factory-codex' ? 'default' : '' }
-                    : {}),
-                })
-              }}
-            >
-              {providers.map((name) => (
-                <option key={name} value={name} disabled={name === 'unconfigured' || name === 't3'}>
-                  {name === 'unconfigured'
-                    ? 'Choose provider'
-                    : name === 't3'
-                      ? 'Legacy local session'
-                      : name === 't3-connect'
-                        ? 'T3 Code'
-                        : isLocal(name)
-                          ? localProviders[name]
-                          : name}
-                </option>
-              ))}
-            </select>
+            <span className="provider-field">
+              {providerIcon && <img src={providerIcon} alt="" width={18} height={18} />}
+              <select
+                aria-label="Provider"
+                value={value.provider}
+                onChange={(e) => {
+                  const provider = e.target.value
+                  const reset = provider === 't3-connect' || t3.active
+                  update({
+                    provider,
+                    ...(reset ? { environment: '', repo: '', runtimeMode: undefined } : {}),
+                    ...(reset || local || isLocal(provider)
+                      ? {
+                          model:
+                            isLocal(provider) &&
+                            !['factory-ollama', 'factory-orca', 'factory-openrouter'].includes(provider)
+                              ? 'default'
+                              : '',
+                        }
+                      : {}),
+                  })
+                }}
+              >
+                {providers.map((name) => {
+                  const icon = agentProviderIcon(name)
+                  return (
+                    <option
+                      key={name}
+                      value={name}
+                      disabled={name === 'unconfigured' || name === 't3'}
+                      style={icon ? { backgroundImage: 'url(' + icon + ')' } : undefined}
+                    >
+                      {name === 'unconfigured'
+                        ? 'Choose provider'
+                        : name === 't3'
+                          ? 'Legacy local session'
+                          : name === 't3-connect'
+                            ? 'T3 Code'
+                            : isLocal(name)
+                              ? localProviders[name]
+                              : name}
+                    </option>
+                  )
+                })}
+              </select>
+            </span>
             <small>
               {value.provider === 'mock'
                 ? 'Local template. Use {{input}} for the task text.'
@@ -230,11 +252,12 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
               saved={!changed && !stale}
               update={update}
               onAccess={setAuthorized}
+              onReady={setReadyConnection}
             />
           )}
           <Toggle
             label="Agent enabled"
-            disabled={unconfigured || (missingT3 && !value.enabled)}
+            disabled={unconfigured || (missingConnection && !value.enabled)}
             checked={value.enabled}
             onChange={(enabled) => update({ enabled })}
           />

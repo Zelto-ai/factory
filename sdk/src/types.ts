@@ -439,9 +439,19 @@ export type ChatRequest =
     ));
 export type ChatThread = { id: string; title: string; updated: number; provider?: string; model?: string; status?: ChatTurn['status']; factory?: string };
 export type ChatTurn = {id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
-export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
+export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;runtimeMode?:T3RuntimeMode;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
+export type AgentConnectionProvider = "cursor" | "orca" | "hermes";
+export type AgentConnectionOperation = "status" | "connect" | "refresh" | "disconnect";
+export type AgentConnectionStatus = {
+  id: AgentConnectionProvider;
+  name: string;
+  connected: boolean;
+  available: boolean;
+  detail: string;
+  models: string[];
+};
 export type T3Request =
   | { operation: "status"; connection?: never; url?: never }
   /** Omit connection to refresh all connections in this workspace. */
@@ -487,6 +497,7 @@ export type T3Status = {
 export type T3Connection = T3Status;
 
 export type Command =
+  | { action: "agent_connection"; workspace: string; provider: AgentConnectionProvider; operation: AgentConnectionOperation }
   | ({ action: "t3"; workspace: string } & T3Request)
   | { action: "profile"; picture?: string; expected_account?: string }
   | {action:"agent_grants";workspace:string;base?:Workspace}
@@ -542,6 +553,7 @@ interface Results {
   agent_grants:AgentGrants;
   grant_agent:AgentGrants;
   revoke_agent:AgentGrants;
+  agent_connection: AgentConnectionStatus;
   t3: T3Status;
   chat: ChatState;
   board_sync: BoardResult;

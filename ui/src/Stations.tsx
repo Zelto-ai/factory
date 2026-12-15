@@ -1,3 +1,4 @@
+import { agentProviderIcon, isLocal, localProviders } from './providers'
 import { readAvatar } from './avatars'
 import { AgentIcon } from './AgentIcon'
 import { ImageNode } from './CanvasImage'
@@ -186,6 +187,13 @@ function TriggerBadge({ t, owner }: { t: Trigger; owner: TriggerOwner }) {
 function AgentDisc({ agent }: { agent: Agent }) {
   const { factory, panel, tasks, open, paused, workspace } = useEditor()
   const viewer = useViewer(workspace.id)
+  const providerIcon = agentProviderIcon(agent.provider)
+  const providerName =
+    agent.provider === 't3-connect'
+      ? 'T3 Code'
+      : isLocal(agent.provider)
+        ? localProviders[agent.provider]
+        : agent.provider
   const work = tasks.filter((t) => t.agent === agent.id)
   // An older failure stays in Runs after a later attempt succeeds.
   const attention =
@@ -225,15 +233,13 @@ function AgentDisc({ agent }: { agent: Agent }) {
         title={
           agent.provider === 'unconfigured'
             ? 'Choose provider in agent settings'
-            : agent.provider === 't3-connect'
-              ? 'Provider: T3 Code'
-              : 'Provider: ' + agent.provider
+            : 'Provider: ' + providerName
         }
       >
         {agent.provider === 'unconfigured' ? (
           'Set up'
-        ) : agent.provider === 't3-connect' ? (
-          <img alt="T3 Code" src="/assets/client-t3.png" width={28} height={28} />
+        ) : providerIcon ? (
+          <img alt={providerName} src={providerIcon} width={28} height={28} />
         ) : (
           agent.provider
         )}

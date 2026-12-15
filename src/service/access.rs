@@ -283,6 +283,7 @@ impl Service {
             }
             Connection
             | T3 { .. }
+            | AgentConnection { .. }
             | AgentGrants { .. }
             | GrantAgent { .. }
             | RevokeAgent { .. }

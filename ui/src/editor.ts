@@ -22,21 +22,13 @@ export type Panel =
   | { kind: 'help' }
 export type ReportPage = 'activity' | 'doctor'
 export type ActivityFilter = Status | 'attention' | 'delivered'
+export type SettingsPage =
+  'settings' | 'members' | 'definition' | 't3' | 'updates' | import('./providers').ConnectionId
 export type Selection = {
   workspace: string
   factory?: string
   status?: ActivityFilter
-  page?:
-    | ReportPage
-    | 'new'
-    | 'settings'
-    | 'members'
-    | 'definition'
-    | 't3'
-    | 'updates'
-    | 'team'
-    | 'chat'
-    | 'channels'
+  page?: ReportPage | 'new' | SettingsPage | 'team' | 'chat' | 'channels'
   channel?: string
   thread?: string
 }
@@ -55,8 +47,8 @@ export type Editor = ReturnType<typeof useFactory> & {
   open: (next?: Panel) => void
   caption?: string
   currentChannel?: string
-  settings?: 'settings' | 'members' | 'definition' | 't3' | 'updates'
-  openSettings: (page?: 'settings' | 'members' | 'definition' | 't3' | 'updates', ws?: string) => void
+  settings?: SettingsPage
+  openSettings: (page?: SettingsPage, ws?: string) => void
   report?: ReportPage
   activityStatus?: ActivityFilter
   openReport: (page: ReportPage, ws?: string, status?: ActivityFilter) => void

@@ -1,6 +1,9 @@
-//! Owner-only chat uses pinned CLI operations, never commands from a factory definition.
+//! Owner-only chat uses fixed provider operations, never commands from a factory definition.
 //! The caller supplies the conversation and owns cancellation. No CLI thread is resumed.
+pub(crate) mod agents;
 mod claude;
+mod openrouter;
+use agents::{AGENTS, agent_cli};
 
 use crate::engine::LIMIT;
 use serde_json::{Value, json};
@@ -174,9 +177,13 @@ impl Host {
             if let Some(home) = &self.codex_home {
                 cmd.env("CODEX_HOME", home);
             }
-        } else if program == "claude" {
-            cmd.env("HOME", self.home.as_ref().ok_or(FAILED)?)
-                .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false");
+        } else if matches!(program, "agent" | "claude")
+            || AGENTS.iter().any(|a| a.program == program)
+        {
+            cmd.env("HOME", self.home.as_ref().ok_or(FAILED)?);
+            if program == "claude" {
+                cmd.env("ENABLE_CLAUDEAI_MCP_SERVERS", "false");
+            }
             for key in ["USER", "LOGNAME", "SHELL", "LANG"] {
                 if let Some(value) = env::var_os(key) {
                     cmd.env(key, value);
@@ -295,12 +302,28 @@ impl Host {
         Ok(())
     }
 
-    async fn discover(&self, cwd: &Path) -> Result<Value, String> {
+    async fn discover(&self, cwd: &Path, connected: &[&str]) -> Result<Value, String> {
         let cancel = AtomicBool::new(false);
-        let (codex, ollama, claude) = tokio::join!(
+        let [orca, antigravity, cursor, hermes, grok] = AGENTS;
+        let connection = async |agent: agents::AgentCli| {
+            if connected.contains(&agent.id) {
+                let mut row = agent.discover(self, cwd, &cancel).await;
+                row["connected"] = json!(true);
+                row
+            } else {
+                Value::Null
+            }
+        };
+        let (codex, ollama, claude, orca, antigravity, cursor, hermes, grok, router) = tokio::join!(
             self.chatgpt(cwd, &cancel),
             self.local_models(cwd, &cancel),
-            self.claude_provider(cwd, &cancel)
+            self.claude_provider(cwd, &cancel),
+            connection(orca),
+            antigravity.discover(self, cwd, &cancel),
+            connection(cursor),
+            connection(hermes),
+            grok.discover(self, cwd, &cancel),
+            openrouter::discover(),
         );
         let catalog = if codex.is_ok() {
             self.models(cwd, &cancel).await
@@ -308,14 +331,22 @@ impl Host {
             catalog("")
         };
         let ids: Vec<_> = catalog.iter().map(|entry| &entry.id).collect();
-        Ok(json!([
-            {"id":"codex","name":"Codex","models":ids,"catalog":catalog,"available":codex.is_ok(),
-             "detail":codex.err().unwrap_or_else(||"Signed in with ChatGPT. Model access depends on your plan.".into())},
-            {"id":"ollama","name":"Ollama","available":ollama.is_ok(),
+        let mut providers = vec![
+            json!({"id":"codex","name":"Codex","models":ids,"catalog":catalog,"available":codex.is_ok(),
+             "detail":codex.err().unwrap_or_else(||"Signed in with ChatGPT. Model access depends on your plan.".into())}),
+            json!({"id":"ollama","name":"Ollama","available":ollama.is_ok(),
              "detail":ollama.as_ref().err().map(String::as_str).unwrap_or("Installed models on this host."),
-             "models":ollama.unwrap_or_default()},
-            claude
-        ]))
+             "models":ollama.unwrap_or_default()}),
+            claude,
+            orca,
+            antigravity,
+            cursor,
+            hermes,
+            grok,
+            router,
+        ];
+        providers.retain(|p| !p.is_null());
+        Ok(Value::Array(providers))
     }
 
     async fn reply(
@@ -331,6 +362,7 @@ impl Host {
             return Err("Enter a prompt up to 256 KiB.".into());
         }
         let answer = match provider {
+            "openrouter" => openrouter::reply(model, effort, prompt, cancel).await?,
             "codex" => {
                 self.check_model(cwd, model, effort, cancel).await?;
                 self.chatgpt(cwd, cancel).await?;
@@ -424,7 +456,12 @@ impl Host {
                 cmd.args(["run", model, "--nowordwrap", "--hidethinking"]);
                 run(cmd, Some(prompt), cancel, TURN).await?
             }
-            _ => return Err("Unknown chat provider.".into()),
+            id => {
+                agent_cli(id)
+                    .ok_or("Unknown chat provider.")?
+                    .reply(self, cwd, model, effort, prompt, cancel)
+                    .await?
+            }
         };
         if answer.len() > LIMIT {
             return Err(TOO_LONG.into());
@@ -451,6 +488,12 @@ async fn read(mut stream: impl AsyncRead + Unpin, limit: usize) -> Result<Vec<u8
         return Err(TOO_LONG.into());
     }
     Ok(bytes)
+}
+
+async fn cancelled(cancel: &AtomicBool) {
+    while !cancel.load(Ordering::Relaxed) {
+        sleep(Duration::from_millis(30)).await;
+    }
 }
 
 async fn run(
@@ -517,14 +560,9 @@ async fn run(
         }
         String::from_utf8(out).map_err(|_| FAILED.to_string())
     };
-    let stopped = async {
-        while !cancel.load(Ordering::Relaxed) {
-            sleep(Duration::from_millis(30)).await;
-        }
-    };
     let result = tokio::select! {
         value = timeout(deadline, exchange) => value.unwrap_or_else(|_| Err("Chat provider timed out.".into())),
-        _ = stopped => Err(CANCELLED.into()),
+        _ = cancelled(cancel) => Err(CANCELLED.into()),
     };
     if result.is_err() && child.id().is_some() {
         // npm launchers may have started a native CLI subprocess.
@@ -562,8 +600,15 @@ fn blocking<T: Send>(
     })
 }
 
-pub fn providers() -> Result<Value, String> {
-    blocking(|rt, cwd| rt.block_on(Host::current().discover(cwd)))
+pub(super) fn probe_agent(id: &str) -> Result<Value, String> {
+    let agent = agent_cli(id).ok_or("Unknown agent.")?;
+    blocking(|rt, cwd| {
+        Ok(rt.block_on(agent.discover(&Host::current(), cwd, &AtomicBool::new(false))))
+    })
+}
+
+pub fn providers(connected: &[&str]) -> Result<Value, String> {
+    blocking(|rt, cwd| rt.block_on(Host::current().discover(cwd, connected)))
 }
 
 // Validate explicit selections before persisting a pending turn. Check again
@@ -574,6 +619,7 @@ pub(super) fn validate_selection(
     effort: Option<&str>,
 ) -> Result<(), String> {
     match provider {
+        "openrouter" => blocking(|rt, _| rt.block_on(openrouter::check(model, effort))),
         "codex" if effort.is_none() && MODELS.contains(&model) => Ok(()),
         "codex" => blocking(|rt, cwd| {
             rt.block_on(Host::current().check_model(cwd, model, effort, &AtomicBool::new(false)))
@@ -583,7 +629,19 @@ pub(super) fn validate_selection(
         }),
         "ollama" if effort.is_some() => Err(INVALID_EFFORT.into()),
         "ollama" if !model.is_empty() && model.len() <= 160 => Ok(()),
-        _ => Err("Choose a valid chat provider and model.".into()),
+        id => {
+            let agent = agent_cli(id).ok_or("Choose a valid chat provider and model.")?;
+            blocking(|rt, cwd| {
+                rt.block_on(agent.check(
+                    &Host::current(),
+                    cwd,
+                    model,
+                    effort,
+                    &AtomicBool::new(false),
+                ))
+                .map(|_| ())
+            })
+        }
     }
 }
 
@@ -689,7 +747,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"Draft"}}'
 echo '{"type":"turn.completed"}'
 "#,
         );
-        let provider = &host.discover(cwd).await.unwrap()[0];
+        let provider = &host.discover(cwd, &[]).await.unwrap()[0];
         let models = provider["models"].as_array().unwrap();
         assert_eq!(models[0], "default");
         assert_eq!(models.len(), MODELS.len() + 2);
@@ -786,7 +844,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"Final answ
 echo '{"type":"turn.completed"}'
 "#,
         );
-        assert_eq!(host.discover(cwd).await.unwrap()[0]["available"], true);
+        assert_eq!(host.discover(cwd, &[]).await.unwrap()[0]["available"], true);
         assert_eq!(
             host.reply(cwd, "codex", "default", None, "private prompt", &cancel)
                 .await
@@ -812,7 +870,7 @@ echo '{"type":"turn.completed"}'
 echo "Logged in using an API key - private" >&2
 "#,
         );
-        let list = host.discover(cwd).await.unwrap();
+        let list = host.discover(cwd, &[]).await.unwrap();
         assert_eq!(list[0]["available"], false);
         assert!(!list.to_string().contains("private"));
         let denied = host
@@ -852,7 +910,7 @@ fi
         );
         let cancel = AtomicBool::new(false);
         assert_eq!(
-            host.discover(cwd).await.unwrap()[1]["models"],
+            host.discover(cwd, &[]).await.unwrap()[1]["models"],
             json!(["example:latest"])
         );
         assert_eq!(

@@ -1,3 +1,4 @@
+import { connectionIds, isConnection } from './providers'
 import { statusText, type Config } from './api'
 import type { ActivityFilter, Selection } from './editor'
 
@@ -23,6 +24,7 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
     page === 'doctor' ||
     page === 'members' ||
     page === 'definition' ||
+    isConnection(page) ||
     page === 't3' ||
     page === 'updates' ||
     page === 'settings'
@@ -61,6 +63,7 @@ export function selectionHash(selection: Selection) {
       'definition',
       't3',
       'updates',
+      ...connectionIds,
     ].includes(selection.page ?? '') &&
     selection.factory !== undefined
   )

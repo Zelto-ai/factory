@@ -13,7 +13,9 @@ import {
   X,
 } from 'lucide-react'
 import { request, type Workspace, type Template } from './api'
-import { useEditor } from './editor'
+import { useEditor, type SettingsPage } from './editor'
+import { AgentConnectionSettings } from './AgentConnectionSettings'
+import { connectionNames, connectionIds, isConnection, chatProviderIcon } from './providers'
 import { useAuth } from './Auth'
 import { uniqueId } from './graph'
 import { describe } from './store'
@@ -24,7 +26,7 @@ import { DefinitionPanel } from './DefinitionPanel'
 import { WorkspaceTeam } from './WorkspaceTeam'
 import './workspace-page.css'
 
-export type WorkspacePageMode = 'new' | 'settings' | 'members' | 'team' | 'definition' | 't3' | 'updates'
+export type WorkspacePageMode = 'new' | 'team' | SettingsPage
 const starters = [
   ['blank', 'Blank', 'An empty canvas for your own boards and agents.', CirclePlus],
   ['content', 'Content', 'Turn a topic into a brief and a script ready to record.', Clapperboard],
@@ -58,7 +60,8 @@ export function WorkspacePage({
   const definition = mode === 'definition'
   const t3 = mode === 't3'
   const updates = mode === 'updates'
-  const settings = t3 || updates || mode === 'settings' || mode === 'members' || definition
+  const connection = isConnection(mode)
+  const settings = connection || t3 || updates || mode === 'settings' || mode === 'members' || definition
   const [base, setBase] = useState(snapshot.config)
   const original = base.workspaces.find((w) => w.id === workspace.id) ?? workspace
   const [name, setName] = useState(creating ? initialName : workspace.name)
@@ -88,10 +91,10 @@ export function WorkspacePage({
           ? 'Name your workspace'
           : 'Workspace settings'
   useEffect(() => {
-    if (definition || t3 || updates) return
+    if (definition || t3 || updates || connection) return
     dirty(changed)
     return () => dirty(false)
-  }, [changed, dirty, definition, t3, updates])
+  }, [changed, dirty, definition, t3, updates, connection])
   useEffect(() => {
     if (!settings) document.title = title + ' · Factory'
     document.querySelector<HTMLElement>('.setup-content h1')?.focus()
@@ -141,10 +144,10 @@ export function WorkspacePage({
       setPending(false)
     }
   }
-  if ((!allowed && !definition) || ((t3 || updates) && !user.owner))
+  if ((!allowed && !definition) || ((t3 || updates || connection) && !user.owner))
     return (
       <div className="loading">
-        <h1>{t3 || updates ? 'Owner access required' : 'Administrator access required'}</h1>
+        <h1>{t3 || updates || connection ? 'Owner access required' : 'Administrator access required'}</h1>
         <button className="secondary" onClick={close}>
           Return to workspace
         </button>
@@ -190,6 +193,16 @@ export function WorkspacePage({
                   <img width="16" height="16" alt="" src="/assets/client-t3.png" /> T3 Code
                 </button>
               )}
+              {user.owner &&
+                connectionIds.map((id) => (
+                  <button
+                    key={id}
+                    aria-current={mode === id ? 'page' : undefined}
+                    onClick={() => openSettings(id)}
+                  >
+                    <img width="16" height="16" alt="" src={chatProviderIcon(id)} /> {connectionNames[id]}
+                  </button>
+                ))}
               {user.owner && (
                 <button aria-current={updates ? 'page' : undefined} onClick={() => openSettings('updates')}>
                   <ArrowUpCircle /> Updates
@@ -222,7 +235,9 @@ export function WorkspacePage({
         >
           <X />
         </button>
-        {t3 ? (
+        {connection ? (
+          <AgentConnectionSettings key={JSON.stringify([workspace.id, mode])} provider={mode} />
+        ) : t3 ? (
           <T3Settings />
         ) : updates ? (
           <Updates />

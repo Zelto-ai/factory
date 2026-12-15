@@ -237,6 +237,11 @@ test(
     const stop = { operation: "stop", ...key };
     await assert.rejects(owner.listener(status), { status: 401 });
     const initial = await owner.setup(ownerAccount);
+    const hermes = await owner.workspace("test").agentConnection("hermes");
+    assert.equal(hermes.connected, false);
+    assert.equal(hermes.available, false);
+    await assert.rejects(owner.agentConnection("test", "hermes", "connect"), /FACTORY_HERMES/);
+    await assert.rejects(owner.agentConnection("missing", "cursor"), /workspace/i);
     const t3 = await owner.t3("test");
     assert.equal(t3.connected, false);
     assert.deepEqual(t3.environments, []);
@@ -289,6 +294,8 @@ test(
     await assert.rejects(member.boardSync({operation:"inspector_stop"}), {status:403});
     await assert.rejects(member.boardSync({operation:"inspector", local:true}), {status:403});
     await assert.rejects(member.connection(), { status: 403 });
+    await assert.rejects(member.workspace("test").agentConnection("cursor"), { status: 403 });
+    await assert.rejects(member.workspace("test").agentConnection("orca", "connect"), { status: 403 });
     await assert.rejects(member.workspace("test").t3(), { status: 403 });
     await assert.rejects(member.workspace("test").t3({ operation: "disconnect", connection: "Studio Mac" }), { status: 403 });
     assert.deepEqual(

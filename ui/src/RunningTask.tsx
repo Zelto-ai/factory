@@ -1,9 +1,9 @@
+import { agentProviderIcon, isLocal, localProviders } from './providers'
 import { useEffect, useState } from 'react'
 import type { Agent, Task } from './api'
 import { useAuth } from './Auth'
 import { CopyText } from './controls'
 import { useEditor } from './editor'
-import { isLocal, localProviders } from './LocalModel'
 import { useT3Agent, runtimeModes } from './T3Agent'
 import './running-task.css'
 
@@ -37,6 +37,7 @@ export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
     [targetThread.environmentId, targetThread.threadId].every((id) => /^[a-zA-Z0-9_:-]+$/.test(id))
       ? 't3-thread://v2/' + targetThread.environmentId + '/' + targetThread.threadId
       : undefined
+  const providerIcon = agentProviderIcon(agent.provider)
   const provider = active
     ? 'T3 Code'
     : isLocal(agent.provider)
@@ -56,7 +57,7 @@ export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
   const title = `Factory ${task.agent} · ${task.id} · ${task.attempt}`
   const rows = [
     ['Started', new Date(start * 1000).toLocaleTimeString()],
-    ['Model', model],
+    [agent.provider === 'factory-orca' ? 'Orca agent' : 'Model', model],
     ['Approval', active ? runtimeModes[agent.runtimeMode ?? 'approval-required'].label : ''],
     ['Environment', target.environment?.name || agent.environment],
     ['Repository', target.project?.name || agent.repo],
@@ -66,7 +67,7 @@ export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
     <div className="running-task" role="region" aria-label="Run details">
       <div className="row apart">
         <strong>
-          {active && <img src="/assets/client-t3.png" alt="" width={20} height={20} />}
+          {providerIcon && <img src={providerIcon} alt="" width={20} height={20} />}
           {provider}
         </strong>
         <Elapsed start={start} />

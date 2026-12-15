@@ -58,6 +58,13 @@ enum Command {
     },
     /// Revoke local model access for future tasks
     RevokeAgent { agent: String },
+    /// Check or manage a workspace connection to a CLI on the Factory host
+    AgentConnection {
+        #[arg(value_enum)]
+        provider: factory::service::agent_connection::Provider,
+        #[arg(value_enum, default_value = "status")]
+        operation: factory::service::ConnectionOperation,
+    },
     /// Manage this workspace's T3 Connect MCP connections and inspect available settings
     T3 {
         #[arg(value_enum, default_value = "status")]
@@ -91,7 +98,7 @@ enum Command {
         #[command(subcommand)]
         command: image::Image,
     },
-    /// Open the original factory.json pipeline editor on port 4141
+    /// Open the original factory.json pipeline editor
     Legacy,
     /// Serve Factory tools over MCP stdio (use serve separately for background workers)
     Mcp {
@@ -101,8 +108,9 @@ enum Command {
     },
     /// Serve the local API, signed hooks, schedules and workers
     Serve {
-        #[arg(long, default_value_t = 4141)]
-        port: u16,
+        /// Override the port in ~/.config/factory/port (default 4141)
+        #[arg(long)]
+        port: Option<u16>,
         #[arg(long,default_value_t=2,value_parser=clap::value_parser!(u8).range(1..=32))]
         workers: u8,
         /// Disable account checks for a trusted, single-user local instance
@@ -466,12 +474,16 @@ async fn execute(cli: &Cli) -> Output {
             workers,
             local_no_auth,
         } => {
+            let port = match port {
+                Some(port) => *port,
+                None => crate::local_port().map_err(|e| e.to_string())?,
+            };
             let launch = Launch {
-                port: *port,
+                port,
                 workers: *workers,
                 local_no_auth: *local_no_auth,
             };
-            let listener = crate::server::bind(*port).await?;
+            let listener = crate::server::bind(port).await?;
             let served = async {
                 update::begin(&cli.config)?;
                 let service = Service::open(&cli.config)?;
@@ -791,6 +803,36 @@ async fn execute(cli: &Cli) -> Output {
             };
             if let Some(action) = permission {
                 return Ok((Service::execute_at(&cli.config, action)?, String::new()));
+            }
+            if let Command::AgentConnection {
+                provider,
+                operation,
+            } = &cli.command
+            {
+                let value = Service::execute_at(
+                    &cli.config,
+                    Action::AgentConnection {
+                        workspace: ws.id.clone(),
+                        provider: *provider,
+                        operation: *operation,
+                    },
+                )?;
+                let state = if value["connected"] == false {
+                    "disconnected"
+                } else if value["available"] == true {
+                    "connected"
+                } else {
+                    "unavailable"
+                };
+                let mut text = format!(
+                    "{} · {state}\n{}",
+                    value["name"].as_str().unwrap_or_default(),
+                    value["detail"].as_str().unwrap_or_default()
+                );
+                for model in value["models"].as_array().into_iter().flatten() {
+                    text.push_str(&format!("\n  {}", model.as_str().unwrap_or_default()));
+                }
+                return Ok((value, text));
             }
             if let Command::T3 {
                 operation,

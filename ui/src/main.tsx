@@ -525,6 +525,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
             ) : channels ? (
               <>
                 <ChannelRoom
+                  key={workspace.id}
                   drafts={drafts}
                   channel={selection.channel}
                   thread={selection.thread}

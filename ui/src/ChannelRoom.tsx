@@ -449,13 +449,20 @@ export function ChannelRoom({
   hide: () => void
   inert: boolean
 }) {
-  const { workspace, tasks, open, factory, openChannels, panel } = useEditor()
+  const { workspace, tasks, open, openChannels, panel } = useEditor()
   const { user } = useAuth()
   const viewer = useViewer(workspace.id)
   const { subscriptions } = useContext(InboxContext)
   const [revision, bump] = useState(0)
   const [unread, counts] = useState<Record<string, number>>({})
   const [folded, fold] = useState(false)
+  const [search, setSearch] = useState('')
+  const query = search.trim().replace(/^#/, '').toLowerCase()
+  function addChannel() {
+    setSearch('')
+    fold(false)
+    open({ kind: 'create', item: 'board' })
+  }
   const selected = channel ?? workspace.boards[0]?.id
   const board = workspace.boards.find((b) => b.id === selected)
   const index = queues.findIndex((_, i) => selected === '!' + i)
@@ -464,9 +471,9 @@ export function ChannelRoom({
   const pending = tasks.filter(actionable)
   const assigned = pending.filter((t) => t.assignee === user.id).length
   const available = pending.filter((t) => !t.assignee).length
-  const order = [...workspace.boards].sort(
-    (a, b) => Number(!!subscriptions?.includes(b.id)) - Number(!!subscriptions?.includes(a.id)),
-  )
+  const order = workspace.boards
+    .filter((b) => b.name.toLowerCase().includes(query) || b.id.includes(query))
+    .sort((a, b) => Number(!!subscriptions?.includes(b.id)) - Number(!!subscriptions?.includes(a.id)))
   const shared = board && {
     board,
     drafts,
@@ -508,20 +515,47 @@ export function ChannelRoom({
                 <ChevronDown />
                 Channels
               </button>
-              {!viewer && factory.id && (
-                <Icon label="Add channel" onClick={() => open({ kind: 'create', item: 'board' })}>
+              {!viewer && (
+                <Icon label="Add channel" onClick={addChannel}>
                   <Plus />
                 </Icon>
               )}
             </div>
+            {!folded && workspace.boards.length > 0 && (
+              <div className="room-search">
+                <Search />
+                <input
+                  type="search"
+                  aria-label="Find a channel"
+                  placeholder="Find a channel"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return
+                    if (event.key === 'Escape' && search) {
+                      event.preventDefault()
+                      setSearch('')
+                    }
+                    if (event.key === 'Enter' && query && order.length === 1) {
+                      setSearch('')
+                      pick(order[0].id)
+                    }
+                  }}
+                />
+              </div>
+            )}
             <div className="sidebar-scroll">
+              {!folded && query && !order.length && <p className="no-channels">No matching channels</p>}
               {!folded &&
                 order.map((b) => (
                   <button
                     key={b.id}
                     className="room-nav"
                     aria-current={board?.id === b.id ? 'page' : undefined}
-                    onClick={() => pick(b.id)}
+                    onClick={() => {
+                      setSearch('')
+                      pick(b.id)
+                    }}
                   >
                     <Hash />
                     <span>{b.name}</span>
@@ -569,18 +603,9 @@ export function ChannelRoom({
                 </button>
               ) : (
                 !viewer && (
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      open(
-                        factory.id
-                          ? { kind: 'create', item: 'board' }
-                          : { kind: 'create', item: 'factory' },
-                      )
-                    }
-                  >
+                  <button className="primary" onClick={addChannel}>
                     <Plus />
-                    {factory.id ? 'Add channel' : 'Create a factory'}
+                    Create first channel
                   </button>
                 )
               )}

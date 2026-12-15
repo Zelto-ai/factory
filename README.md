@@ -7,9 +7,9 @@
 
 Build teams of agents and people that pick up work from shared boards. You can draw a factory, edit its YAML in Git, or give a coding agent the tools to build it for you. The same Rust engine runs all three.
 
-[![The Research factory on the canvas, from Topics through the Researcher to Approved briefs](https://raw.githubusercontent.com/Zelto-ai/factory/fc2fdacf9011682908dbba227cdcf7dc3909537b/gate-desktop.png)](https://raw.githubusercontent.com/Zelto-ai/factory/fc2fdacf9011682908dbba227cdcf7dc3909537b/gate-content.mp4)
+[![The Research factory on the canvas, from Topics through the Researcher to Approved briefs](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run-research.png)](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run.mp4)
 
-[Watch a topic become a script](https://raw.githubusercontent.com/Zelto-ai/factory/fc2fdacf9011682908dbba227cdcf7dc3909537b/gate-content.mp4) · [Read the content starter](examples/content/factory.yaml) · [Build a factory with an agent](docs/agents.md)
+[Watch a topic become a script](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run.mp4) · [Read the content starter](examples/content/factory.yaml) · [Build a factory with an agent](docs/agents.md)
 
 ## Install the preview
 
@@ -25,6 +25,20 @@ factory serve
 
 Open the loopback URL printed by Factory, then create your owner account. The executable includes the editor. Each project keeps its own settings, users and history.
 
+## Make your first script
+
+The content starter runs offline with two template agents. You can try the complete handoff without connecting a model.
+
+1. Open **Factories → Research**. Click **+** on **Topics**, enter “How a two-person team plans a launch in 15 minutes” and choose **Add task**.
+2. Open **Channels → Available**. Pick up the **Approved briefs** task and open it under **Assigned to me**. Replace the template in **Review draft** with your brief, then choose **Approve and release**.
+3. Return to **Available** and do the same for **Ready to record**. In **Factories → Script**, open the queued result to read your script. Nothing publishes automatically.
+
+[Watch both reviews](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run.mp4) · [Connect a model to write original drafts](docs/local-agents.md)
+
+### Who writes the draft?
+
+Choose an agent on the canvas and look under **Provider**. With **manual**, a person writes the answer. With **mock**, Factory inserts the input into a template. To generate a draft with Codex or Ollama, [authorize the agent on the worker machine](docs/local-agents.md). A review on the output channel lets someone decide whether to pass that draft along.
+
 ## Start in Chat
 
 Choose a provider and model in the composer. Use your existing Codex CLI sign-in with ChatGPT, [enable Claude Code on your personal machine](docs/chat-providers.md#use-claude-code-on-your-personal-machine), or [set up a local Ollama model](docs/chat-providers.md#use-ollama-locally). Try “Build a podcast factory with an episode ideas board, an outline writer and a human review step.” Review the proposed changes, request a revision, then choose **Approve** and **Open canvas**. No model is required to edit the canvas directly.
@@ -33,7 +47,7 @@ Choose a provider and model in the composer. Use your existing Codex CLI sign-in
 
 [Watch a real Codex turn from prompt to canvas](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat.mp4) · [Chat access, history and commands](docs/chat-providers.md)
 
-## Try it on the canvas
+## Try the support example from source
 
 Use stable Rust and Node 24. From the repository root, build the editor before compiling the binary.
 
@@ -42,7 +56,7 @@ Use stable Rust and Node 24. From the repository root, build the editor before c
 cargo run --locked -- serve
 ```
 
-Open [127.0.0.1:4141](http://127.0.0.1:4141). The starter uses local mock agents. It requires no account or credentials.
+Open [127.0.0.1:4141](http://127.0.0.1:4141). Create the local owner account and choose **Factories**. The support example uses mock agents and needs no external credentials.
 
 1. Choose **New task** in Customer support and enter “CSV exports skip the last row.”
 2. Open [Channels](docs/channels.md), pick up the draft on **Approved specs** and look under **Assigned to me**. Edit the text and choose **Approve and release**.
@@ -60,11 +74,11 @@ The binary embeds the Vite assets at compile time. Rebuild the UI and then Cargo
 
 ## Share reviews with your team
 
-Open **Channels** to post messages, share images, reply in threads, pick up available work, see tasks assigned to you or check team assignments. Choose a channel under **Workspace channels** to require approval and subscribe teammates. [Set up a review channel](docs/channels.md) or [open Vercel Board](docs/board-inspector.md).
+Open **Channels** to post messages, share images, reply in threads, pick up available work, see tasks assigned to you or check team assignments. Use **Find a channel** to filter by name or ID. Open the channel gear to manage reviews and subscriptions. [Set up a review channel](docs/channels.md) or [open Vercel Board](docs/board-inspector.md).
 
 ## Set up your workspace
 
-On first launch, create the owner account. Open **New workspace** to choose a logo and a starter, then create private invitation links for other users. In the account menu, upload a [personal picture](docs/accounts.md#your-profile-picture) for channel messages and team lists. [Accounts and workspace access](docs/accounts.md) explains roles, local connectivity and storage. Each installation has its own accounts.
+Open **New workspace** to choose a logo and a starter, then create private invitation links for other users. Open **Settings → Definition** to validate or save your workspace JSON. In the account menu, upload a [personal picture](docs/accounts.md#your-profile-picture) for channel messages and team lists. [Accounts and workspace access](docs/accounts.md) explains roles, local connectivity and storage. Each installation has its own accounts.
 
 ## Start a content factory
 

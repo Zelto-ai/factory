@@ -261,7 +261,7 @@ esac
             DISABLED
         );
         host.claude = true;
-        let row = &host.discover(cwd).await.unwrap()[2];
+        let row = &host.discover(cwd, &[]).await.unwrap()[2];
         assert_eq!(row["id"], "claude");
         assert_eq!(row["accountLabel"], "Claude Max");
         assert_eq!(row["available"], true);

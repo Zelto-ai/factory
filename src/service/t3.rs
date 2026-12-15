@@ -1,4 +1,5 @@
 //! Workspace-scoped T3 Connect client. The worker never reads a token from YAML.
+pub use super::ConnectionOperation as Operation;
 use crate::{model::Agent, runtime::Task};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -7,16 +8,6 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
-#[derive(
-    Debug, Clone, Copy, clap::ValueEnum, serde::Deserialize, serde::Serialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum Operation {
-    Status,
-    Connect,
-    Refresh,
-    Disconnect,
-}
 const HELPER: &str = concat!(
     include_str!("../../integrations/t3/discover.mjs"),
     "\n",
@@ -192,6 +183,7 @@ fn command() -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .env_remove("NODE_OPTIONS")
+        .env_remove("OPENROUTER_API_KEY")
         .env_remove("NODE_PATH");
     c
 }

@@ -1,6 +1,6 @@
 # Chat providers
 
-Workspace chat runs a CLI on the Factory host under the account that started Factory. Only the project owner can use it. An agent on the canvas has its own provider setting. Connecting a coding client over [MCP](agents.md) is separate.
+Workspace chat uses a CLI, a connected T3 project or the OpenRouter API on the Factory host. Only the project owner can use it. An agent on the canvas has its own provider setting. Connecting a coding client over [MCP](agents.md) is separate.
 
 ## Use Codex with ChatGPT
 
@@ -58,6 +58,66 @@ FACTORY_OLLAMA=1 factory serve
 ```
 
 The pull downloads model files. Factory itself lists installed models only when enabled. It connects to `127.0.0.1:11434`, ignores custom hosts and excludes cloud tags and remote entries. It checks the installed list again before sending a prompt. Choose a model that supports text generation. Avoid image and audio paths in your conversation because the Ollama CLI can interpret them as file attachments. Factory rejects prompts containing potential attachments.
+
+## Use Orca, Antigravity, Cursor or Hermes
+
+Install the CLI and sign in as the OS user running Factory. Enable only the tools you trust in the environment of the server and any separate workers. Restart those processes after changing settings. For Antigravity, choose **Refresh models** in Chat. For Cursor, Orca or Hermes, open **Settings** in the intended workspace, choose the integration and select **Connect**. Only the installation owner can do this. **Refresh** checks the host and reloads its choices. The chat picker shows connected, available integrations. On the canvas choose the provider, select a model or Orca agent, save and authorize the agent for new tasks.
+
+Connections live under the operator’s home directory, scoped to the project and workspace. Existing installations must connect each integration once and reauthorize its canvas agents. No YAML changes are required. Disconnecting keeps chat history, blocks new messages and invalidates canvas grants. Reconnecting restores chat access. Changing the configured Orca worktree requires a new connection.
+
+These integrations use the host CLI and its login. T3 uses a separate MCP server. No remote URL or credentials are accepted for the CLI connections. A successful capability check means the CLI supports the requested operation. The provider can still reject a request if you need to sign in or lack access to a model.
+
+| Provider | Host setting | Chat ID | Canvas provider | What to choose |
+| --- | --- | --- | --- | --- |
+| [Orca](https://orca.dev/docs/cli/reference) | `FACTORY_ORCA=1` and `FACTORY_ORCA_WORKTREE` | `orca` | `factory-orca` | An installed Orca agent with Chat UI enabled |
+| [Antigravity](https://antigravity.google/docs/cli/headless/) | `FACTORY_ANTIGRAVITY=1` | `antigravity` | `factory-antigravity` | A model for `agy` |
+| [Cursor](https://forum.cursor.com/t/agent-p-without-force-modifies-txt-files/149583) | `FACTORY_CURSOR=1` | `cursor` | `factory-cursor` | A model for Cursor Agent in Ask mode |
+| [Hermes](https://github.com/NousResearch/hermes-agent) | `FACTORY_HERMES=1` | `hermes` | `factory-hermes` | A model for Hermes Agent in safe mode |
+
+For example, start a server with Hermes and Cursor enabled.
+
+```sh
+export FACTORY_HERMES=1 FACTORY_CURSOR=1
+factory agent-connection hermes connect -w studio
+factory agent-connection cursor connect -w studio
+factory chat providers -w studio --json
+factory serve
+```
+
+Use `factory agent-connection cursor -w studio` for status. Replace `connect` with `refresh` or `disconnect` to recheck or remove access. MCP exposes `factory_agent_connection` with `workspace`, `provider` and `operation`. Use the same OS user and host environment for all clients and workers.
+
+For Cursor, Hermes and Antigravity, `default` lets the CLI choose. To limit the allowed model IDs, set `FACTORY_CURSOR_MODELS`, `FACTORY_HERMES_MODELS` or `FACTORY_ANTIGRAVITY_MODELS` to a comma-separated list. Include `default` only if you want that option. Omit reasoning effort. Hermes runs with `--safe-mode --toolsets none`, so personal model settings may be ignored. Cursor needs a recent `cursor-agent` (or `agent`) with Ask mode and sandbox support. Antigravity needs sandbox and streaming JSON input and output.
+
+For Orca, start the Orca runtime, register its CLI (`orca-ide` on Linux), and set `FACTORY_ORCA_WORKTREE` to an absolute path already open in Orca. Use a dedicated worktree with restrictive tool permissions. Factory lists installed agents there. Each request opens a separate chat with the chosen agent and its default model. Factory sends the prompt only after confirming that a structured chat opened. It waits up to 120 seconds for the matching turn and rejects shared or shortened replies. A failed, cancelled or timed-out request can leave a tab or running task in Orca. Inspect that tab before retrying.
+
+**Check the provider's tool permissions before enabling it.** Workspace context and task data can leave your machine, consume paid credits or appear in provider history. An agent can use tools allowed by its host before Factory reviews the output. The permission menu in Chat controls proposed Factory edits only. Cursor and Orca receive the prompt as a process argument, visible to local process inspection, with a 120 KiB limit. Antigravity and Hermes receive it on standard input.
+
+Use `factory chat send -w studio --provider hermes --model default "Suggest a review step"` for an owner chat. The same IDs work in `client.chat("studio", { operation: "providers" })` and the `factory_chat` MCP tool with `operation: "send"`. For a workflow, [authorize the saved canvas agent](local-agents.md) separately.
+
+## Use Grok or OpenRouter
+
+These providers work in owner chat and on the canvas. Enable them on the host that runs Factory and on any separate worker. Use the same settings for CLI and MCP processes. Run `factory chat providers -w studio --json` to check availability, then refresh the model picker.
+
+| Provider | Host setting | Chat ID | Canvas provider | Model |
+| --- | --- | --- | --- | --- |
+| Grok | `FACTORY_GROK=1` | `grok` | `factory-grok` | `default` or a configured model ID |
+| OpenRouter | `FACTORY_OPENROUTER=1` | `openrouter` | `factory-openrouter` | A listed ID such as `openrouter/auto` or `openrouter/free` |
+
+### Grok
+
+Install and sign in to the [Grok CLI](https://docs.grok.com/build/cli/reference) as the account running Factory. Check that `grok --help` works on the host. Factory uses [single-prompt mode](https://docs.grok.com/build/cli/headless-scripting) in a temporary directory with the read-only sandbox, one turn, memory, web search and subagents disabled, and restrictions on built-in tools. It never requests automatic approval. Grok can retain the session. The prompt is a process argument visible to local process inspection and is limited to 120 KiB. The CLI uses its saved login.
+
+Set `FACTORY_GROK_MODELS` to a comma-separated allowlist of model IDs to customize the picker. Include `default` to let Grok choose. Restart Factory after changing host settings.
+
+### OpenRouter
+
+Use an [OpenRouter API key](https://openrouter.ai/keys) with an appropriate spending limit. Supply it via the server's `OPENROUTER_API_KEY` environment variable or a private file at `~/.config/zelto-factory/openrouter.key` containing just the key. On macOS and Linux, give the file mode `0600`. The environment variable takes precedence. Keep the key out of YAML, chat messages and repository files.
+
+Factory fetches [public model IDs](https://openrouter.ai/api/v1/models) that support text input and output and caches them for five minutes. To restrict usage and skip the catalog request, set `FACTORY_OPENROUTER_MODELS` to a comma-separated list such as `openrouter/free,openrouter/auto`. A listing does not verify account access. Choose an explicit model ID in the CLI, SDK or MCP and omit reasoning effort. The automatic router can select a different model on successive requests.
+
+Factory sends the prompt to [OpenRouter Chat Completions](https://openrouter.ai/docs/api/reference/overview). OpenRouter forwards it to a model provider. Each call may spend credits. A cancellation can stop local waiting after the provider already received the request. Factory accepts completed assistant text only and never executes returned tool calls.
+
+After configuring either provider, save the canvas agent, connect reviewed output channels and [authorize it on the host](local-agents.md) before submitting a new task. Chat uses separate owner permissions.
 
 ## Limits
 

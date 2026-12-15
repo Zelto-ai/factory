@@ -140,6 +140,12 @@ type Command =
   | { action: 'agent_grants'; workspace: string; base: Workspace }
   | { action: 'grant_agent'; workspace: string; agent: string; fingerprint: string; confirm: true }
   | { action: 'revoke_agent'; workspace: string; agent: string }
+  | {
+      action: 'agent_connection'
+      workspace: string
+      provider: import('./providers').ConnectionId
+      operation: 'status' | 'connect' | 'refresh' | 'disconnect'
+    }
   | { action: 't3'; workspace: string; connection?: string; operation: 'status' | 'refresh' | 'disconnect' }
   | { action: 't3'; workspace: string; connection?: string; operation: 'connect'; url: string }
   | { action: 'connection' }

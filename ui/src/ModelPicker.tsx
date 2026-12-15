@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Cpu, Gauge, LockKeyhole, RefreshCw, Search, Star, X } from 'lucide-react'
+import { chatProviderIcon } from './providers'
 import { shortT3Model } from './t3'
 import type { ChatProvider } from './chat-api'
 import './model-picker.css'
@@ -25,6 +26,7 @@ function modelName(provider: ChatProvider, model: string) {
       ? [target.model, target.provider, target.project, target.environment].join(' · ')
       : shortT3Model(model)
   }
+  if (provider.id === 'orca') return 'Orca · ' + model
   if (model === 'default') return provider.name + ' default'
   const name = provider.catalog?.find((m) => m.id === model)?.name || model
   return name.replace(/^gpt-/, 'GPT-')
@@ -37,9 +39,8 @@ const effortNames: Record<string, string> = {
   max: 'Max',
 }
 export function ProviderIcon({ id }: { id: string }) {
-  if (id === 't3-connect') return <img src="/assets/client-t3.png" alt="" />
-  if (id === 'claude') return <img src="/assets/client-claude.png" alt="" />
-  return id === 'codex' ? <img src="/assets/client-codex.png" alt="" /> : <Cpu aria-hidden="true" />
+  const src = chatProviderIcon(id)
+  return src ? <img src={src} alt="" /> : <Cpu aria-hidden="true" />
 }
 function providerRank(id: string) {
   return id === 'codex' ? 0 : id === 'claude' ? 1 : 2
@@ -47,7 +48,8 @@ function providerRank(id: string) {
 function providerLabel(provider?: ChatProvider) {
   if (!provider?.available) return 'Unavailable'
   if (provider.accountLabel) return provider.accountLabel
-  if (provider.id === 't3-connect') return 'Workspace connection'
+  if (provider.id === 't3-connect' || provider.connected) return 'Workspace connection'
+  if (provider.id === 'openrouter') return 'OpenRouter API'
   if (provider.id === 'codex') return 'ChatGPT'
   if (provider.id === 'claude') return 'Claude login'
   return 'On this host'
@@ -164,7 +166,9 @@ function PickerDialog({
       const height = view?.height ?? innerHeight
       const mobile = width < 560
       const size = Math.min(mobile ? width - 16 : expanded && width >= 680 ? 612 : 438, width - 16)
-      const h = Math.min(mobile ? 444 : 388, height - 20)
+      // Include Favorites and every provider when the viewport has room.
+      const railHeight = 40 * (providers.length + 1) + 16
+      const h = Math.min(Math.max(mobile ? 444 : 388, railHeight + 90), height - 20)
       el.style.width = size + 'px'
       el.style.height = h + 'px'
       el.style.left = (view?.offsetLeft || 0) + Math.max(8, Math.min(rect.left, width - size - 8)) + 'px'
@@ -184,7 +188,10 @@ function PickerDialog({
       window.removeEventListener('resize', position)
       window.visualViewport?.removeEventListener('resize', position)
     }
-  }, [anchor, expanded])
+  }, [anchor, expanded, providers.length])
+  useLayoutEffect(() => {
+    dialog.current?.querySelector('nav [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [tab, searching])
   useLayoutEffect(() => {
     dialog.current?.querySelector('[data-cursor=true]')?.scrollIntoView({ block: 'nearest' })
   }, [active?.key, tab, search])

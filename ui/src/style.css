@@ -1248,6 +1248,61 @@ select:focus-visible {
 select {
   cursor: pointer;
 }
+.provider-field {
+  position: relative;
+}
+.provider-field img {
+  position: absolute;
+  pointer-events: none;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+}
+.provider-field img,
+.agent-path img {
+  border-radius: 4px;
+}
+.provider-field img + select {
+  padding-left: 36px;
+}
+@supports (appearance: base-select) {
+  .provider-field select,
+  .provider-field select::picker(select) {
+    appearance: base-select;
+  }
+  .provider-field select {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .provider-field select::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--edge);
+    border-radius: 9px;
+    background: var(--panel);
+    color: var(--ink);
+    box-shadow: 0 8px 24px #02081166;
+  }
+  .provider-field option {
+    padding: 7px 10px 7px 34px;
+    background-repeat: no-repeat;
+    background-position: 9px center;
+    background-size: 18px;
+    border-radius: 5px;
+  }
+  .provider-field option:checked {
+    background-color: var(--active);
+  }
+  .provider-field option:is(:hover, :focus-visible) {
+    background-color: var(--raised);
+  }
+  .provider-field option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--mint);
+  }
+}
 .panel-body label.toggle {
   position: relative;
   flex-direction: row-reverse;

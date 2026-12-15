@@ -14,6 +14,7 @@ import {
   Workflow,
   X,
 } from 'lucide-react'
+import { isConnection, connectionNames } from './providers'
 import { withT3Targets, shortT3Model } from './t3'
 import { useAuth } from './Auth'
 import { useEditor } from './editor'
@@ -44,6 +45,7 @@ type Props = {
   selectThread: (id?: string) => void
   openCanvas: (id?: string) => void
 }
+
 type Preference = { provider: string; model: string; effort?: string }
 function preference(key: string): Preference | undefined {
   try {
@@ -188,9 +190,9 @@ function OwnerChat({
   openCanvas,
   storageKey,
 }: Props & { storageKey: string }) {
-  const { workspace, factory, refresh, notify, dirty: editorDirty } = useEditor()
+  const { workspace, factory, refresh, notify, openSettings, dirty: editorDirty } = useEditor()
   const dirty = canvas?.dirty ?? editorDirty
-  const [providers, setProviders] = useState<ChatProvider[]>()
+  const [allProviders, setProviders] = useState<ChatProvider[]>()
   const [providerError, setProviderError] = useState('')
   const [reload, setReload] = useState(0)
   const [choice, choose] = useState(() => preference(storageKey))
@@ -246,9 +248,25 @@ function OwnerChat({
     if (savedId) void refresh()
   }, [savedId, refresh])
   const [threadChoice, setThreadChoice] = useState<{ id: string; model: string; effort?: string }>()
+  // Existing threads keep their provider even when it is hidden from new chats.
+  const providers = allProviders?.filter((p) => !isConnection(p.id) || (p.connected && p.available))
   const pinned = turns[0]?.provider
-  const provider = pinned
-    ? providers?.find((p) => p.id === pinned)
+  const disconnected =
+    isConnection(pinned) && allProviders && !providers?.some((p) => p.id === pinned) ? pinned : undefined
+  const provider: ChatProvider | undefined = pinned
+    ? (allProviders?.find((p) => p.id === pinned) ??
+      (disconnected
+        ? {
+            id: disconnected,
+            name: connectionNames[disconnected],
+            available: false,
+            models: [],
+            detail:
+              'Reconnect ' +
+              connectionNames[disconnected] +
+              ' in workspace settings to continue this chat.',
+          }
+        : undefined))
     : providers?.find((p) => p.id === choice?.provider) ||
       providers?.find((p) => p.available && p.id === 'codex') ||
       providers?.find((p) => p.available) ||
@@ -637,7 +655,7 @@ function OwnerChat({
                     model={model}
                     effort={effort}
                     choose={remember}
-                    disabled={busy || loading || !!pending}
+                    disabled={busy || loading || !!pending || !!disconnected}
                     locked={!!thread}
                     storageKey={storageKey}
                     refresh={() => setReload((n) => n + 1)}
@@ -676,6 +694,11 @@ function OwnerChat({
                         : provider?.detail) ||
                       'To get started, install Codex CLI and run codex login on the Factory host.'}
                   </p>
+                  {disconnected && (
+                    <button className="link" onClick={() => openSettings(disconnected)}>
+                      {connectionNames[disconnected]} connection settings
+                    </button>
+                  )}
                   <button className="link" onClick={() => setReload((n) => n + 1)}>
                     Refresh providers
                   </button>

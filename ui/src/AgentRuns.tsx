@@ -1,3 +1,4 @@
+import { agentProviderIcon, isLocal, localProviders } from './providers'
 import { useState } from 'react'
 import { ArrowRight, CirclePlay, Inbox, Send, Workflow, Zap } from 'lucide-react'
 import type { Agent } from './api'
@@ -24,6 +25,7 @@ export function AgentGuide({
   const from =
     boardName(inputs) ||
     (triggers.length ? (triggers.length === 1 ? triggers[0].kind : 'Triggers') : 'Run once')
+  const providerIcon = agentProviderIcon(agent.provider)
   const worker =
     agent.provider === 'unconfigured'
       ? 'Choose provider'
@@ -31,7 +33,9 @@ export function AgentGuide({
         ? 'T3 Code'
         : agent.provider === 'mock'
           ? 'Template'
-          : agent.provider.replace('factory-', '')
+          : isLocal(agent.provider)
+            ? localProviders[agent.provider].split(' · ')[0]
+            : agent.provider
   const to = boardName(agent.outputs) || 'Runs only'
   return (
     <details
@@ -50,7 +54,7 @@ export function AgentGuide({
         </button>
         <ArrowRight />
         <button type="button" title={worker} onClick={() => go('Settings')}>
-          <Workflow />
+          {providerIcon ? <img width={16} height={16} src={providerIcon} alt="" /> : <Workflow />}
           <small>Work</small>
           <span>{worker}</span>
         </button>

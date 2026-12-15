@@ -262,7 +262,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
         (panel?.kind === 'board' ||
           panel?.kind === 'agent' ||
           panel?.kind === 'wire' ||
-          (panel?.kind === 'create' && panel.item !== 'workspace'))
+          (panel?.kind === 'create' && !channels && (panel.item === 'board' || panel.item === 'agent')))
       ) {
         for (const [key, p] of Object.entries(graph.locations)) {
           if (!key.startsWith('annotation:') && !f.layout?.positions?.[key]) position(f, key, p)
@@ -285,11 +285,13 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   }
 
   function nextPosition() {
-    const canvas = root.current!.querySelector('.canvas')!.getBoundingClientRect()
-    const center = flow.screenToFlowPosition({
-      x: canvas.x + canvas.width / 2,
-      y: canvas.y + canvas.height / 2,
-    })
+    const canvas = root.current?.querySelector('.canvas')?.getBoundingClientRect()
+    const center = canvas
+      ? flow.screenToFlowPosition({
+          x: canvas.x + canvas.width / 2,
+          y: canvas.y + canvas.height / 2,
+        })
+      : { x: 0, y: 0 }
     const locations = Object.values(graph.locations)
     const free = (x: number, y: number) =>
       locations.every((p) => Math.abs(x - p.x) > 270 || Math.abs(y - p.y) > 240)

@@ -31,6 +31,7 @@ import {
   agentKey,
   annotationKey,
   boardKey,
+  connected,
   editWire,
   peers,
   position,
@@ -90,7 +91,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   }, [dirty, edited])
   async function submit(existing?: Board) {
     if (panel.item === 'workspace') return
-    const point = panel.kind === 'create' && panel.at ? panel.at : nextPosition()
+    const placement = () => (panel.kind === 'create' && panel.at ? panel.at : nextPosition())
     const label = name.trim()
     const item = panel.item
     const ok = await change((f, ws) => {
@@ -101,7 +102,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
         ws.factories.push(newFactory(id, label))
       } else if (item === 'board') {
         if (!existing) ws.boards.push({ name: label, id })
-        position(f, boardKey(existing?.id || id), point)
+        if (!channels) position(f, boardKey(existing?.id || id), placement())
       } else {
         f.agents.push({
           id,
@@ -117,7 +118,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
           triggers: [],
         })
         saveAvatar(f, id, avatar, { create: true })
-        position(f, agentKey(id), point)
+        position(f, agentKey(id), placement())
       }
     }, base)
     if (!ok) return
@@ -170,7 +171,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
           </Submit>
         </section>
       </form>
-      {panel.kind === 'create' && panel.item === 'board' && available.length > 0 && (
+      {!channels && panel.kind === 'create' && panel.item === 'board' && available.length > 0 && (
         <section>
           <h3>Use a workspace board</h3>
           <p>Connect {factory.name} to a queue shared with other factories.</p>
@@ -272,24 +273,30 @@ function BoardPanel({
 }) {
   const { user } = useAuth()
   const owner = user.owner
-  const { workspace, factory, open, graph, change, nextPosition, switchFactory, panTo } = useEditor()
+  const { workspace, factory, open, graph, change, nextPosition, switchFactory, panTo, channels } =
+    useEditor()
   const viewer = useViewer(workspace.id)
   const key = boardKey(board.id)
   const visible = graph.nodes.has(key)
+  const wired = connected(factory, board.id)
   const shared = peers(workspace, board.id, factory.id)
   async function toggle() {
     if (
       visible &&
+      wired &&
       !window.confirm(
-        'Remove this board and its connections from ' +
+        'Disconnect all watches and outputs for ' +
+          board.name +
+          ' in ' +
           factory.name +
-          '? The workspace board and tasks will remain.',
+          ' and remove it from this canvas? The workspace board, tasks and other factories will remain.',
       )
     )
       return
     const ok = await change((f) => (visible ? removeStation(f, key) : position(f, key, nextPosition())))
     if (ok) {
       if (visible) open()
+      else if (channels) switchFactory(factory.id)
       else panTo(key)
     }
   }
@@ -351,7 +358,7 @@ function BoardPanel({
             <section>
               <button className="secondary" onClick={toggle}>
                 <Plus />
-                Add to canvas
+                {channels ? 'Add to ' + factory.name : 'Add to canvas'}
               </button>
             </section>
           )}
@@ -375,7 +382,15 @@ function BoardPanel({
           {!viewer && visible && (
             <section>
               <button className="danger subtle" onClick={toggle}>
-                <Trash2 /> Remove from canvas
+                {wired ? (
+                  <>
+                    <Unplug /> Disconnect and remove from canvas
+                  </>
+                ) : (
+                  <>
+                    <Trash2 /> Remove from canvas
+                  </>
+                )}
               </button>
             </section>
           )}

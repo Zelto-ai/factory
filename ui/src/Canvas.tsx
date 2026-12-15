@@ -1,4 +1,5 @@
 import { Shift } from './AgentIcon'
+import { useCanvasDrop } from './placement'
 import { useImageImport } from './CanvasImage'
 import { useAuth, useViewer } from './Auth'
 import { useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
@@ -247,6 +248,7 @@ export function Canvas({
     if (panel || tool !== 'select') show(undefined)
   }, [panel, tool])
   const images = useImageImport(!viewer && !!factory.id && !inert)
+  const drop = useCanvasDrop(!viewer && !!factory.id && !inert && !images.processing)
   const flow = useReactFlow()
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>()
   // Controlled nodes keep their measured size across polls and panel changes.
@@ -353,6 +355,7 @@ export function Canvas({
   return (
     <div
       {...images.events}
+      {...drop.events}
       inert={inert}
       className={'canvas tool-' + tool}
       aria-label="Factory canvas"
@@ -372,6 +375,11 @@ export function Canvas({
       }}
     >
       {images.input}
+      {drop.hint && (
+        <div className="station-drop" role="status">
+          <span>{drop.hint}</span>
+        </div>
+      )}
       {images.dropping && (
         <div role="status" className="image-drop">
           Drop an image here
@@ -469,7 +477,11 @@ export function Canvas({
             </button>
           ) : (
             <>
-              <p>Add a board, then connect it to an agent.</p>
+              <p>
+                {workspace.boards.length
+                  ? 'Add a workspace board from the sidebar or start with a new one.'
+                  : 'Add a board, then connect it to an agent.'}
+              </p>
               <button className="primary" onClick={() => open({ kind: 'create', item: 'board' })}>
                 <Hash /> Add board
               </button>

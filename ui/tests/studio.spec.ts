@@ -731,6 +731,9 @@ test('viewers can inspect existing images without import or edit controls', asyn
   )
   await p.reload()
   await expect(p.getByText('Read only')).toBeVisible()
+  await expect(p.locator('.sidebar [draggable=true]')).toHaveCount(0)
+  await expect(button(p, 'Add Resolved to canvas')).toHaveCount(0)
+  await expect(button(p, 'Focus Spec writer on canvas')).toHaveCount(1)
   await expect(button(p, 'Add image')).toHaveCount(0)
   await expect(p.getByLabel('Canvas image file')).toHaveCount(0)
   await expect(button(p, 'Resize image')).toHaveCount(0)
@@ -1151,4 +1154,190 @@ test('phone section menu reaches all workspace pages without horizontal overflow
   }
   await button(p, 'Members').click()
   await expect(p.getByRole('heading', { name: 'Members', exact: true })).toBeVisible()
+})
+
+async function currentWorkspace(page: Page) {
+  const res = await page.request.get(new URL('/api/v1/state', page.url()).href)
+  return (await res.json()).config.workspaces[0]
+}
+
+test('sidebar places a shared board, focuses it and preserves the existing inspector and undo', async ({
+  studio: p,
+}) => {
+  const before = await currentWorkspace(p)
+  const node = p.getByTestId('rf__node-board:resolved')
+  const add = button(p, 'Add Resolved to canvas')
+  await expect(node).toHaveCount(0)
+  await p.locator('.sidebar').getByRole('button', { name: 'Resolved', exact: true }).click()
+  await expect(inspector(p).getByRole('button', { name: 'Add to canvas' })).toBeVisible()
+  await button(p, 'Close panel').click()
+  await add.press('Enter')
+  await expect(node).toBeVisible()
+  await expect(inspector(p)).toHaveCount(0)
+  await expect(add).toHaveCount(0)
+  await button(p, 'Focus Resolved on canvas').click()
+  await expect(node).toHaveCount(1)
+  const after = await currentWorkspace(p)
+  expect(after.boards).toEqual(before.boards)
+  expect(after.factories[1]).toEqual(before.factories[1])
+  expect(after.factories[0].agents).toEqual(before.factories[0].agents)
+  expect(after.factories[0].layout.positions['board:resolved']).toBeTruthy()
+  await button(p, 'Undo').click()
+  await expect(add).toBeVisible()
+  expect(await currentWorkspace(p)).toEqual(before)
+  await button(p, 'Redo').click()
+  await expect(node).toBeVisible()
+  await p.reload()
+  await expect(node).toBeVisible()
+  await p.locator('.sidebar').getByRole('button', { name: 'Resolved', exact: true }).click()
+  await expect(inspector(p).getByRole('button', { name: 'Remove from canvas' })).toBeVisible()
+})
+
+test('sidebar drops existing stations at the pointer across zoom levels without duplicating them', async ({
+  studio: p,
+}) => {
+  const before = await currentWorkspace(p)
+  const canvas = p.locator('.canvas')
+  const box = (await canvas.boundingBox())!
+  const center = async (key: string) => {
+    const rect = await p.getByTestId('rf__node-' + key).boundingBox()
+    if (!rect) return null
+    return {
+      x: Math.round(rect.x + rect.width / 2 - box.x),
+      y: Math.round(rect.y + rect.height / 2 - box.y),
+    }
+  }
+  await button(p, 'Zoom out').click()
+  for (const [name, key, x, y] of [
+    ['Resolved', 'board:resolved', 350, 190],
+    ['Spec writer', 'agent:writer', 650, 210],
+    ['Resolved', 'board:resolved', 875, 320],
+  ] as const) {
+    await p
+      .locator('.sidebar')
+      .getByRole('button', { name, exact: true })
+      .dragTo(canvas, { targetPosition: { x, y }, steps: 12 })
+    await expect
+      .poll(async () => {
+        const point = await center(key)
+        return point ? Math.hypot(point.x - x, point.y - y) : Infinity
+      })
+      .toBeLessThan(3)
+    await expect(p.getByTestId('rf__node-' + key)).toHaveCount(1)
+    await expect(inspector(p)).toHaveCount(0)
+  }
+  const after = await currentWorkspace(p)
+  expect(after.boards).toEqual(before.boards)
+  expect(after.factories[0].agents).toEqual(before.factories[0].agents)
+  expect(after.factories[1]).toEqual(before.factories[1])
+  await button(p, 'Undo').click()
+  await expect.poll(async () => (await center('board:resolved'))?.x).toBeCloseTo(350, -1)
+  await button(p, 'Undo').click()
+  await expect
+    .poll(async () => (await currentWorkspace(p)).factories[0].layout.positions['agent:writer'])
+    .toEqual({ x: 360, y: 0 })
+  await button(p, 'Undo').click()
+  await expect(button(p, 'Add Resolved to canvas')).toBeVisible()
+  expect(await currentWorkspace(p)).toEqual(before)
+})
+
+test('sidebar creation handles open an anchored form and protect unsaved edits', async ({ studio: p }) => {
+  const before = await currentWorkspace(p)
+  const canvas = p.locator('.canvas')
+  await button(p, 'New agent').dragTo(canvas, { targetPosition: { x: 625, y: 240 }, steps: 14 })
+  await expect(inspector(p)).toHaveAccessibleName('New agent')
+  await inspector(p).getByLabel('Name', { exact: true }).fill('Draft assistant')
+  await button(p, 'Add Resolved to canvas').click()
+  await expect(p.getByRole('alert')).toContainText('Save the open panel')
+  await expect(inspector(p).getByLabel('Name', { exact: true })).toHaveValue('Draft assistant')
+  expect(await currentWorkspace(p)).toEqual(before)
+  await button(p, 'Dismiss').click()
+  await button(p, 'Create agent').click()
+  await expect(p.getByTestId('rf__node-agent:draft-assistant')).toBeVisible()
+  await button(p, 'Close panel').click()
+  await button(p, 'New board').dragTo(canvas, { targetPosition: { x: 630, y: 530 }, steps: 18 })
+  await expect(inspector(p)).toHaveAccessibleName('New board')
+  await inspector(p).getByRole('button', { name: 'Resolved', exact: true }).click()
+  await expect(p.getByTestId('rf__node-board:resolved')).toBeVisible()
+  const after = await currentWorkspace(p)
+  expect(after.boards).toEqual(before.boards)
+  expect(after.factories[0].agents.length).toBe(before.factories[0].agents.length + 1)
+  expect(after.factories[1]).toEqual(before.factories[1])
+})
+
+test('sidebar adds a newly created channel on mobile only after choosing a factory canvas', async ({
+  studio: p,
+}) => {
+  const before = await currentWorkspace(p)
+  await button(p, 'Channels').click()
+  await button(p, 'Add channel').click()
+  await inspector(p).getByLabel('Name', { exact: true }).fill('Editorial queue')
+  await button(p, 'Create channel').click()
+  await expect(p.getByLabel('Message #Editorial queue', { exact: true })).toBeVisible()
+  expect((await currentWorkspace(p)).factories).toEqual(before.factories)
+  await button(p, 'Factories').click()
+  await p.setViewportSize({ width: 390, height: 844 })
+  await button(p, 'Toggle sidebar').click()
+  await button(p, 'Add Editorial queue to canvas').click()
+  await expect(p.locator('.sidebar')).toHaveCount(0)
+  await expect(p.getByTestId('rf__node-board:editorial-queue')).toBeVisible()
+  await expect(p.locator('.overview-item').filter({ hasText: 'Editorial queue' })).toBeVisible()
+  await button(p, 'Toggle sidebar').click()
+  await button(p, 'Focus Editorial queue on canvas').click()
+  await expect(p.locator('.sidebar')).toHaveCount(0)
+  await button(p, 'Undo').click()
+  await expect(p.getByTestId('rf__node-board:editorial-queue')).toHaveCount(0)
+  expect((await currentWorkspace(p)).boards.length).toBe(before.boards.length + 1)
+})
+
+test('sidebar removes an unused board only from this factory and never disconnects active routes', async ({
+  studio: p,
+}) => {
+  const before = await currentWorkspace(p)
+  const side = p.locator('.sidebar')
+  const node = p.getByTestId('rf__node-board:resolved')
+  await expect(side.locator('.remove-station')).toHaveCount(0)
+  await side.getByRole('button', { name: 'Support inbox', exact: true }).click()
+  const disconnect = button(p, 'Disconnect and remove from canvas')
+  await expect(disconnect).toBeVisible()
+  p.once('dialog', (dialog) => dialog.dismiss())
+  await disconnect.click()
+  await expect(p.getByTestId('rf__edge-board:inbox-agent:writer')).toBeAttached()
+  await button(p, 'Close panel').click()
+  await button(p, 'Add Resolved to canvas').click()
+  await expect(node).toBeVisible()
+  await expect(side.locator('.remove-station')).toHaveCount(1)
+  const remove = button(p, 'Remove Resolved from canvas')
+  await remove.click()
+  await expect(node).toHaveCount(0)
+  await expect(button(p, 'Add Resolved to canvas')).toBeVisible()
+  expect(await currentWorkspace(p)).toEqual(before)
+  await button(p, 'Undo').click()
+  await expect(node).toBeVisible()
+  await button(p, 'Redo').click()
+  await expect(node).toHaveCount(0)
+  await p.reload()
+  await expect(button(p, 'Add Resolved to canvas')).toBeVisible()
+  await side.getByRole('button', { name: 'Engineering', exact: true }).click()
+  await expect(node).toBeVisible()
+  await expect(remove).toHaveCount(0)
+})
+
+test('sidebar ignores a stale drag from another factory and forged drop data', async ({ studio: p }) => {
+  const before = await currentWorkspace(p)
+  const side = p.locator('.sidebar')
+  const transfer = await p.evaluateHandle(() => new DataTransfer())
+  await side
+    .getByRole('button', { name: 'Support inbox', exact: true })
+    .dispatchEvent('dragstart', { dataTransfer: transfer })
+  expect(await transfer.evaluate((d) => d.types)).toContain('application/x-factory-canvas-item')
+  await side.getByRole('button', { name: 'Engineering', exact: true }).click()
+  await expect(p.getByTestId('rf__node-agent:developer')).toBeVisible()
+  const canvas = p.locator('.canvas')
+  await canvas.dispatchEvent('drop', { dataTransfer: transfer, clientX: 600, clientY: 300 })
+  await transfer.evaluate((d) => d.setData('application/x-factory-canvas-item', 'board:inbox'))
+  await canvas.dispatchEvent('drop', { dataTransfer: transfer, clientX: 640, clientY: 400 })
+  await expect(p.getByTestId('rf__node-board:inbox')).toHaveCount(0)
+  await expect(button(p, 'Undo')).toBeDisabled()
+  expect(await currentWorkspace(p)).toEqual(before)
 })

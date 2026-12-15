@@ -27,6 +27,8 @@ factory serve
 
 Open the loopback URL printed by Factory, then create your owner account. The executable includes the editor. Each project keeps its own settings, users and history.
 
+To set the default port for your account, put the port number in `~/.config/factory/port` and restart Factory. Use `factory serve --port 5001` to override it for one run. Remove the file to restore the default of 4141.
+
 ## Make your first script
 
 The content starter runs offline with two template agents. You can try the complete handoff without connecting a model.

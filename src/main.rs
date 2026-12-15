@@ -167,13 +167,34 @@ async fn edit(State(app): State<Shared>, Json(req): Json<Request>) -> ResultJson
     Ok(Json(response))
 }
 
-async fn local_only(req: axum::extract::Request, next: Next) -> Response {
+fn local_port() -> std::io::Result<u16> {
+    let Some(home) = std::env::home_dir() else {
+        return Ok(4141);
+    };
+    let path = home.join(".config/factory/port");
+    match fs::read_to_string(&path) {
+        Ok(value) => value
+            .trim()
+            .parse::<std::num::NonZeroU16>()
+            .map(|port| port.get())
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("Expected a port from 1 to 65535 in {}", path.display()),
+                )
+            }),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(4141),
+        Err(err) => Err(err),
+    }
+}
+
+async fn local_only(State(port): State<u16>, req: axum::extract::Request, next: Next) -> Response {
     let headers: &HeaderMap = req.headers();
     let host = headers
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .unwrap_or_default();
-    if !matches!(host, "127.0.0.1:4141" | "localhost:4141")
+    if (host != format!("127.0.0.1:{port}") && host != format!("localhost:{port}"))
         || headers
             .get(header::ORIGIN)
             .is_some_and(|o| o.as_bytes() != format!("http://{host}").as_bytes())
@@ -198,7 +219,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn legacy() -> Result<(), Box<dyn std::error::Error>> {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:4141").await?;
+    let port = local_port()?;
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     if !Path::new(FILE).exists() {
         return Err("Start Factory from a directory containing factory.json.".into());
     }
@@ -261,9 +283,9 @@ async fn legacy() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/state", get(state))
         .route("/api/edit", post(edit))
         .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
-        .layer(middleware::from_fn(local_only))
+        .layer(middleware::from_fn_with_state(port, local_only))
         .with_state(app);
-    println!("Factory is ready at http://127.0.0.1:4141");
+    println!("Factory is ready at http://127.0.0.1:{port}");
     axum::serve(listener, router).await?;
     Ok(())
 }

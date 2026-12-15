@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { CheckCircle2, ExternalLink, RefreshCw, Unplug, Plug, Copy, ArrowDown, Plus } from 'lucide-react'
+import { CheckCircle2, ExternalLink, RefreshCw, Unplug, Plus } from 'lucide-react'
 import { request } from './api'
 import { useEditor } from './editor'
 import { describe } from './store'
@@ -236,35 +236,41 @@ export function T3Settings() {
                 if (canConnect) void send('connect', id)
               }}
             >
-              <div className="t3-tutorial" aria-label="T3 connection guide">
+              <section className="t3-tutorial" aria-label="T3 connection guide">
+                <strong>In T3 Code</strong>
                 <div>
                   <b>1</b>
                   <span>
-                    In T3 Code, open <strong>Settings → Sharing &amp; access</strong>.
+                    Open <strong>Settings → Sharing &amp; access</strong>.
                   </span>
                 </div>
-                <figure aria-label="Example of the T3 authorized clients menu">
-                  <span>Authorized clients</span>
-                  <strong>
-                    <Plug />
-                    Use in another app (MCP)
-                  </strong>
+                <figure>
+                  <img
+                    src="/assets/t3-sharing.png"
+                    width="239"
+                    alt="Sharing &amp; access selected under Connections"
+                  />
+                  <figcaption>T3 Code · Settings screenshot</figcaption>
                 </figure>
                 <div>
                   <b>2</b>
                   <span>
-                    Choose <strong>Use in another app (MCP)</strong> and copy the MCP URL.
+                    Under <strong>Authorized clients</strong>, choose{' '}
+                    <strong>Use in another app (MCP)</strong> and copy your MCP URL.
                   </span>
                 </div>
                 <figure>
-                  <code>https://your-environment…/mcp</code>
-                  <Copy />
+                  <img
+                    src="/assets/t3-clients.png"
+                    width="490"
+                    alt="Use in another app (MCP) beside Authorized clients"
+                  />
+                  <figcaption>T3 Code · Authorized clients screenshot</figcaption>
                 </figure>
-                <div>
-                  <b>3</b>
-                  <span>Paste the URL here, then approve Factory in T3 Code.</span>
-                </div>
-                <ArrowDown />
+              </section>
+              <div className="t3-return">
+                <strong>Back in Factory</strong>
+                <small>Paste your URL below, select Connect T3 Code, then approve access in T3 Code.</small>
               </div>
 
               <label>

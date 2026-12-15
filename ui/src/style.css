@@ -1019,6 +1019,17 @@ button.search {
   border-radius: 12px;
   box-shadow: 0 2px 5px #03183d44;
 }
+.agent-provider:has(img) {
+  padding: 0;
+  border-radius: 50%;
+  left: auto;
+  right: 0;
+  bottom: 0;
+  background: #000;
+}
+.agent-provider img {
+  display: block;
+}
 button.play-agent {
   color: #0b3553;
   background: #9cf3d3;

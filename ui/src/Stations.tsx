@@ -219,14 +219,18 @@ function AgentDisc({ agent }: { agent: Agent }) {
         title={
           agent.provider === 'unconfigured'
             ? 'Choose provider in agent settings'
-            : 'Provider: ' + agent.provider
+            : agent.provider === 't3-connect'
+              ? 'Provider: T3 Code'
+              : 'Provider: ' + agent.provider
         }
       >
-        {agent.provider === 'unconfigured'
-          ? 'Set up'
-          : agent.provider === 't3-connect'
-            ? 'T3'
-            : agent.provider}
+        {agent.provider === 'unconfigured' ? (
+          'Set up'
+        ) : agent.provider === 't3-connect' ? (
+          <img alt="T3 Code" src="/assets/client-t3.png" width={28} height={28} />
+        ) : (
+          agent.provider
+        )}
       </span>
       <div className="agent-name">
         <button

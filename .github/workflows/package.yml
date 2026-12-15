@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/37-multiple-t3]
+    branches: [stack/38-t3-guide]
 
 permissions:
   contents: read

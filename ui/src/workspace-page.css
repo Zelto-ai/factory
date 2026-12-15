@@ -410,9 +410,7 @@
   gap: 12px;
   margin: 8px 0 0;
 }
-.t3-tutorial > div,
-.t3-tutorial figure,
-.t3-tutorial figure strong {
+.t3-tutorial > div {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -437,34 +435,30 @@
   font-size: 12px;
   border-radius: 50%;
 }
+.t3-tutorial,
+.t3-settings form {
+  grid-template-columns: minmax(0, 1fr);
+}
 .t3-tutorial figure {
-  margin: 0 0 5px 32px;
-  background: #080f1c;
-  border: 1px solid #2a425e;
-  border-radius: 10px;
-  padding: 12px 14px;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  font-size: 12px;
+  margin: 0 0 4px 32px;
 }
-.t3-tutorial figure strong {
-  background: #152949;
-  border: 1px solid #6aaaff;
-  border-radius: 7px;
-  padding: 7px 10px;
+.t3-tutorial figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
 }
-.t3-tutorial figure svg {
-  width: 15px;
-  color: #a4cbff;
-}
-.t3-tutorial figure code {
+.t3-tutorial figcaption {
+  color: var(--soft);
   font-size: 11px;
-  color: #bddaff;
-  white-space: normal;
+  margin-top: 5px;
 }
-.t3-tutorial > svg {
-  color: #86baff;
-  margin-left: 3px;
+.t3-return {
+  border-top: 1px solid var(--edge);
+  padding-top: 20px;
+  display: grid;
+  gap: 6px;
 }
 .t3-settings .setup-actions {
   flex-wrap: wrap;

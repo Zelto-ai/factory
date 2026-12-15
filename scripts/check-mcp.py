@@ -28,6 +28,89 @@ def setup_owner(exe, cwd, env):
         finally:
             server.terminate()
             server.wait(timeout=10)
+import sys
+import time
+
+
+def listener_contract(exe, cwd, call):
+    """Control the same isolated listener over stdio and CLI, using only fixture tools."""
+    with tempfile.TemporaryDirectory() as home:
+        root = Path(home)
+        env = {"HOME": home, "PATH": home, "FACTORY_PASSWORD": "do-not-forward"}
+
+        def fake(name, program):
+            path = root / name
+            path.write_text("#!" + sys.executable + "\n" + program)
+            path.chmod(0o700)
+
+        fake("npm", """from pathlib import Path
+import sys
+assert sys.argv[1] == 'ci' and '--ignore-scripts' in sys.argv
+sdk = Path('node_modules/@vercel/board/dist')
+sdk.mkdir(parents=True)
+(sdk / 'index.node.mjs').touch()
+""")
+        fake("node", """import json, os, signal, sys, time
+from pathlib import Path
+if sys.argv[1] == 'bridge.mjs':
+    assert 'FACTORY_PASSWORD' not in os.environ
+    home = Path(os.environ['HOME'])
+    def finish(*_):
+        (home / 'stopped').touch()
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, finish)
+    (home / 'started').write_text(json.dumps(sys.argv[1:]))
+    time.sleep(30)
+""")
+
+        def cli(*args, ok=True):
+            result = subprocess.run([exe, "board", *args, "--json"], cwd=cwd, env=env,
+                                    capture_output=True, text=True, timeout=15)
+            assert (result.returncode == 0) == ok, result
+            if ok:
+                return json.loads(result.stdout)
+
+        def wait_for(marker):
+            deadline = time.monotonic() + 5
+            while not (root / marker).exists():
+                assert time.monotonic() < deadline, marker
+                time.sleep(0.05)
+
+        key = {"workspace": "studio", "board": "inbox"}
+        args = ("--workspace", "studio", "--board", "inbox")
+        route = dict(key, operation="start", scope="team_demo", remote="Test Board",
+                     channel="issues", publish=["resolved=done"], sync_source="www/linear")
+        cli("listener", "status", *args, ok=False)
+        assert cli("setup")["installed"]
+        with subprocess.Popen([exe, "serve", "--port", "0"], cwd=cwd, env=env,
+                              stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True) as host:
+            try:
+                assert "Factory is ready" in host.stderr.readline()
+                assert not call("listener", request=dict(key, operation="status"))["running"]
+                assert not (root / "started").exists()
+                started = cli("listener", "start", *args, "--scope", "team_demo",
+                              "--remote", "Test Board", "--channel", "issues",
+                              "--publish", "resolved=done", "--sync-source", "www/linear")
+                wait_for("started")
+                actual = json.loads((root / "started").read_text())
+                assert "--remote=Test Board" in actual and "--publish=resolved=done" in actual
+                assert "--sync-source=www/linear" in actual
+                assert started["running"] and started == call("listener", request=dict(key, operation="status"))
+                cli("listener", "start", *args, "--scope", "team_demo", "--remote", "Test Board",
+                    "--channel", "issues", ok=False)
+                assert not call("listener", request=dict(key, operation="stop"))["running"]
+                wait_for("stopped")
+                (root / "started").unlink()
+                (root / "stopped").unlink()
+                assert call("listener", request=route)["running"]
+                wait_for("started")
+                assert cli("listener", "status", *args)["running"]
+            finally:
+                host.terminate()
+                host.wait(timeout=10)
+        wait_for("stopped")
+        cli("listener", "status", *args, ok=False)
+        print("Board listener →  CLI and MCP shared the host and stopped the fake worker", flush=True)
 
 
 def check(exe, cwd, env, read_only):
@@ -82,13 +165,16 @@ def check(exe, cwd, env, read_only):
                 assert names.isdisjoint({"factory_subscribe", "factory_unsubscribe",
                                          "factory_pick", "factory_release", "factory_assign"})
                 assert call("channels", workspace="studio")["available"] == []
+                assert all(tool["name"] != "factory_listener" for tool in tools)
                 attack = {"name": "factory_state", "arguments": {"action": "pause", "workspace": "studio"}}
                 rpc("tools/call", attack)
                 assert "error" in rpc("tools/call", {"name": "factory_pause", "arguments": {"workspace": "studio"}})
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  12 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 36
+            assert len(tools) == 37
+            if os.name == "posix":
+                listener_contract(exe, cwd, call)
             assert call("chat", workspace="studio",request={"operation":"list"})["threads"] == []
             assert call("board_sync", request={"operation":"status"})["operation"] == "status"
             attempted = rpc("tools/call", {"name": "factory_invite", "arguments": {

@@ -7,6 +7,8 @@ mod chat_plan;
 pub(crate) mod chat_provider;
 mod doctor;
 pub mod grants;
+pub mod listener;
+pub mod listener_ipc;
 mod reviews;
 use crate::{
     engine::Sessions,
@@ -107,6 +109,9 @@ pub enum Action {
         workspace: String,
         request: Box<chat::Request>,
     },
+    Listener {
+        request: Box<listener::Request>,
+    },
     BoardSync {
         request: Box<board_sync::Request>,
     },
@@ -203,6 +208,7 @@ pub enum StateRead {
 }
 
 pub struct Service {
+    pub listeners: std::sync::Arc<listener::Registry>,
     pub runtime: Runtime,
     pub sessions: Sessions,
     path: PathBuf,
@@ -225,6 +231,9 @@ impl Service {
     pub fn execute_at(path: &Path, action: Action) -> Result<Value, String> {
         if let Action::Template { template } = action {
             return template.report();
+        }
+        if let Action::Listener { request } = action {
+            return listener_ipc::forward(path, &request);
         }
         Self::open_mode(path, matches!(action, Action::Doctor { .. }))?.execute(action)
     }
@@ -260,6 +269,7 @@ impl Service {
             return Err("The session name 'mock' is reserved.".into());
         }
         Ok(Self {
+            listeners: Default::default(),
             runtime: runtime.for_project(path.clone()),
             sessions,
             path,
@@ -390,6 +400,7 @@ impl Service {
             } => self.subscription(None, &workspace, &board, target.as_deref(), false),
             State => self.state(),
             InstallAgent { client, write } => self.install_agent(client, write),
+            Listener { request } => self.forward_listener(&request),
             BoardSync { request } => self.board_sync(*request),
             Chat { workspace, request } => self.chat(&workspace, *request, false),
             AgentGrants { workspace, base } => {

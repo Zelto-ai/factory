@@ -230,6 +230,28 @@ export type BoardRequest =
 export type NativeSync = {id:string;channel:string;state:string;reason?:string;accept?:string;connect?:{connector:string};slack?:{channel:string;workspace?:string}};
 export type BoardResult = {operation:string;installed?:boolean;node?:boolean;npm?:boolean;version?:string;result?:string;identity?:string;channels?:string[];syncs?:NativeSync[];sync?:NativeSync;plan?:Record<string,unknown>;warning?:string};
 
+type ListenerKey = { workspace: string; board: string };
+export type ListenerRequest = ListenerKey & (
+  | { operation: "status" | "stop" }
+  | (BoardTarget & {
+      operation: "start";
+      /** Optional exact message.from key for new synced root threads. */
+      sync_source?: string;
+      /** Output mappings in local-board=remote-channel format. */
+      publish?: string[];
+    })
+);
+export type ListenerResult = ListenerKey & {
+  running: boolean;
+  state: "stopped" | "running" | "failed";
+  message: string;
+  scope?: string;
+  remote?: string;
+  channel?: string;
+  sync_source?: string | null;
+  publish?: string[];
+};
+
 export type ChatRequest =
   | {operation:"providers" | "list"}
   | {operation:"read" | "delete"; thread:string}
@@ -245,6 +267,7 @@ export type Command =
   | {action:"grant_agent";workspace:string;agent:string;fingerprint:string;confirm:boolean}
   | {action:"revoke_agent";workspace:string;agent:string}
   | {action:"chat";workspace:string;request:ChatRequest}
+  | { action: "listener"; request: ListenerRequest }
   | {action:"board_sync";request:BoardRequest}
   | { action: "channels"; workspace: string }
   | { action: "reviews"; workspace: string; user?: string }
@@ -292,6 +315,7 @@ interface Results {
   revoke_agent:AgentGrants;
   chat: ChatState;
   board_sync: BoardResult;
+  listener: ListenerResult;
   install_agent: { name: string; skill: string; verified: boolean; registered: boolean; server: { command: string; args: string[] } };
   connection: { mcpServers: Record<string, { command: string; args: string[] }> };
   schema: Record<string, unknown>;

@@ -874,3 +874,126 @@ test('personalize an agent, reload, and restore the default face', async ({ stud
   await expect(face).toHaveAttribute('data-face', 'gable')
   await expect(face).toHaveCSS('color', 'rgb(134, 248, 207)')
 })
+
+async function openBoardSync(page: Page) {
+  await page
+    .getByTestId('rf__node-board:inbox')
+    .getByRole('button', { name: 'Support inbox', exact: true })
+    .click()
+  await button(page, 'Sync').click()
+}
+
+test('Board listener verifies the route, requires review and stops after reload without inventory', async ({
+  studio: p,
+}) => {
+  const address = { workspace: 'studio', board: 'inbox' }
+  const operations: Record<string, unknown>[] = []
+  let running = false
+  let inspections = 0
+  const routeData = {
+    scope: 'acme',
+    remote: 'General',
+    channel: 'inbox',
+    sync_source: 'board-sync/slack-TEST',
+    publish: ['resolved=results'],
+  }
+  await p.route('**/api/v1/command', async (route) => {
+    const { action, request } = route.request().postDataJSON()
+    if (action === 'board_sync') {
+      if (request.operation === 'inspect') {
+        inspections++
+        return route.fulfill({
+          json: { identity: 'test-operator', channels: ['inbox', 'results'], syncs: [] },
+        })
+      }
+      return route.fulfill({ json: { installed: true, node: true } })
+    }
+    if (action !== 'listener') return route.continue()
+    operations.push(request)
+    if (request.operation === 'start') running = true
+    if (request.operation === 'stop') running = false
+    return route.fulfill({
+      json: running
+        ? { ...address, ...routeData, running, state: 'running', message: 'Check delivery in Board.' }
+        : { ...address, running, state: 'stopped', message: 'Stopped' },
+    })
+  })
+  await openBoardSync(p)
+  await p.getByLabel('Vercel team').fill('acme')
+  await expect(button(p, 'Review listener')).toBeDisabled()
+  await button(p, 'Check channels and syncs').click()
+  await expect(button(p, 'Review listener')).toBeEnabled()
+  await p.getByLabel('Board channel').fill('unknown')
+  await expect(button(p, 'Review listener')).toBeDisabled()
+  await p.getByLabel('Board channel').fill('inbox')
+  await p.getByText('Automatic intake and output').click()
+  await p.getByLabel('Promote new messages from').fill('board-sync/slack-TEST')
+  const target = p.getByLabel('Output channel for Resolved')
+  await target.fill('inbox')
+  await expect(button(p, 'Review listener')).toBeDisabled()
+  await target.fill('missing')
+  await expect(button(p, 'Review listener')).toBeDisabled()
+  await target.fill('results')
+  await button(p, 'Review listener').click()
+  await expect(p.getByText(/run live agents that use your subscription/)).toBeVisible()
+  await expect(p.getByText(/Publish completed text from resolved to results/)).toBeVisible()
+  await p.getByLabel('Vercel team').fill('elsewhere')
+  await expect(button(p, 'Start listener')).toHaveCount(0)
+  await expect(button(p, 'Review listener')).toBeDisabled()
+  await p.getByLabel('Vercel team').fill('acme')
+  await button(p, 'Check channels and syncs').click()
+  await button(p, 'Review listener').click()
+  expect(operations.every((r) => r.operation === 'status')).toBe(true)
+  await button(p, 'Start listener').click()
+  await expect(button(p, 'Stop listener')).toBeVisible()
+  await expect(button(p, 'Stop listener')).toBeInViewport()
+  expect(operations.filter((r) => r.operation === 'start')).toEqual([
+    { operation: 'start', ...address, ...routeData },
+  ])
+  await p.reload()
+  await openBoardSync(p)
+  await expect(p.getByText('acme / General / inbox → Support inbox')).toBeVisible()
+  await expect(p.getByText('Publishing resolved → results')).toBeVisible()
+  expect(inspections).toBe(2)
+  await button(p, 'Stop listener').click()
+  await expect(button(p, 'Stop listener')).toHaveCount(0)
+  await expect(button(p, 'Review listener')).toBeDisabled()
+  expect(operations.at(-1)).toEqual({ operation: 'stop', ...address })
+  expect(operations.filter((r) => r.operation === 'start')).toHaveLength(1)
+})
+
+test('Board listener recovers status independently of Board setup on a phone', async ({ studio: p }) => {
+  await p.setViewportSize({ width: 390, height: 844 })
+  let first = true
+  let stopped = false
+  await p.route('**/api/v1/command', async (route) => {
+    const { action, request } = route.request().postDataJSON()
+    if (action === 'board_sync') return route.fulfill({ json: { installed: false, node: false } })
+    if (action !== 'listener') return route.continue()
+    if (first) {
+      first = false
+      return route.fulfill({ status: 503, json: { error: 'Listener unavailable' } })
+    }
+    if (request.operation === 'stop') stopped = true
+    return route.fulfill({
+      json: stopped
+        ? { state: 'stopped', running: false, message: 'Stopped' }
+        : {
+            state: 'running',
+            running: true,
+            message: 'Waiting for work',
+            scope: 'acme',
+            remote: 'General',
+            channel: 'support',
+            publish: [],
+          },
+    })
+  })
+  await openBoardSync(p)
+  await expect(p.getByText('Listener unavailable')).toBeVisible()
+  await button(p, 'Check listener status').click()
+  await expect(button(p, 'Stop listener')).toBeVisible()
+  await button(p, 'Stop listener').click()
+  await expect(button(p, 'Stop listener')).toHaveCount(0)
+  expect(stopped).toBe(true)
+})

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -227,7 +227,18 @@ test(
       email: "user@example.org",
       password: crypto.randomUUID(),
     };
+    const key = { workspace: "test", board: "inbox" };
+    const start = {
+      operation: "start", ...key, scope: "acme", remote: "General", channel: "issues",
+    };
+    const status = { operation: "status", ...key };
+    const stop = { operation: "stop", ...key };
+    await assert.rejects(owner.listener(status), { status: 401 });
     const initial = await owner.setup(ownerAccount);
+    assert.equal((await owner.listener(status)).state, "stopped");
+    assert.equal((await owner.listener(stop)).running, false);
+    // Invalid local input must fail before adapter setup or network access.
+    await assert.rejects(owner.listener(start), /input board/);
     assert.ok(initial.user.owner);
     assert.deepEqual(await owner.chat("test",{operation:"list"}), {threads:[]});
     const preview = await owner.boardSync({operation:"create",scope:"acme",remote:"General",channel:"issues",provider:"linear",connector:"linear/acme"});
@@ -253,6 +264,9 @@ test(
       name: "Alex",
     });
     assert.equal(joined.user.roles.test, "viewer");
+    for (const request of [status, start, stop]) {
+      await assert.rejects(member.listener(request), { status: 403 });
+    }
     assert.ok(!joined.user.owner);
     await assert.rejects(member.chat("test",{operation:"list"}), {status:403});
     await assert.rejects(member.chat("test",{operation:"send",text:"should be denied",provider:"codex",model:"default"}), {status:403});
@@ -273,6 +287,9 @@ test(
     });
     await ws.setRole(joined.user.id, "admin");
     assert.equal((await member.session()).user.roles.test, "admin");
+    for (const request of [status, start, stop]) {
+      await assert.rejects(member.listener(request), { status: 403 });
+    }
     assert.equal(
       (await shared.update({ name: "Renamed", logo: "film" })).logo,
       "film",
@@ -466,4 +483,52 @@ test("agent appearance survives a round trip through the Rust service", async (t
     color: "#86f8cf",
   });
   assert.equal(restored.factories[0].layout.next, 1);
+});
+
+test("SDK and CLI share the running server’s listener registry", {
+  timeout: 20_000, skip: process.platform === "win32",
+}, async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "factory-listener-"));
+  const env = { PATH: cwd, HOME: cwd };
+  const bin = resolve(process.env.FACTORY_BIN ?? "../target/debug/factory");
+  const cli = (...args) => JSON.parse(execFileSync(bin, [...args, "--json"], { cwd, env }));
+  // The listener sees only these two offline stand-ins. No Vercel
+  // credentials, real SDK installation or remote connection.
+  const tool = (name, script) => writeFile(join(cwd, name), "#!" + process.execPath + "\n" + script, { mode: 0o700 });
+  await tool("node", "if (process.argv[2] === 'bridge.mjs') setTimeout(() => {}, 30000)");
+  await tool("npm", `
+    const fs = require("node:fs");
+    const dir = "node_modules/@vercel/board/dist";
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(dir + "/index.node.mjs", "");
+  `);
+  cli("init");
+  const child = spawn(bin, ["serve", "--port", "0"], { cwd, env });
+  const closed = once(child, "close");
+  t.after(async () => {
+    child.kill();
+    await closed;
+    await rm(cwd, { recursive: true, force: true });
+  });
+  const [line] = await once(createInterface({ input: child.stderr }), "line");
+  const baseUrl = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+  assert.ok(baseUrl);
+  const owner = new Factory({ baseUrl });
+  await owner.setup({ name: "Owner", email: "owner@example.org", password: crypto.randomUUID() });
+  assert.equal((await owner.boardSync({ operation: "setup" })).installed, true);
+  const key = { workspace: "studio", board: "inbox" };
+  const start = {
+    ...key, operation: "start", scope: "team_demo", remote: "Test Board",
+    channel: "issues", publish: ["resolved=done"],
+  };
+  const args = ["-w", key.workspace, "--board", key.board];
+  const running = await owner.listener(start);
+  assert.ok(running.running);
+  assert.deepEqual(cli("board", "listener", "status", ...args), running);
+  await assert.rejects(owner.listener(start), /active listener/);
+  const stopped = cli("board", "listener", "stop", ...args);
+  assert.equal(stopped.state, "stopped");
+  assert.deepEqual(await owner.listener({ ...key, operation: "status" }), stopped);
+  assert.ok((await owner.listener(start)).running);
+  assert.deepEqual(await owner.listener({ ...key, operation: "stop" }), stopped);
 });

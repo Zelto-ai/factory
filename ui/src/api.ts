@@ -100,7 +100,7 @@ type Command =
   | { action: 'revoke' | 'remove_member'; workspace: string; id: string }
   | { action: 'template'; template: Template }
   | { action: 'install_agent'; client: 'codex' | 'claude' | 't3'; write: boolean }
-  | { action: 'board_sync'; request: Record<string, unknown> }
+  | { action: 'board_sync' | 'listener'; request: Record<string, unknown> }
   | { action: 'agent_grants'; workspace: string; base: Workspace }
   | { action: 'grant_agent'; workspace: string; agent: string; fingerprint: string; confirm: true }
   | { action: 'revoke_agent'; workspace: string; agent: string }

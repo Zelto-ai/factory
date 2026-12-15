@@ -59,6 +59,9 @@ fn description(name: &str) -> &'static str {
         "install_agent" => {
             "Install the Factory skill and connect a local MCP client. Changes user settings. Obtain explicit approval first. T3 requires separate project registration."
         }
+        "listener" => {
+            "Check, start or stop a Vercel Board listener on the running Factory server. Requires an exact workspace and local input board. Get explicit approval before starting or stopping. Starting can claim real work and publish output."
+        }
         "board_sync" => {
             "Check or set up Vercel Board, inspect hosted syncs, preview or apply a Slack or Vercel Connect sync. Get explicit permission before setup, remote access or applying a change."
         }
@@ -206,7 +209,7 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 36);
+    assert_eq!(all.len(), 37);
     assert_eq!(tools(true).len(), 12);
     for tool in all {
         assert_eq!(tool.input_schema["type"], "object");

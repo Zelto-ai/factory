@@ -85,3 +85,5 @@ console.log(preview.plan, preview.warning)
 ```
 
 For per-team mapping, outbound Linear replies or Plain, use the [separate deployment example](../integrations/vercel-board/deploy/README.md). The [managed sync reference](../integrations/vercel-board/MANAGED.md) covers the native SDK and raw events. These options use Vercel's [Board sync features](https://vercel.com/docs/board/concepts/sync).
+
+See [Control the listener](board-listener.md) to start or stop a verified route from the editor, CLI, MCP or SDK.

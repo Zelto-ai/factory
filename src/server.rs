@@ -69,7 +69,10 @@ async fn command(
     let Json(action) = body.map_err(|e| (e.status(), Json(json!({"error":e.body_text()}))))?;
     let result = if matches!(
         action,
-        Action::InstallAgent { .. } | Action::BoardSync { .. } | Action::Chat { .. }
+        Action::InstallAgent { .. }
+            | Action::Listener { .. }
+            | Action::BoardSync { .. }
+            | Action::Chat { .. }
     ) {
         tokio::task::spawn_blocking(move || app.execute_as(&user, action))
             .await
@@ -220,17 +223,32 @@ pub async fn serve(
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let accounts = Accounts::new(&service, port, local_no_auth)?;
     let app = Arc::new(service);
+    let ipc = factory::service::listener_ipc::serve(app.clone())?;
+    let registry = app.listeners.clone();
+    #[cfg(unix)]
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|_| "Could not register shutdown signal.")?;
     for _ in 0..workers {
         tokio::spawn(worker(app.clone()));
     }
     tokio::spawn(scheduler(app.clone()));
     eprintln!("Factory is ready at http://127.0.0.1:{port}");
-    axum::serve(listener, router(app, port, accounts))
-        .with_graceful_shutdown(async {
+    let result = axum::serve(listener, router(app, port, accounts))
+        .with_graceful_shutdown(async move {
+            #[cfg(unix)]
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => (),
+                _ = term.recv() => (),
+            }
+            #[cfg(not(unix))]
             let _ = tokio::signal::ctrl_c().await;
         })
-        .await
-        .map_err(|e| e.to_string())
+        .await;
+    // Worker tasks also own the service. Explicitly stop listeners before
+    // relinquishing the per-project lock to the next server.
+    registry.shutdown();
+    drop(ipc);
+    result.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

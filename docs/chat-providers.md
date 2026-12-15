@@ -75,9 +75,20 @@ Use `factory chat providers -w content --json` to inspect the model catalog. To 
 
 Chat is the owner's home page. Choose the provider and model under the composer. Factory remembers the choice in this browser per account and workspace. A message sends the current workspace's design context and recent conversation to that model. Each conversation stays with one provider. Choose another model within that provider or start a new chat to switch providers. Keep private data out of prompts. No model request is sent until you submit a message.
 
-The **Ask first** setting opens a read-only view of the actual Factory canvas beside Chat. Zoom, inspect a node, expand the diagram, or switch factories. On a phone use **Show diagram**. Press **Approve** to save. Expand **Review details** for the exact operations.
+Choose **Edit permissions** beside the model in Chat or on the canvas. The selected mode applies to your first message and follow-ups in this conversation. Starting a new chat, switching conversations or workspaces, and reloading all restore **Ask first**. You can open the picker with Enter, move with the arrow keys, select with Enter or close with Escape.
 
-**Auto-apply** saves eligible edits directly while this Chat view is open. Reloading returns to **Ask first**. Auto-apply cannot authorize a provider, enable a trigger, or remove a review gate. An edit needing further review remains a proposal. A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and mock or manual agents, configure [channel reviews](channels.md), rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
+| Mode | Effect on the workspace | CLI `--permission` | SDK, HTTP and MCP `permission` |
+| --- | --- | --- | --- |
+| Plan only | Get an answer. Factory discards any proposed operations and leaves existing drafts alone. | `plan-only` | `plan_only` |
+| Ask first (default) | Preview and approve every proposal before saving. | `ask-first` | `ask_first` |
+| Auto-accept edits | Save display name changes to factories, boards and agents. If any other edit is included, review the entire proposal. | `auto-accept-edits` | `auto_accept_edits` |
+| Auto-apply | Save eligible, validated proposals. Removing or bypassing a review gate still requires approval. | `auto-apply` | `auto_apply` |
+
+For example, **Auto-accept edits** can rename a writer to “Story editor”. If the same proposal changes the writer’s instructions or sends work to a new channel, Factory waits for approval before saving either edit. No mode grants shell access, authorizes a provider or enables a trigger.
+
+When a change needs approval, Chat opens a read-only preview of the Factory canvas. Zoom, inspect a node, expand the diagram or switch factories. On a phone use **Show diagram**. Expand **Review details** for the exact operations and press **Approve** to save.
+
+A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and mock or manual agents, configure [channel reviews](channels.md), rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
 
 To run a new agent with a model after applying a proposal, [choose its provider and review host access](local-agents.md). Chat sign-in alone cannot run it.
 
@@ -87,6 +98,7 @@ History is local to the project in `.factory/chat.sqlite3`. The owner and truste
 
 ```sh
 factory chat providers -w content
+factory chat send -w content --permission plan-only "Where should we review a draft?"
 factory chat send -w content --provider codex --model default "Add a mock podcast outline writer with human approval."
 factory chat list -w content
 factory chat read -w content THREAD
@@ -97,7 +109,19 @@ factory chat apply -w content THREAD TURN
 
 The CLI and full-access MCP tool `factory_chat` wait for a response. Call the tool with `workspace` and `request`. For example, use `{"workspace":"content","request":{"operation":"list"}}`. The owner SDK method `client.chat("content", request)` uses the same request. Over HTTP, send returns the thread with a pending turn. Read it again until the turn settles, or issue cancel with both IDs. Review the exact turn before apply. Each conversation holds up to 100 turns. Start a new one after that.
 
-The CLI flag `--auto-apply` on `chat send` and the SDK or MCP request field `auto_apply: true` opt in for one message. For review, use the `preview` operation with the thread and turn IDs. It returns the proposed workspace, an `updated` indicator and a revision. Pass the reviewed revision as `--revision` or the `revision` field of `apply` to confirm the exact version you saw.
+CLI, SDK, HTTP and MCP permissions apply to one send. Omit the field on the next send to return to **Ask first**, even when using the same thread. Existing clients can still use `--auto-apply` or `auto_apply: true` for **Auto-apply**. Combining either opt-in with an explicit mode is rejected.
+
+```ts
+await client.chat("content", {
+  operation: "send",
+  permission: "plan_only",
+  provider: "codex",
+  model: "default",
+  text: "Where should we review a draft?",
+})
+```
+
+For review, use the `preview` operation with the thread and turn IDs. It returns the proposed workspace, an `updated` indicator and a revision. Pass the reviewed revision as `--revision` or the `revision` field of `apply` to confirm the exact version you saw.
 
 ## Returning to a conversation
 

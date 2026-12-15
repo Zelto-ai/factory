@@ -75,7 +75,7 @@ fn description(name: &str) -> &'static str {
             "Check or set up Vercel Board, inspect hosted syncs, manage the Board inspector, preview or apply a Slack or Vercel Connect sync. Get explicit permission before setup, starting the inspector, remote access or applying a change."
         }
         "chat" => {
-            "List and read private builder chats, discover providers, send a request, apply an exact proposal, cancel or delete. Sending uses the local operator subscription or Ollama. Obtain explicit approval before sending, applying or deleting."
+            "List and read private builder chats, discover providers, send a request, apply an exact proposal, cancel or delete. Send permission defaults to ask_first. Use plan_only for advice, auto_accept_edits for renames only, or auto_apply for eligible validated changes. Sending uses the local operator subscription or Ollama. Obtain explicit approval before sending, applying or deleting."
         }
         "agent_grants" => {
             "Read the local model permission status and saved fingerprints for a workspace."
@@ -238,5 +238,32 @@ fn template_is_read_only_and_lists_supported_starters() {
     assert_eq!(
         tool.input_schema["properties"]["template"]["enum"],
         json!(["support", "content"])
+    );
+}
+
+#[test]
+fn chat_lists_per_send_permissions_and_is_absent_in_read_only_mode() {
+    assert!(!tools(true).iter().any(|tool| tool.name == "factory_chat"));
+    let tool = tools(false)
+        .into_iter()
+        .find(|tool| tool.name == "factory_chat")
+        .unwrap();
+    let variants = tool.input_schema["properties"]["request"]["oneOf"]
+        .as_array()
+        .unwrap();
+    let send = variants
+        .iter()
+        .find(|variant| variant["properties"]["operation"]["const"] == "send")
+        .unwrap();
+    let options = send["properties"]["permission"]["anyOf"][0]["oneOf"]
+        .as_array()
+        .unwrap();
+    let names: Vec<_> = options
+        .iter()
+        .map(|option| option["const"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        json!(names),
+        json!(["plan_only", "ask_first", "auto_accept_edits", "auto_apply"])
     );
 }

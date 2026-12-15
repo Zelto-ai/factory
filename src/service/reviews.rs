@@ -21,7 +21,17 @@ impl Service {
         actor: Option<&User>,
         workspace: &str,
     ) -> Result<(ChannelMember, Vec<ChannelMember>), String> {
-        let mut members = self.auth()?.channel_members(workspace)?;
+        let (user, mut members) = self.discussion_actor(actor, workspace)?;
+        members.retain(|m| matches!(m.role.as_str(), "admin" | "editor" | "owner"));
+        Ok((user, members))
+    }
+
+    pub(super) fn discussion_actor(
+        &self,
+        actor: Option<&User>,
+        workspace: &str,
+    ) -> Result<(ChannelMember, Vec<ChannelMember>), String> {
+        let members = self.auth()?.channel_members(workspace)?;
         if actor.is_some_and(|u| u.owner && u.id == "local")
             || (actor.is_none() && members.is_empty())
         {
@@ -29,6 +39,7 @@ impl Service {
                 id: "local".into(),
                 name: "Local operator".into(),
                 role: "owner".into(),
+                picture: None,
             };
             return Ok((local.clone(), vec![local]));
         }
@@ -40,7 +51,6 @@ impl Service {
             })
             .ok_or(FORBIDDEN)?
             .clone();
-        members.retain(|m| matches!(m.role.as_str(), "admin" | "editor" | "owner"));
         Ok((user, members))
     }
 
@@ -319,6 +329,7 @@ mod tests {
             name: "Local operator".into(),
             email: String::new(),
             owner: true,
+            picture: None,
             roles: Default::default(),
         };
         assert_eq!(command(&app, None, view()).unwrap()["user"], "local");

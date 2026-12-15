@@ -59,6 +59,12 @@ impl Template {
 pub enum Action {
     State,
     Connection,
+    /// Read your picture, set an inline PNG, or send an empty string to remove it.
+    Profile {
+        picture: Option<String>,
+        /// Fail if the authenticated account changed since opening the editor.
+        expected_account: Option<String>,
+    },
     Channels {
         workspace: String,
     },
@@ -402,6 +408,18 @@ impl Service {
     pub fn execute(&self, action: Action) -> Result<Value, String> {
         use Action::*;
         match action {
+            Profile {
+                picture,
+                expected_account,
+            } => {
+                // Unlike workspace operations there is no default local identity.
+                let missing = "Set FACTORY_EMAIL and FACTORY_PASSWORD for the signed-in account.";
+                let email = std::env::var("FACTORY_EMAIL").map_err(|_| missing)?;
+                let password = std::env::var("FACTORY_PASSWORD").map_err(|_| missing)?;
+                let auth = self.auth()?;
+                let id = auth.authenticate(&email, &password)?;
+                auth.profile(&id, picture.as_deref(), expected_account.as_deref())
+            }
             Messages { .. } | Discussion { .. } => self.discussion(None, action),
             Channels { workspace } => self.channels(None, &workspace),
             Pick { .. } | Release { .. } | Assign { .. } => self.assign_channel(None, action),

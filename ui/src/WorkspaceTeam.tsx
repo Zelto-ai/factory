@@ -3,12 +3,14 @@ import { Check, Copy, MailPlus, X } from 'lucide-react'
 import { request } from './api'
 import { describe } from './store'
 import { useAuth } from './Auth'
+import { Portrait } from './Portrait'
 
 type Role = 'admin' | 'editor' | 'viewer'
 interface Member {
   id: string
   email: string
   name: string
+  picture?: string | null
   role: Role | 'owner'
 }
 interface Roster {
@@ -177,6 +179,11 @@ export function WorkspaceTeam({ workspace }: { workspace: string }) {
       </div>
       {roster?.members.map((m) => (
         <div className="team-row" key={m.id}>
+          <span className="member-picture" aria-hidden="true">
+            <Portrait id={m.id} workspace={workspace} picture={m.id === user.id ? user.picture : m.picture}>
+              {m.name.match(/^./u)?.[0]?.toUpperCase()}
+            </Portrait>
+          </span>
           <div>
             <b>
               {m.name}

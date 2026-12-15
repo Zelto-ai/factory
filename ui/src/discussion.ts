@@ -4,6 +4,7 @@ export interface ChannelMessage {
   id: number
   thread: number | null
   author: string
+  picture?: string
   name: string
   text: string
   task: string | null

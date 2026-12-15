@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Portrait } from './Portrait'
 import {
   Bookmark,
   Check,
@@ -17,7 +18,13 @@ import { discuss, type ChannelMessage as Message, type DiscussionRequest } from 
 import { emoji, RichText } from './MessageComposer'
 import { describe } from './store'
 
-export function Avatar({ name }: { name: string }) {
+export function Avatar({
+  name,
+  member,
+}: {
+  name: string
+  member?: { id: string; picture?: string; workspace: string }
+}) {
   const initials = name
     .split(/\s+/)
     .map((x) => x[0])
@@ -33,7 +40,7 @@ export function Avatar({ name }: { name: string }) {
         ],
       }}
     >
-      {initials}
+      {member ? <Portrait {...member}>{initials}</Portrait> : initials}
     </span>
   )
 }
@@ -98,7 +105,10 @@ export function ChannelMessage({
         }
       }}
     >
-      <Avatar name={msg.name} />
+      <Avatar
+        name={msg.name}
+        member={{ id: msg.author, picture: own ? user.picture : msg.picture, workspace: workspace.id }}
+      />
       <div className="msg-main">
         {msg.pinned && (
           <small className="msg-pin">

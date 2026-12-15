@@ -12,6 +12,22 @@ Start `factory serve` in a project and open the printed loopback URL. The first 
 
 The server binds to 127.0.0.1. A loopback link on someone else's laptop points to their laptop. Use separate browser profiles on the same machine for a local trial. For a remote trial, each person needs a trusted connection to the same instance, for example a port forward configured by the operator to the same local port. Distributing Factory gives people independent installations. It does not put your instance online. Do not expose the operator API directly to the internet.
 
+## Your profile picture
+
+Open **Account menu → Upload picture**. Choose a local JPG, PNG or WebP up to 16 MiB. Factory crops the center to a square and previews a 128 × 128 PNG in your browser. **Save changes** applies it to your account across this installation. **Cancel** discards your preview. Use **Change picture** to replace it or **Remove picture → Save changes** to return to initials.
+
+Every signed-in member, including a viewer, can change their own picture. Only people who share a workspace can see each other’s pictures in the member list and channel messages. Old messages use the current picture. Removal invalidates old links but cannot withdraw downloads. Pictures stay in the private account database. They never go into the workflow YAML, message history or an external board. The database adds the pictures table automatically when opened. Accounts without pictures continue to show initials.
+
+For CLI and full MCP, inject `FACTORY_EMAIL` and `FACTORY_PASSWORD` for your account from private storage into that process. Profile commands authenticate explicitly even for an operator with filesystem access. Never put account credentials in tool arguments, project files or agent prompts.
+
+```sh
+factory profile
+factory profile --image ./me.png
+factory profile --remove
+```
+
+The CLI, SDK and full `factory_profile` MCP tool accept a static PNG up to 96 KiB and 256 pixels per side. The CLI reads a local file. The other clients send an inline `data:image/png;base64,…` string. The server decodes and re-encodes it to discard file metadata. Read with `{"action":"profile"}` through the authenticated command API. Include `picture` to replace it or pass an empty string to clear it. Omit `action` for MCP. The optional `expected_account` guard rejects the operation if another account signed in while a preview was open. Profile management is unavailable in local no-auth mode or read-only MCP.
+
 ## Access model
 
 | Role | Permissions |

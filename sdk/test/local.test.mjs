@@ -741,3 +741,37 @@ test("SDK threads move between anchors and remain editable after reloading", asy
   assert.deepEqual(await ws.comments("support"), [free]);
   assert.deepEqual(await ws.tasks(), []);
 });
+
+test("pictures belong to the authenticated account and update existing messages", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  const member = new Factory({ baseUrl });
+  await assert.rejects(owner.profile(), { status: 401 });
+  await owner.setup({ name: "Studio", email: "owner@example.org", password: crypto.randomUUID() });
+  const ws = owner.workspace("test");
+  await ws.createBoard({ id: "notes", name: "Notes" });
+  const email = "artist@example.org";
+  const invite = await ws.invite(email, "editor");
+  const { user } = await member.accept({ ...invite, name: "Artist", email, password: crypto.randomUUID() });
+  await member.workspace("test").post("notes", "Posted before upload");
+  const data = "data:image/png;base64," +
+    (await readFile(new URL("../../ui/public/assets/app-blue-32.png", import.meta.url))).toString("base64");
+  const updated = await member.setProfilePicture(data);
+  assert.equal(updated.id, user.id);
+  assert.match(updated.picture, /^[a-f0-9]{64}$/);
+  assert.equal((await member.session()).user.picture, updated.picture);
+  assert.match((await member.profile()).image, /^data:image\/png;base64,/);
+  assert.equal((await ws.members()).members.find(m => m.id === user.id).picture, updated.picture);
+  assert.equal((await ws.messages("notes")).messages[0].picture, updated.picture);
+  const png = await owner.memberPicture("test", user.id, updated.picture);
+  assert.equal(Buffer.from(png).toString("base64"), (await member.profile()).image.split(",")[1]);
+  await assert.rejects(owner.memberPicture("other", user.id, updated.picture), {status: 404});
+  assert.equal((await owner.profile()).picture, null);
+  await assert.rejects(owner.command({ action: "profile", user: user.id, picture: "" }));
+  await assert.rejects(member.setProfilePicture("https://example.invalid/avatar.png"));
+  assert.equal((await member.removeProfilePicture()).picture, null);
+  await assert.rejects(owner.memberPicture("test", user.id, updated.picture), { status: 404 });
+  assert.equal((await ws.messages("notes")).messages[0].picture, undefined);
+  await member.logout();
+  await assert.rejects(member.setProfilePicture(data), { status: 401 });
+});

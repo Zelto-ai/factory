@@ -207,7 +207,7 @@ impl Service {
             _ => return Err(FORBIDDEN.into()),
         };
         let _lock = self.edit_lock()?;
-        let (user, _) = self.channel_actor(actor, workspace)?;
+        let (user, members) = self.discussion_actor(actor, workspace)?;
         let config = self.config()?;
         let ws = config.workspace(workspace)?;
         ws.board(board)?;
@@ -281,6 +281,10 @@ impl Service {
             db: &tx,
             channel,
             user: &user,
+            pictures: members
+                .iter()
+                .filter_map(|m| m.picture.as_deref().map(|rev| (m.id.as_str(), rev)))
+                .collect(),
             read,
         };
         let result = match &action {
@@ -302,6 +306,7 @@ struct View<'a> {
     db: &'a Connection,
     channel: i64,
     user: &'a ChannelMember,
+    pictures: std::collections::HashMap<&'a str, &'a str>,
     read: i64,
 }
 
@@ -392,6 +397,12 @@ impl View<'_> {
             .optional()
             .map_err(storage)?
             .ok_or(UNKNOWN)?;
+        if let Some(revision) = message["author"]
+            .as_str()
+            .and_then(|id| self.pictures.get(id))
+        {
+            message["picture"] = json!(revision);
+        }
         // Auxiliary rows reference a globally unique message id. Only query
         // them after checking the requested id against this channel.
         let mut reactions = self

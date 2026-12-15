@@ -174,7 +174,7 @@ export class Factory {
   }
 
   async #request<T>(
-    path: "state" | "command" | "session",
+    path: "state" | "command" | "session" | `pictures/${string}`,
     command?: Command | AuthRequest,
     signal?: AbortSignal,
   ): Promise<T> {
@@ -193,6 +193,11 @@ export class Factory {
     });
     if (response.status === 401 && identity === this.#identity) this.#reset();
     if (response.status === 304 && previous) return previous.state as T;
+    if (response.ok && path.startsWith("pictures/")) {
+      if (response.headers.get("Content-Type") !== "image/png")
+        throw new FactoryError("Factory returned an invalid picture.");
+      return new Uint8Array(await response.arrayBuffer()) as T;
+    }
     const body = await response.text();
     let data;
     try {
@@ -224,6 +229,31 @@ export class Factory {
       this.#cached = tag ? { tag, state: data } : undefined;
     }
     return data;
+  }
+
+  /** Read a current member's PNG bytes using a revision from members() or messages(). */
+  memberPicture(workspace: string, user: string, revision: string, signal?: AbortSignal) {
+    if (!workspace || workspace === "." || workspace === ".." ||
+        ![user, revision].every(value => /^[a-f0-9]{64}$/.test(value)))
+      throw new FactoryError("Supply a workspace ID, member ID, and picture revision.");
+    return this.#request<Uint8Array>(
+      `pictures/${encodeURIComponent(workspace)}/${user}/${revision}`, undefined, signal,
+    );
+  }
+
+  /** Get the signed-in account and its current inline picture, if any. */
+  profile() {
+    return this.command({ action: "profile" });
+  }
+
+  /** Change your picture to a static PNG data URL, up to 256 × 256 and 96 KiB. */
+  setProfilePicture(picture: string) {
+    if (!picture) throw new FactoryError("Provide an image or call removeProfilePicture().");
+    return this.command({ action: "profile", picture });
+  }
+
+  removeProfilePicture() {
+    return this.command({ action: "profile", picture: "" });
   }
 
   session(signal?: AbortSignal) {

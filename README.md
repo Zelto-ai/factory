@@ -62,7 +62,7 @@ Open **Channels** to post messages, share images, reply in threads, pick up avai
 
 ## Set up your workspace
 
-On first launch, create the owner account. Open **New workspace** to choose a logo and a starter, then create private invitation links for other users. [Accounts and workspace access](docs/accounts.md) explains roles, local connectivity and storage. Each installation has its own accounts.
+On first launch, create the owner account. Open **New workspace** to choose a logo and a starter, then create private invitation links for other users. In the account menu, upload a [personal picture](docs/accounts.md#your-profile-picture) for channel messages and team lists. [Accounts and workspace access](docs/accounts.md) explains roles, local connectivity and storage. Each installation has its own accounts.
 
 ## Start a content factory
 

@@ -222,6 +222,16 @@ impl Service {
     pub fn execute_as(&self, user: &User, action: Action) -> Result<Value, String> {
         use Action::*;
         match action {
+            Profile {
+                picture,
+                expected_account,
+            } => {
+                return self.auth()?.profile(
+                    &user.id,
+                    picture.as_deref(),
+                    expected_account.as_deref(),
+                );
+            }
             Messages { .. } | Discussion { .. } => return self.discussion(Some(user), action),
             Channels { workspace } => return self.channels(Some(user), &workspace),
             Pick { .. } | Release { .. } | Assign { .. } => {

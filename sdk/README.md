@@ -52,6 +52,20 @@ try {
 
 Node keeps the seven-day session token in memory on that client and uses it as a bearer credential. A same-origin browser uses Factory's HttpOnly cookie. Do not share a client between accounts. Use `session()` to read the current user and workspace roles. HTTP 401 means sign-in is required. HTTP 403 indicates the current account lacks permission.
 
+### Personal pictures
+
+Use the signed-in client for your own profile. A static PNG must fit in 96 KiB and 256 × 256 pixels. The server strips metadata. Existing messages and workspace rosters show the current picture.
+
+```ts
+import { readFile } from "node:fs/promises";
+
+const png = await readFile("./me.png");
+await client.setProfilePicture("data:image/png;base64," + png.toString("base64"));
+const { image } = await client.profile(); // Your current inline PNG, when set.
+```
+
+Call `await client.removeProfilePicture()` to switch back to initials. A member or message’s `picture` is an opaque revision. For a message with that field, `await client.memberPicture(workspaceId, message.author, message.picture)` returns the PNG as a `Uint8Array`. A replaced picture or lost workspace access yields HTTP 404. Never persist a private copy in the portable definition.
+
 The owner and workspace admins manage access. The following calls assume authenticated clients. Pass the invitation through a private channel and keep it out of logs, URLs and version control. Factory does not send email.
 
 ```ts

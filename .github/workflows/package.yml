@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/28-canvas-chat]
+    branches: [stack/29-profile]
 
 permissions:
   contents: read

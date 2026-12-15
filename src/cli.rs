@@ -226,7 +226,7 @@ struct Review {
     text: String,
 }
 
-use factory::service::board_sync;
+use factory::service::{board_sync, listener};
 #[derive(Subcommand)]
 enum BoardCommand {
     /// Require human review on future arrivals, or allow automatic pickup
@@ -237,8 +237,79 @@ enum BoardCommand {
     },
     #[command(flatten)]
     Managed(board_sync::Request),
+    /// Control a listener owned by the running server for this project
+    Listener {
+        #[command(subcommand)]
+        operation: ListenerCommand,
+    },
     /// Run the local listener for one remote Board channel until stopped
     Run(board_sync::BridgeArgs),
+}
+
+#[derive(Subcommand)]
+enum ListenerCommand {
+    /// Check the local process without contacting Vercel
+    Status {
+        #[arg(long)]
+        board: String,
+    },
+    /// Start the listener on this host. May claim real tasks and publish output.
+    Start {
+        /// Factory input board ID
+        #[arg(long)]
+        board: String,
+        /// Vercel team slug or ID
+        #[arg(long)]
+        scope: String,
+        /// Existing remote Vercel Board name
+        #[arg(long)]
+        remote: String,
+        /// Exact source channel on the remote Board
+        #[arg(long)]
+        channel: String,
+        /// Also promote new matching synced threads by exact message.from key
+        #[arg(long)]
+        sync_source: Option<String>,
+        /// Map terminal output with local-board=remote-channel. Repeatable.
+        #[arg(long)]
+        publish: Vec<String>,
+    },
+    /// Stop this host's listener. Vercel's managed sync continues.
+    Stop {
+        #[arg(long)]
+        board: String,
+    },
+}
+
+impl ListenerCommand {
+    fn request(&self, workspace: String) -> listener::Request {
+        match self {
+            Self::Status { board } => listener::Request::Status {
+                workspace,
+                board: board.clone(),
+            },
+            Self::Stop { board } => listener::Request::Stop {
+                workspace,
+                board: board.clone(),
+            },
+            Self::Start {
+                board,
+                scope,
+                remote,
+                channel,
+                sync_source,
+                publish,
+            } => listener::Request::Start(listener::Route {
+                workspace,
+                board: board.clone(),
+                scope: scope.clone(),
+                remote: remote.clone(),
+                channel: channel.clone(),
+                sync_source: sync_source.clone(),
+                publish: publish.clone(),
+            }),
+        }
+    }
 }
 
 pub async fn run() -> Result<(), String> {
@@ -326,6 +397,36 @@ async fn execute(cli: &Cli) -> Output {
                 )?,
                 String::new(),
             ));
+        }
+        Command::Board {
+            command: BoardCommand::Listener { operation },
+        } => {
+            // Explicit IDs let the operator stop a route even after removing
+            // the workspace from the definition.
+            let workspace = match cli.workspace.clone() {
+                Some(id) => id,
+                None => {
+                    let cfg = Config::load(&cli.config)?;
+                    if cfg.workspaces.len() != 1 {
+                        return Err("Select a workspace with -w <id>. See factory plan.".into());
+                    }
+                    cfg.workspaces[0].id.clone()
+                }
+            };
+            let value = Service::execute_at(
+                &cli.config,
+                Action::Listener {
+                    request: Box::new(operation.request(workspace)),
+                },
+            )?;
+            let text = format!(
+                "{}/{} · {}\n{}",
+                value["workspace"].as_str().unwrap_or_default(),
+                value["board"].as_str().unwrap_or_default(),
+                value["state"].as_str().unwrap_or_default(),
+                value["message"].as_str().unwrap_or_default()
+            );
+            return Ok((value, text));
         }
         Command::Board {
             command: BoardCommand::Run(args),

@@ -9,6 +9,7 @@ import type {
   ConfigInput,
   Credentials,
   FactoryInput,
+  ListenerRequest,
   ResultFor,
   Revision,
   Session,
@@ -295,6 +296,11 @@ export class Factory {
 
   chat(workspace: string, request: ChatRequest) {
     return this.command({action:"chat",workspace,request});
+  }
+
+  /** Owner only. Starting can claim remote tasks and publish approved results. */
+  listener(request: ListenerRequest, signal?: AbortSignal) {
+    return this.command({ action: "listener", request }, signal);
   }
 
   boardSync(request: BoardRequest) {

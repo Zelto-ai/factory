@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/25-agent-icons]
+    branches: [stack/26-board-listener]
 
 permissions:
   contents: read

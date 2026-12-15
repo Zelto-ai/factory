@@ -250,6 +250,11 @@ impl Service {
             _ => {}
         }
         if user.owner {
+            // HTTP operates on this host. Only local CLI and MCP clients
+            // forward over the owner socket.
+            if let Listener { request } = action {
+                return self.listener(*request);
+            }
             if let Chat { workspace, request } = action {
                 return self.chat(&workspace, *request, true);
             }
@@ -267,6 +272,7 @@ impl Service {
             | RevokeAgent { .. }
             | Chat { .. }
             | BoardSync { .. }
+            | Listener { .. }
             | InstallAgent { .. } => {
                 return Err(FORBIDDEN.into());
             }

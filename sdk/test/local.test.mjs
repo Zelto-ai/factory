@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
-import { Factory } from "@zelto/factory";
+import { Factory, agentAvatar, suggestAgentAvatar } from "@zelto/factory";
 import { support } from "../examples/support.ts";
 
 async function server(t, authenticated = false) {
@@ -434,4 +434,36 @@ test("SDK image edits preserve existing canvas annotations", async (t) => {
   await assert.rejects(studio.setImage("support", "start", image), /already in use/);
   const removed = await studio.setImage("support", "logo", null);
   assert.deepEqual(removed.factories[0].layout.annotations.map((item) => item.id), ["start"]);
+});
+
+test("agent appearance survives a round trip through the Rust service", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  const empty = await ws.createFactory({
+    id: "sales",
+    name: "Sales",
+    layout: { next: 1 },
+  });
+  const avatar = suggestAgentAvatar("test", empty, "rep");
+  await ws.createAgent("sales", {
+    id: "rep",
+    name: "Rep",
+    instructions: "Draft",
+  });
+  const saved = (await client.state()).config.workspaces[0].factories[0];
+  assert.deepEqual(saved.layout, { next: 1, agentAvatars: { rep: avatar } });
+  const edited = await ws.setAgentAvatar("sales", "rep", {
+    icon: "tuck",
+    color: "#fF8090",
+  });
+  assert.deepEqual(agentAvatar(edited.factories[0], "rep"), {
+    icon: "tuck",
+    color: "#ff8090",
+  });
+  const restored = await ws.setAgentAvatar("sales", "rep", null);
+  assert.deepEqual(agentAvatar(restored.factories[0], "rep"), {
+    icon: "gable",
+    color: "#86f8cf",
+  });
+  assert.equal(restored.factories[0].layout.next, 1);
 });

@@ -1,3 +1,5 @@
+import { readAvatar } from './avatars'
+import { AgentIcon } from './AgentIcon'
 import { ImageNode } from './CanvasImage'
 import { useViewer } from './Auth'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
@@ -112,26 +114,6 @@ function BoardCard({ board }: { board: Board }) {
   )
 }
 
-export function Robot({ seed }: { seed: string }) {
-  const number = [...seed].reduce((total, c) => total + c.charCodeAt(0), 0)
-  const eyes = [
-    'M16 26h5v8h-5zM31 26h5v8h-5z',
-    'M14 27h9v5h-9zM29 27h9v5h-9z',
-    'M16 26h5v8h-5zM29 28h8v4h-8z',
-  ]
-  return (
-    <svg viewBox="0 0 52 52" className="robot" aria-hidden="true">
-      <path
-        fill="currentColor"
-        d="M23 3h6v6h-1v5h9v3h5v6h4v13h-4v5h-6v4H16v-4h-6v-5H6V23h4v-6h5v-3h9V9h-1z"
-      />
-      <path fill="#0a2861" d="M15 22h22v2h3v12h-3v2H15v-2h-3V24h3z" />
-      <path fill="currentColor" d={eyes[number % eyes.length]} />
-      <path fill="#0a2861" opacity=".3" d="M10 36h3v3h26v-3h3v5h-6v4H16v-4h-6z" />
-    </svg>
-  )
-}
-
 export function scheduleLabel(cron: string) {
   const match = /^(\d+) (\d+) \* \* (\*|1-5|[0-6])$/.exec(cron)
   if (match) {
@@ -199,11 +181,12 @@ function TriggerBadge({ t, owner }: { t: Trigger; owner: TriggerOwner }) {
 }
 
 function AgentDisc({ agent }: { agent: Agent }) {
-  const { panel, tasks, open, paused, workspace } = useEditor()
+  const { factory, panel, tasks, open, paused, workspace } = useEditor()
   const viewer = useViewer(workspace.id)
   const work = tasks.filter((t) => t.agent === agent.id)
   const attention = work.find(needsAttention)
   const running = work.some((t) => t.status === 'running')
+  const status = !agent.enabled || paused ? 'Paused' : running ? 'Running' : ''
   const schedule = agent.triggers.find((t) => t.kind === 'schedule')
   return (
     <div
@@ -216,7 +199,7 @@ function AgentDisc({ agent }: { agent: Agent }) {
       <TriggerTags owner={{ kind: 'agent', id: agent.id }} triggers={agent.triggers} />
       <Handles />
       <div className="orb">
-        <Robot seed={agent.id} />
+        <AgentIcon {...readAvatar(factory, agent.id)} />
       </div>
       {!viewer && (
         <Icon
@@ -231,6 +214,9 @@ function AgentDisc({ agent }: { agent: Agent }) {
           <Play fill="currentColor" />
         </Icon>
       )}
+      <span className="agent-provider" title={'Provider: ' + agent.provider}>
+        {agent.provider}
+      </span>
       <div className="agent-name">
         <button
           className="node-title"
@@ -239,7 +225,11 @@ function AgentDisc({ agent }: { agent: Agent }) {
         >
           {agent.name}
         </button>
-        <small>{!agent.enabled || paused ? 'Paused' : running ? 'Running' : agent.provider}</small>
+        {status && (
+          <small>
+            <b>{status}</b>
+          </small>
+        )}
         {attention && (
           <button
             type="button"

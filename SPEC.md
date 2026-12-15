@@ -38,3 +38,19 @@ factory image update -w studio support flow --width 420
 factory image list -w studio support
 factory image remove -w studio support flow
 ```
+
+## Agent appearance
+
+The editor reads optional `layout.agentAvatars` on each factory, keyed by the local agent ID. No migration is needed. Agents without appearance metadata default to mint Gable. The New agent form picks a random preset, preferring combinations not already used in that factory. It saves the chosen appearance with the agent. Loading a definition never randomizes existing agents. The Shift icon identifies the Add agent action.
+
+```yaml
+layout:
+  agentAvatars:
+    writer:
+      icon: ridge
+      color: "#c0acff"
+```
+
+Choose `gable`, `shift`, `ridge`, `pip`, `forge`, `bud`, `scout` or `tuck`. Colors use quoted six-digit hex with a leading #. Missing or unrecognized fields fall back independently to `gable` and `#86f8cf`. Appearance is display metadata and has no effect on task execution.
+
+Edit the YAML directly or use the existing definition editing paths. With `factory command`, use the `state` and `save` actions. With MCP, use `factory_state` and `factory_save`. Pass the original configuration as the base and change only the intended workspace, factory and agent in the new configuration. With the SDK, use `client.edit` and merge the entry into the factory's layout, preserving unrelated metadata.

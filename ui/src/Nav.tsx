@@ -1,9 +1,10 @@
+import { readAvatar } from './avatars'
+import { AgentIcon, Shift } from './AgentIcon'
 import { ChannelsLink } from './Channels'
 import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ArrowUpRight,
-  Bot,
   Check,
   ChevronDown,
   PlugZap,
@@ -23,14 +24,13 @@ import {
   StickyNote,
   Stethoscope,
   X,
-  type LucideIcon,
 } from 'lucide-react'
 import { AccountMenu, useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
 import { WorkspaceLogo } from './WorkspaceLogo'
 import { shortcut, useEditor } from './editor'
 import { agentKey, boardKey } from './graph'
-import { needsAttention, Robot, taskTitle } from './Stations'
+import { needsAttention, taskTitle } from './Stations'
 
 function WorkspaceMenu() {
   const { snapshot, workspace, open, navigate, chatting, openChat, channels, openChannels } = useEditor()
@@ -342,7 +342,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
                   panTo(agentKey(a.id))
                 }}
               >
-                <Robot seed={a.id} />
+                <AgentIcon {...readAvatar(factory, a.id)} />
                 <span>{a.name}</span>
                 {!a.enabled && <Pause />}
               </button>
@@ -395,14 +395,14 @@ export function Palette({ close }: { close: () => void }) {
   useEffect(() => {
     dialog.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
   }, [active, query])
-  type Item = [string, LucideIcon, () => void]
+  type Item = [string, React.ComponentType, () => void]
   const items: Item[] = []
   if (!viewer && (workspace.boards.length || workspace.factories.some((f) => f.agents.length)))
     items.push(['New task', Plus, () => open({ kind: 'run' })])
   if (!viewer && factory.id)
     items.push(
       ['Add board', Hash, () => open({ kind: 'create', item: 'board' })],
-      ['Add agent', Bot, () => open({ kind: 'create', item: 'agent' })],
+      ['Add agent', Shift, () => open({ kind: 'create', item: 'agent' })],
       ['Place sticky note', StickyNote, () => setTool('note')],
       ['Draw on canvas', Pencil, () => setTool('pen')],
     )
@@ -433,7 +433,7 @@ export function Palette({ close }: { close: () => void }) {
     for (const a of f.agents) {
       items.push([
         (viewer ? 'View ' : 'Edit ') + a.name,
-        Bot,
+        () => <AgentIcon {...readAvatar(f, a.id)} />,
         () => switchFactory(f.id, { kind: 'agent', id: a.id }),
       ])
       if (!viewer) items.push(['Run ' + a.name, Play, () => open({ kind: 'run', agent: a.id })])
@@ -457,7 +457,7 @@ export function Palette({ close }: { close: () => void }) {
     if (item === 'agent' && factory.id)
       filtered.unshift([
         'Add agent “' + name + '”',
-        Bot,
+        Shift,
         () => open({ kind: 'create', item: 'agent', name }),
       ])
     if (item === 'factory' || (item === 'workspace' && user.owner))

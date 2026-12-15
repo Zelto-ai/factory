@@ -4,10 +4,11 @@ import { ImagePanel } from './CanvasImage'
 import { BoardSync } from './BoardSync'
 import { useAuth, useViewer } from './Auth'
 import type { Agent, Trigger } from './api'
+import { AgentIcon, Shift, AvatarPicker } from './AgentIcon'
+import { defaultAvatar, readAvatar, randomAvatar, saveAvatar } from './avatars'
 import { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
-  Bot,
   ChevronRight,
   CircleHelp,
   Factory as FactoryIcon,
@@ -42,7 +43,7 @@ import {
 import { scheduleLabel, stationName } from './Stations'
 import { ActivityPanel, BoardTasks, RunPanel, TaskPanel } from './Tasks'
 
-const items = { board: Hash, factory: FactoryIcon, agent: Bot, workspace: Layers }
+const items = { board: Hash, factory: FactoryIcon, agent: Shift, workspace: Layers }
 const newFactory = (id: string, name: string): Factory => ({ name, id, agents: [], layout: {} })
 
 function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename' }> }) {
@@ -62,7 +63,15 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   const id = panel.kind === 'rename' ? panel.id : (newId ?? uniqueId(name, list, panel.item))
   const title = (panel.kind === 'create' ? 'New ' : 'Rename ') + panel.item
   const available = workspace.boards.filter((b) => !graph.nodes.has(boardKey(b.id)))
-  const edited = name !== initial || newId !== undefined
+  const [initialAvatar] = useState(() =>
+    panel.kind === 'create' && panel.item === 'agent' ? randomAvatar(factory) : defaultAvatar,
+  )
+  const [avatar, setAvatar] = useState(initialAvatar)
+  const edited =
+    avatar.icon !== initialAvatar.icon ||
+    avatar.color !== initialAvatar.color ||
+    name !== initial ||
+    newId !== undefined
   useEffect(() => {
     dirty(edited)
     return () => dirty(false)
@@ -95,6 +104,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
           repo: '',
           triggers: [],
         })
+        saveAvatar(f, id, avatar, { create: true })
         position(f, agentKey(id), point)
       }
     }, base)
@@ -135,6 +145,9 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
               />
               <small>Use lowercase letters, numbers, underscores and hyphens.</small>
             </label>
+          )}
+          {panel.kind === 'create' && panel.item === 'agent' && (
+            <AvatarPicker value={avatar} onChange={setAvatar} />
           )}
           <Submit disabled={!name.trim() || name === initial}>
             {panel.kind === 'create' ? 'Create ' + panel.item : 'Save name'}
@@ -189,9 +202,9 @@ function TriggerSummary({ triggers = [], selected }: { triggers?: Trigger[]; sel
 }
 
 function AgentSummary({ agent, trigger }: { agent: Agent; trigger?: string }) {
-  const { workspace, open } = useEditor()
+  const { factory, workspace, open } = useEditor()
   return (
-    <Inspector title={agent.name} icon={<Bot />}>
+    <Inspector title={agent.name} icon={<AgentIcon {...readAvatar(factory, agent.id)} />}>
       <section>
         <p>
           {agent.provider} · {agent.enabled ? 'Enabled' : 'Paused'}

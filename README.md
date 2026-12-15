@@ -50,6 +50,8 @@ Open [127.0.0.1:4141](http://127.0.0.1:4141). The starter uses local mock agents
 4. Open **Resolved** to read the simulated result. It stays queued there because the board has no downstream worker.
 5. Select **Spec writer** and open **Triggers**. Preview a weekday schedule or configure a signed endpoint. Both start disabled. Choose a board’s **Triggers** tab to queue incoming events for whichever worker is available.
 
+When you create an agent in the editor, Factory suggests a random icon and color. Change either under **Appearance** during creation or later in **Settings**. The lower-right badge on the canvas shows the configured provider, even while the agent is running or paused. [Agent appearance](SPEC.md#agent-appearance) travels with your factory definition.
+
 Press **⌘K** or **Ctrl+K** for commands. Use **B** for boards, **A** for agents, **N** for notes, **P** for freehand drawing and **F** to fit. Drag a connection from a board to an agent to watch it. Connect an agent to more than one board for independent outputs.
 
 The binary embeds the Vite assets at compile time. Rebuild the UI and then Cargo after editing the canvas. To use hot reload, leave the Rust server on port 4141 and run `npm run dev` inside `ui/`.

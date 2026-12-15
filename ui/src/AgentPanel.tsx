@@ -1,5 +1,7 @@
+import { AgentIcon, AvatarPicker } from './AgentIcon'
+import { readAvatar, saveAvatar } from './avatars'
 import { useEffect, useState } from 'react'
-import { Bot, ChevronRight, Play, Trash2 } from 'lucide-react'
+import { ChevronRight, Play, Trash2 } from 'lucide-react'
 import { useAuth } from './Auth'
 import { LocalModel, isLocal, localProviders } from './LocalModel'
 import type { Agent } from './api'
@@ -12,14 +14,19 @@ import { needsAttention, taskTitle } from './Stations'
 const tabs = ['Settings', 'Boards', 'Triggers'] as const
 
 export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string }) {
-  const { snapshot, workspace, change, open, notify, dirty, tasks, paused } = useEditor()
+  const { factory, snapshot, workspace, change, open, notify, dirty, tasks, paused } = useEditor()
   const [base, setBase] = useState(snapshot.config)
   const owner = useAuth().user.owner
   const [waiting, setWaiting] = useState(false)
   const [authorized, setAuthorized] = useState(false)
   const [value, setValue] = useState(agent)
   const [tab, setTab] = useState<(typeof tabs)[number]>(trigger ? 'Triggers' : 'Settings')
-  const changed = JSON.stringify(agent) !== JSON.stringify(value)
+  const initial = readAvatar(factory, agent.id)
+  const [avatar, setAvatar] = useState(initial)
+  const changed =
+    avatar.icon !== initial.icon ||
+    avatar.color !== initial.color ||
+    JSON.stringify(agent) !== JSON.stringify(value)
   const pending = tasks.filter((t) => t.agent === agent.id && needsAttention(t))
   const providers = [
     ...new Set([
@@ -48,6 +55,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
 
   async function save() {
     const ok = await change((f) => {
+      saveAvatar(f, agent.id, avatar)
       f.agents = f.agents.map((a) => (a.id === agent.id ? value : a))
     }, base)
     if (ok) {
@@ -76,7 +84,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   return (
     <Inspector
       title={agent.name}
-      icon={<Bot />}
+      icon={<AgentIcon {...avatar} />}
       actions={
         <Icon
           label="Run once"
@@ -131,6 +139,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
             Name
             <input value={value.name} required onChange={(e) => update({ name: e.target.value })} />
           </label>
+          <AvatarPicker value={avatar} onChange={setAvatar} />
           <label>
             Provider
             <select

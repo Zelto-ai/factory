@@ -628,3 +628,116 @@ test("SDK and CLI share the running server’s listener registry", {
   assert.ok((await owner.listener(start)).running);
   assert.deepEqual(await owner.listener({ ...key, operation: "stop" }), stopped);
 });
+
+test("canvas comments round-trip on a factory without crossing workspace or task boundaries", async (t) => {
+  const client = await server(t);
+  const sample = await client.template("support");
+  await client.createWorkspace(sample);
+  await client.createWorkspace({ ...sample, id: "second" });
+  const ws = client.workspace("studio");
+  const comment = await ws.addComment("support", {
+    id: "ask",
+    author: "Sam",
+    text: "Review the handoff",
+    target: "board:inbox",
+    x: -12.5,
+    y: 9,
+  });
+  assert.equal(comment.resolved, false);
+  assert.equal(comment.target, "board:inbox");
+  assert.equal(comment.x, -12.5);
+  assert.ok(Number.isInteger(comment.created));
+  const note = await ws.addComment("support", {
+    text: "Keep this example",
+    target: "annotation:start",
+  });
+  const writer = await ws.addComment("support", {
+    text: "Check the prompt",
+    target: "agent:writer",
+  });
+  const free = await ws.addComment("support", { text: "Check spacing" });
+  assert.equal(free.target, undefined);
+  assert.deepEqual(await ws.comments("support"), [comment, note, writer, free]);
+  assert.deepEqual(await ws.comments("engineering"), []);
+  assert.deepEqual(await client.workspace("second").comments("support"), []);
+  await assert.rejects(
+    ws.addComment("support", {
+      text: "Wrong factory",
+      target: "board:resolved",
+    }),
+  );
+  await assert.rejects(
+    ws.addComment("support", {
+      text: "Wrong factory",
+      target: "agent:developer",
+    }),
+  );
+  assert.equal((await ws.resolveComment("support", comment.id)).resolved, true);
+  assert.deepEqual(await ws.reopenComment("support", comment.id), comment);
+  assert.deepEqual(await ws.deleteComment("support", note.id), note);
+  assert.deepEqual(await ws.comments("support"), [comment, writer, free]);
+  assert.deepEqual(await ws.tasks(), []);
+});
+
+test("SDK threads move between anchors and remain editable after reloading", async (t) => {
+  const client = await server(t);
+  await client.createWorkspace(await client.template("support"));
+  const ws = client.workspace("studio");
+  const pin = await ws.addComment("support", {
+    id: "ask",
+    author: "Reviewer",
+    text: "Check",
+    target: "board:inbox",
+  });
+  await ws.resolveComment("support", pin.id);
+  await assert.rejects(
+    ws.replyComment("support", pin.id, { text: "Hold" }),
+    /Reopen/,
+  );
+  await ws.reopenComment("support", pin.id);
+  const thread = await ws.replyComment("support", pin.id, {
+    id: "first",
+    text: "Done",
+    author: "Sam",
+  });
+  assert.equal(thread.replies[0].text, "Done");
+  await ws.resolveComment("support", pin.id);
+  await assert.rejects(
+    ws.editComment("support", pin.id, "Late", "first"),
+    /Reopen/,
+  );
+  await ws.reopenComment("support", pin.id);
+  const edited = await ws.editComment("support", pin.id, "Revised", "first");
+  assert.deepEqual(edited.replies[0], {
+    ...thread.replies[0],
+    text: "Revised",
+  });
+  const renamed = await ws.editComment("support", pin.id, "Updated");
+  assert.equal(renamed.created, pin.created);
+  assert.equal(renamed.author, "Reviewer");
+  assert.deepEqual(renamed.replies, edited.replies);
+  const moved = await ws.moveComment("support", pin.id, { x: -10.5, y: 9 });
+  assert.equal(moved.target, "board:inbox");
+  await assert.rejects(
+    ws.moveComment("support", pin.id, {
+      target: "agent:developer",
+      x: 0,
+      y: 0,
+    }),
+  );
+  const attached = await ws.moveComment("support", pin.id, {
+    target: "annotation:start",
+    x: 5,
+    y: -12,
+  });
+  assert.equal(attached.target, "annotation:start");
+  const free = await ws.moveComment("support", pin.id, {
+    target: null,
+    x: 42,
+    y: 64,
+  });
+  assert.equal(free.target, undefined);
+  assert.deepEqual(free.replies, edited.replies);
+  assert.deepEqual(await ws.comments("support"), [free]);
+  assert.deepEqual(await ws.tasks(), []);
+});

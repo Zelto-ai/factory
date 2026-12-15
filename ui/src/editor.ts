@@ -3,7 +3,7 @@ import type { Config, Factory, Snapshot, Task, Workspace } from './api'
 import type { Point, Wire, stations } from './graph'
 import type { useFactory } from './store'
 
-export type Tool = 'select' | 'pan' | 'agent' | 'board' | 'note' | 'text' | 'pen'
+export type Tool = 'select' | 'pan' | 'agent' | 'board' | 'note' | 'text' | 'pen' | 'comment'
 export type TriggerOwner = { kind: 'board' | 'agent'; id: string }
 export type Panel =
   | { kind: 'create'; item: 'workspace' | 'factory' | 'board' | 'agent'; at?: Point; name?: string }

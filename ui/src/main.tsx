@@ -5,7 +5,8 @@ import { AlertCircle, CheckCircle2, LoaderCircle, X } from 'lucide-react'
 import '@xyflow/react/dist/style.css'
 import './style.css'
 import type { Factory, Snapshot, Workspace } from './api'
-import { Canvas, fit } from './Canvas'
+import { FactoryCanvas } from './FactoryCanvas'
+import { fit } from './Canvas'
 import { Chat } from './Chat'
 import type { Drafts } from './MessageComposer'
 import { ChannelRoom } from './ChannelRoom'
@@ -32,6 +33,7 @@ const shortcuts: Record<string, Tool> = {
   n: 'note',
   t: 'text',
   p: 'pen',
+  c: 'comment',
 }
 
 function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; snapshot: Snapshot }) {
@@ -69,6 +71,10 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const [connecting, setConnecting] = useState(false)
   const [palette, setPalette] = useState(false)
   const [sidebar, setSidebar] = useState(() => !narrow())
+  const canvasDraft = useRef(false)
+  const canvasDirty = useCallback((value: boolean) => {
+    canvasDraft.current = value
+  }, [])
   const edits = useRef(false)
   const dirty = useCallback((changed: boolean) => {
     edits.current = changed
@@ -90,7 +96,9 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     }
   }, [])
 
-  function canLeave() {
+  function canLeave(leaving = true) {
+    if (leaving && canvasDraft.current && !window.confirm('Discard your unsent canvas message?'))
+      return false
     if (
       edits.current &&
       !window.confirm(chatting ? 'Discard your unsent message?' : 'Discard unsaved edits?')
@@ -128,7 +136,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
       navigate(workspace.id, factory.id, next)
       return
     }
-    if (!canLeave()) return
+    if (!canLeave((next?.kind === 'create' || next?.kind === 'rename') && next.item === 'workspace')) return
     if ((next?.kind === 'create' || next?.kind === 'rename') && next.item === 'workspace') {
       const target: Selection = {
         workspace: workspace.id,
@@ -334,7 +342,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
       if (shortcuts[key] && (!viewer || key === 'v' || key === 'h')) setTool(shortcuts[key])
     }
     const before = (e: BeforeUnloadEvent) => {
-      if (edits.current) {
+      if (edits.current || canvasDraft.current) {
         e.preventDefault()
         e.returnValue = true
       }
@@ -438,7 +446,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
             {sidebar && !channels && (
               <>
                 <button className="scrim" aria-label="Close navigation" onClick={() => setSidebar(false)} />
-                <Sidebar hide={() => setSidebar(false)} />
+                {!chatting && <Sidebar hide={() => setSidebar(false)} />}
               </>
             )}
             {channels ? (
@@ -454,16 +462,22 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
                 {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
               </>
             ) : chatting ? (
-              <div className="chat-surface" inert={narrow() && sidebar}>
-                <Chat
-                  thread={selection.thread}
-                  selectThread={(id) => selectChat(workspace.id, id)}
-                  openCanvas={(id) => navigate(workspace.id, id || factory.id)}
-                />
-              </div>
+              <Chat
+                sidebar={sidebar}
+                hide={() => setSidebar(false)}
+                inert={narrow() && sidebar}
+                thread={selection.thread}
+                selectThread={(id) => selectChat(workspace.id, id)}
+                openCanvas={(id) => navigate(workspace.id, id || factory.id)}
+              />
             ) : (
               <>
-                <Canvas key={editorId} inert={Boolean((phone && panel) || (narrow() && sidebar))} />
+                <FactoryCanvas
+                  dirty={canvasDirty}
+                  expand={(id) => selectChat(workspace.id, id)}
+                  key={editorId}
+                  inert={Boolean((phone && panel) || (narrow() && sidebar))}
+                />
                 {phone && <MobileOverview inert={!!panel || sidebar} />}
                 {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
               </>

@@ -34,7 +34,8 @@ const test = base.extend<{ claude: boolean; home: { page: Page; cwd: string; url
     if(request==='Wait')setTimeout(()=>{},30000)
     else {
       const revise=request==='Revise'&&history.some(x=>x.draft)
-      const reply={answer:revise?'Revised.':'Please review.',changes:[
+      process.getBuiltinModule('fs').writeFileSync(process.getBuiltinModule('path').join(process.env.HOME,'last.txt'),request)
+      const reply=request.includes('Active factory: support')?{answer:'I can rename the writer.',changes:[{op:'rename',kind:'agent',id:'writer',name:'Story editor'}]}:{answer:revise?'Revised.':'Please review.',changes:[
         {op:'add_factory',id:'podcast',name:revise?'Podcast studio':'Podcast'},
         {op:'add_board',id:'episodes',name:'Episodes',review:true},
         {op:'add_agent',factory:'podcast',id:'producer',name:'Producer',instructions:'Outline {{input}}',outputs:['episodes']}
@@ -123,8 +124,15 @@ test('Chat starts at home, revises before apply and opens the new canvas', async
   await expect(p.getByTestId('rf__node-board:episodes')).toBeVisible()
   expect(readFileSync(file, 'utf8')).toContain('Podcast studio')
   await button(p, 'Chat').click()
-  await button(p, 'Chat history').click()
-  await expect(p.getByRole('dialog').getByText('Build a podcast')).toBeVisible()
+  const history = p.getByRole('navigation', { name: 'Chat history' })
+  await expect(history.getByText('Build a podcast')).toBeVisible()
+  await expect(history.getByText('Applied', { exact: true })).toBeVisible()
+  await button(p, 'New chat').click()
+  await history.getByLabel('Search chats').fill('absent')
+  await expect(history.getByText('No matching chats.')).toBeVisible()
+  await history.getByLabel('Search chats').fill('podcast')
+  await history.getByText('Build a podcast').click()
+  await expect(p.getByRole('log')).toContainText('Revised.')
 })
 test('Stop cancels the actual pending turn on a phone', async ({ home: { page: p } }) => {
   await p.setViewportSize({ width: 390, height: 844 })
@@ -387,4 +395,61 @@ test.describe('Claude Code on a personal machine', () => {
     await p.getByRole('combobox', { name: 'Search models' }).fill('gpt')
     await expect(p.getByRole('dialog').getByRole('option')).toHaveCount(0)
   })
+})
+
+test('tag an agent, share a specific pin and approve a change on the same canvas', async ({
+  home: { page: p, cwd },
+}) => {
+  await button(p, 'Canvas').click()
+  const node = p.getByTestId('rf__node-agent:writer')
+  await expect(node).toBeVisible()
+  await p.keyboard.press('c')
+  await node.click()
+  const note = p.getByRole('textbox', { name: 'Comment', exact: true })
+  await note.fill('Rename @Spec w')
+  await expect(p.getByRole('option', { name: /Spec writer/ })).toBeVisible()
+  await note.press('Enter')
+  await expect(note).toHaveValue('Rename @agent:writer ')
+  await note.press('End')
+  await note.pressSequentially('to Story editor.')
+  await note.press('Enter')
+  await button(p, 'Comment 1').click()
+  const reply = p.getByLabel('Reply to comment')
+  await reply.fill('Use sentence case.')
+  await reply.press('Enter')
+  await expect(p.getByText('Use sentence case.', { exact: true })).toBeVisible()
+  await button(p, 'Ask agent').click()
+  const input = p.getByRole('textbox', { name: 'Message', exact: true })
+  await expect(input).toBeFocused()
+  await input.fill('Please rename @writer')
+  await p.getByRole('option', { name: /Spec writer/ }).click()
+  await expect(input).toHaveValue('Please rename @agent:writer ')
+  await button(p, 'Minimize chat').click()
+  await button(p, 'Ask agent to change this factory').click()
+  await expect(input).toHaveValue('Please rename @agent:writer ')
+  await button(p, 'Send message').click()
+  await expect(button(p, 'Approve')).toBeVisible()
+  await expect(node).toContainText('Spec writer')
+  const last = readFileSync(join(cwd, 'last.txt'), 'utf8')
+  expect(last).toContain('Active factory: support')
+  expect(last).toContain('Rename @agent:writer to Story editor.')
+  expect(last).toContain('Use sentence case.')
+  await button(p, 'Approve').click()
+  await expect(node).toContainText('Story editor')
+  await expect(p).toHaveURL(/factory=support/)
+  await button(p, 'Open in Chat').click()
+  await expect(p.getByRole('navigation', { name: 'Chat history' })).toContainText('Please rename')
+})
+
+test('canvas chat on mobile can apply an edit without a second confirmation', async ({
+  home: { page: p },
+}) => {
+  await p.setViewportSize({ width: 390, height: 844 })
+  await button(p, 'Canvas').click()
+  await button(p, 'Ask agent to change this factory').click()
+  await p.getByLabel('Edit permissions').selectOption('auto')
+  await send(p, 'Rename the writer')
+  await expect(p.getByText('Changes applied', { exact: true })).toBeVisible()
+  await expect(p.getByTestId('rf__node-agent:writer')).toContainText('Story editor')
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })

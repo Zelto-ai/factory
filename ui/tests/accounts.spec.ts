@@ -142,6 +142,7 @@ test('review channels follow a member across factories and release an item once'
     const invite = await command(page, { action: 'invite', email: 'max@example.com', role: 'editor' })
     await reviewer.goto(url + '/#invite=' + invite.token)
     await register(reviewer, 'Max')
+    await button(page, 'Factories').click()
     await page.locator('nav').getByRole('button', { name: 'Topics', exact: true }).click()
     await button(page, 'Reviews').click()
     await page.getByRole('switch', { name: /Require approval/ }).click()

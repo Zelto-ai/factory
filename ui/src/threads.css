@@ -1,0 +1,122 @@
+.thread-list.sidebar {
+  width: clamp(246px, 21vw, 324px);
+  padding: 10px;
+  background: #0c1d35;
+  --logo-size: 17px;
+}
+.thread-list .sidebar-scroll {
+  flex: 1;
+  scrollbar-width: thin;
+  margin-bottom: 8px;
+}
+.thread-list p {
+  color: var(--soft);
+  margin: 16px 10px;
+  font-size: 13px;
+}
+.thread-tools,
+.thread-tools label,
+.thread-info,
+.thread-info > span:last-child:not(:nth-child(2)) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.thread-tools {
+  margin: 2px 0 10px 10px;
+  color: var(--soft);
+  gap: 2px;
+}
+.thread-tools label {
+  flex: 1;
+  min-width: 0;
+}
+.thread-tools input {
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  color: var(--ink);
+}
+.thread-entry {
+  position: relative;
+  margin-block: 3px;
+}
+.thread-entry .thread-open {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: left;
+  justify-content: stretch;
+  gap: 7px;
+  padding: 11px;
+  border-radius: 10px;
+  font-weight: 450;
+}
+.thread-open[aria-current] {
+  background: #213957;
+}
+.thread-info {
+  font-size: 12px;
+  color: #a7bbd6;
+  min-width: 0;
+  line-height: 18px;
+}
+.thread-info > span:nth-child(2),
+.thread-open strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.thread-open strong {
+  font-weight: 530;
+  font-size: 14px;
+  line-height: 20px;
+}
+.thread-info > span:nth-child(2) {
+  flex: 1;
+}
+.thread-info img,
+.thread-info svg {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+.thread-info .working {
+  color: var(--accent);
+}
+.thread-info .saved {
+  color: var(--mint);
+}
+.thread-info .proposed {
+  color: var(--gold);
+}
+.thread-entry .thread-delete {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  opacity: 0;
+  pointer-events: none;
+  color: var(--soft);
+}
+.thread-entry:is(:hover, :focus-within) .thread-delete {
+  opacity: 1;
+  pointer-events: auto;
+}
+.thread-entry:is(:hover, :focus-within) .thread-info:last-child {
+  padding-right: 30px;
+}
+@media (hover: none) {
+  .thread-entry .thread-delete {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .thread-entry .thread-info:last-child {
+    padding-right: 30px;
+  }
+}
+@media (min-width: 881px) {
+  .thread-tools .thread-close {
+    display: none;
+  }
+}

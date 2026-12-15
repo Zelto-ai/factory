@@ -2,6 +2,17 @@ import { validImage, type CanvasImage } from './image'
 import type { Agent, Board, Factory, Workspace } from './api'
 
 export type Point = { x: number; y: number }
+export type CanvasReply = { id: string; author: string; text: string; created: number }
+export type CanvasComment = Point & {
+  replies?: CanvasReply[]
+  id: string
+  text: string
+  target?: string
+  author: string
+  created: number
+  resolved: boolean
+}
+
 export type Annotation = Point & { id: string } & (
     CanvasImage | { type: 'pen'; points: [number, number][] } | { type: 'note' | 'text'; text: string }
   )
@@ -9,6 +20,7 @@ export type Layout = {
   agentAvatars?: Record<string, unknown>
   positions?: Record<string, Point>
   annotations?: Annotation[]
+  comments?: CanvasComment[]
 }
 export type Station =
   | { type: 'board'; board: Board }
@@ -37,6 +49,51 @@ function point(p: unknown): p is Point {
   return (
     !!p && typeof p === 'object' && 'x' in p && 'y' in p && Number.isFinite(p.x) && Number.isFinite(p.y)
   )
+}
+
+export function isCanvasComment(entry: unknown): entry is CanvasComment {
+  if (!point(entry)) return false
+  const c = entry as Partial<CanvasComment>
+  return (
+    typeof c.id === 'string' &&
+    /^[a-z0-9_-]{1,96}$/.test(c.id) &&
+    typeof c.text === 'string' &&
+    !!c.text.trim() &&
+    [...c.text].length <= 4000 &&
+    typeof c.author === 'string' &&
+    [...c.author].length <= 128 &&
+    typeof c.created === 'number' &&
+    Number.isSafeInteger(c.created) &&
+    c.created >= 0 &&
+    typeof c.resolved === 'boolean' &&
+    (c.replies === undefined ||
+      (Array.isArray(c.replies) &&
+        c.replies.every(
+          (r) =>
+            r &&
+            typeof r.id === 'string' &&
+            typeof r.author === 'string' &&
+            typeof r.text === 'string' &&
+            Number.isSafeInteger(r.created),
+        ))) &&
+    (c.target === undefined ||
+      (typeof c.target === 'string' && /^(board|agent|annotation):.+$/.test(c.target)))
+  )
+}
+
+// Ignore ambiguous or foreign entries, but never rewrite them when editing
+// another pin. The original layout remains the source for every mutation.
+export function readComments(factory: Factory) {
+  const raw = factory.layout?.comments
+  if (!Array.isArray(raw)) return []
+  const known = raw.filter(isCanvasComment)
+  const ids = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const { id } of known) {
+    if (ids.has(id)) duplicates.add(id)
+    ids.add(id)
+  }
+  return known.filter((c) => !duplicates.has(c.id))
 }
 
 function annotation(a: unknown): a is Annotation {

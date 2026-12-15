@@ -1,3 +1,4 @@
+mod comment;
 mod image;
 mod workspace;
 use clap::{Parser, Subcommand};
@@ -53,6 +54,12 @@ enum Command {
     Board {
         #[command(subcommand)]
         command: BoardCommand,
+    },
+    /// Pin comments to canvas coordinates, boards, agents or annotations
+    #[command(alias = "comments")]
+    Comment {
+        #[command(subcommand)]
+        command: comment::Comment,
     },
     /// Manage inline images in a factory's canvas layout
     Image {
@@ -737,6 +744,9 @@ async fn execute(cli: &Cli) -> Output {
                     }
                 }
                 return Ok((value, summary));
+            }
+            if let Command::Comment { command } = &cli.command {
+                return comment::execute(cli, &config, ws, command);
             }
             if let Command::Image { command } = &cli.command {
                 return image::execute(cli, &config, &ws.id, command);

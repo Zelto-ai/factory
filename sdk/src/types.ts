@@ -39,6 +39,38 @@ export interface Agent {
 export type AgentInput = Pick<Agent, "id" | "name"> &
   Partial<Omit<Agent, "triggers">> & { triggers?: TriggerInput[] };
 
+export interface CanvasCommentReply {
+  id: string;
+  text: string;
+  /** Display label only. */
+  author: string;
+  /** Unix seconds. */
+  created: number;
+}
+
+export interface CanvasComment extends CanvasCommentReply {
+  /** Canvas coordinates or offsets from the target node's origin. */
+  x: number;
+  y: number;
+  /** Canvas node key such as board:inbox, agent:writer or annotation:start. */
+  target?: string;
+  resolved: boolean;
+  replies?: CanvasCommentReply[];
+}
+
+export type CanvasReplyInput = Pick<CanvasCommentReply, "text"> &
+  Partial<Pick<CanvasCommentReply, "id" | "author">>;
+
+export interface CanvasCommentPosition {
+  x: number;
+  y: number;
+  /** Omit to preserve the current anchor. Pass null to return to canvas coordinates. */
+  target?: string | null;
+}
+
+export type CanvasCommentInput = Pick<CanvasComment, "text"> &
+  Partial<Pick<CanvasComment, "id" | "x" | "y" | "target" | "author">>;
+
 export interface CanvasImage {
   id: string;
   src: `data:image/${"png" | "jpeg" | "webp"};base64,${string}`;
@@ -359,7 +391,7 @@ export type ChatRequest =
   | {operation:"read" | "delete"; thread:string}
   | {operation:"cancel" | "apply" | "preview"; thread:string; turn:string; revision?:string}
   | {operation:"send"; text:string; provider:string; model:string; effort?:string; thread?:string;auto_apply?:boolean};
-export type ChatThread = {id:string;title:string;updated:number};
+export type ChatThread = { id: string; title: string; updated: number; provider?: string; model?: string; status?: ChatTurn['status']; factory?: string };
 export type ChatTurn = {id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
 export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 

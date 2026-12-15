@@ -22,7 +22,15 @@ export type ChatTurn = {
   created: number
   details?: string
 }
-export type ChatThread = { id: string; title: string; updated: number }
+export type ChatThread = {
+  id: string
+  title: string
+  updated: number
+  provider?: string
+  model?: string
+  status?: ChatTurn['status']
+  factory?: string
+}
 export type ChatState = {
   preview?: Workspace
   revision?: string

@@ -117,6 +117,7 @@ pub enum Action {
     T3 {
         workspace: String,
         operation: t3::Operation,
+        connection: Option<String>,
         url: Option<String>,
     },
     AgentGrants {
@@ -451,10 +452,11 @@ impl Service {
             T3 {
                 workspace,
                 operation,
+                connection,
                 url,
             } => {
                 self.config()?.workspace(&workspace)?;
-                t3::manage(&self.path, &workspace, operation, url)
+                t3::manage(&self.path, &workspace, operation, url, connection)
             }
             AgentGrants { workspace, base } => {
                 self.review_agent_grants(&workspace, base.as_deref())

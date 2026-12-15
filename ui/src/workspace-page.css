@@ -482,3 +482,45 @@
 .t3-env p + p {
   margin-top: 8px;
 }
+
+.t3-connection {
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--panel);
+  margin: 16px 0;
+}
+.t3-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.t3-heading h2 {
+  font-size: 16px;
+}
+.t3-heading span {
+  font-size: 12px;
+  color: var(--mint);
+}
+.t3-connection .setup-actions {
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.t3-connection .setup-actions button {
+  min-height: 34px;
+}
+.t3-pending,
+.t3-connection > .error {
+  margin-top: 14px;
+  font-size: 14px;
+}
+.t3-pending p {
+  margin: 4px 0 8px;
+  color: var(--soft);
+}
+.t3-settings form .row {
+  flex-wrap: wrap;
+}

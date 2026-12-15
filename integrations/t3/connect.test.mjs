@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { symlinkSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -14,7 +19,7 @@ const exec = promisify(execFile);
 const binary = resolve(process.env.FACTORY_BIN ?? "target/debug/factory");
 
 test(
-  "T3 Connect authorizes an isolated workspace, refreshes its catalog and disconnects",
+  "T3 Connect isolates overlapping catalogs and routes Chat and workers to the selected account",
   { timeout: 30000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "factory-t3 oauth-"));
@@ -36,12 +41,19 @@ test(
       JSON.parse(
         await cli("t3", operation, "-w", "content", ...args, "--json"),
       );
-    let title = "Editorial";
-    let launches = 0;
+    // These accounts intentionally expose identical remote environment, project and model IDs.
+    const titles = {
+      personal: "Editorial",
+      team: "Launch team",
+      laptop: "Design",
+    };
+    const launches = [];
+    let signingIn;
+    const catalogRequests = [];
     let chatting = false;
     const ids = { threadId: "thread", runId: "run" };
     const tools = {
-      t3_thread_launch: (args) => {
+      t3_thread_launch: (args, account) => {
         assert.equal(args.environmentId, "studio");
         assert.equal(args.projectId, "project");
         assert.deepEqual(args.modelSelection, {
@@ -49,11 +61,11 @@ test(
           model: "model",
         });
         assert.match(args.message, chatting ? /New podcast/ : /Article/);
-        launches++;
+        launches.push(account);
         return ids;
       },
       t3_thread_wait: () => ({ ...ids, status: "completed", timedOut: false }),
-      t3_thread_read: () => ({
+      t3_thread_read: (_, account) => ({
         items: [
           {
             type: "assistant_message",
@@ -61,22 +73,22 @@ test(
             runId: ids.runId,
             text: chatting
               ? JSON.stringify({
-                  answer: "Ready to review.",
+                  answer: "Ready to review on " + account,
                   changes: [
                     { op: "add_factory", id: "podcast", name: "Podcast" },
                   ],
                 })
-              : "Draft returned from T3",
+              : "Draft from " + account,
             position: 2,
           },
         ],
       }),
       t3_environment_read: () => ({ environmentId: "studio", label: "Studio" }),
       t3_environment_links: () => ({ links: [] }),
-      t3_project_list: () => ({
+      t3_project_list: (_, account) => ({
         projects: [
           {
-            title,
+            title: titles[account],
             id: "project",
             workspaceRoot: "/projects/team",
             scripts: [{ command: "private-command" }],
@@ -113,7 +125,7 @@ test(
         if (req.url === "/oauth/mcp/token") {
           const form = new URLSearchParams(body);
           if (form.get("grant_type") === "authorization_code") {
-            assert.equal(form.get("code"), "test-code");
+            assert.equal(form.get("code"), "test-code-" + signingIn);
             assert.equal(form.get("redirect_uri"), redirect);
             assert.equal(
               createHash("sha256")
@@ -128,13 +140,17 @@ test(
           tokenRequests++;
           return json({
             token_type: "Bearer",
-            access_token: "fake-access-token",
+            access_token: "fake-access-token-" + signingIn,
             refresh_token: "fake-refresh-token",
             expires_in: 3600,
           });
         }
         if (req.url !== "/mcp") return json({ error: "not found" }, 404);
-        assert.equal(req.headers.authorization, "Bearer fake-access-token");
+        const account = Object.keys(titles).find(
+          (key) =>
+            req.headers.authorization === "Bearer fake-access-token-" + key,
+        );
+        assert.ok(account, "Expected one of the issued account credentials");
         if (req.method === "DELETE") return res.writeHead(204).end();
         const { id, method, params } = JSON.parse(body);
         const reply = (result) => json({ jsonrpc: "2.0", id, result });
@@ -158,7 +174,8 @@ test(
           });
         assert.equal(method, "tools/call");
         assert.ok(Object.hasOwn(tools, params.name));
-        const result = tools[params.name](params.arguments);
+        if (params.name === "t3_project_list") catalogRequests.push(account);
+        const result = tools[params.name](params.arguments, account);
         if (params.name === "t3_thread_read") {
           // The MCP HTTP transport can send event streams and text-only tool results.
           const event = {
@@ -190,33 +207,86 @@ test(
     });
     await cli("init", "--template", "content");
     const url = "http://127.0.0.1:" + server.address().port + "/mcp";
-    const auth = new URL(
-      (await action("connect", "--url", url)).authorizationUrl,
-    );
-    assert.equal(auth.origin, new URL(url).origin);
-    assert.equal(auth.searchParams.get("client_id"), "test-client");
-    assert.equal(auth.searchParams.get("code_challenge_method"), "S256");
-    challenge = auth.searchParams.get("code_challenge");
-    redirect = auth.searchParams.get("redirect_uri");
-    const callback = new URL(redirect);
-    callback.searchParams.set("code", "test-code");
-    callback.searchParams.set("state", "wrong");
-    assert.equal((await fetch(callback)).status, 400);
-    assert.equal(tokenRequests, 0);
-    callback.searchParams.set("state", auth.searchParams.get("state"));
-    const response = await fetch(callback, { redirect: "manual" });
-    assert.ok(response.status < 400, await response.text());
-    assert.equal(tokenRequests, 1);
+    async function authorize(account, name) {
+      signingIn = account;
+      const before = tokenRequests;
+      const auth = new URL(
+        (
+          await action(
+            "connect",
+            "--url",
+            url,
+            ...(name ? ["--connection", name] : []),
+          )
+        ).authorizationUrl,
+      );
+      assert.equal(auth.origin, new URL(url).origin);
+      assert.equal(auth.searchParams.get("client_id"), "test-client");
+      assert.equal(auth.searchParams.get("code_challenge_method"), "S256");
+      challenge = auth.searchParams.get("code_challenge");
+      redirect = auth.searchParams.get("redirect_uri");
+      const callback = new URL(redirect);
+      callback.searchParams.set("code", "test-code-" + account);
+      callback.searchParams.set("state", "wrong");
+      assert.equal((await fetch(callback)).status, 400);
+      assert.equal(tokenRequests, before);
+      callback.searchParams.set("state", auth.searchParams.get("state"));
+      const response = await fetch(callback, { redirect: "manual" });
+      assert.ok(response.status < 400, await response.text());
+      assert.equal(tokenRequests, before + 1);
+    }
+    await authorize("personal");
     const status = await action("status");
     assert.equal(status.connected, true);
-    assert.equal(status.environments[0].projects[0].name, title);
+    assert.equal(status.environments[0].projects[0].name, titles.personal);
     assert.equal(status.environments[0].providers[0].models[0].id, "model");
-    title = "Renamed";
+    titles.personal = "Renamed";
     await action("refresh");
     assert.equal(
       (await action("status")).environments[0].projects[0].name,
-      title,
+      titles.personal,
     );
+    assert.equal(status.environments[0].id, "studio");
+    await authorize("team", "Team Mac");
+    await authorize("laptop", "Laptop");
+    const all = await action("status");
+    assert.equal(all.connections.length, 3);
+    assert.equal(new Set(all.connections.map((c) => c.id)).size, 3);
+    assert.ok(
+      all.connections.every(
+        (c) => c.connected && c.url === url && c.environments.length === 1,
+      ),
+    );
+    assert.deepEqual(
+      all.connections
+        .map((c) => c.name)
+        .filter((n) => ["Team Mac", "Laptop"].includes(n))
+        .sort(),
+      ["Laptop", "Team Mac"],
+    );
+    const findEnv = (data, account) =>
+      data.environments.find((e) => e.projects[0].name === titles[account]);
+    const team = findEnv(all, "team").id;
+    const laptop = findEnv(all, "laptop").id;
+    assert.equal(new Set(["studio", team, laptop]).size, 3);
+    assert.equal(findEnv(all, "personal").id, "studio");
+    catalogRequests.length = 0;
+    titles.team = "Editorial team";
+    await action("refresh", "--connection", "Team Mac");
+    const refreshed = await action("status");
+    assert.deepEqual(catalogRequests, ["team"]);
+    assert.equal(findEnv(refreshed, "team").id, team);
+    assert.equal(findEnv(refreshed, "laptop").id, laptop);
+    assert.equal(findEnv(refreshed, "personal").id, "studio");
+    catalogRequests.length = 0;
+    titles.personal = "Fresh editorial";
+    titles.laptop = "Creative team";
+    await action("refresh");
+    const refreshedAll = await action("status");
+    assert.deepEqual(catalogRequests.sort(), ["laptop", "personal", "team"]);
+    assert.equal(findEnv(refreshedAll, "personal").id, "studio");
+    assert.equal(findEnv(refreshedAll, "laptop").id, laptop);
+    assert.equal(findEnv(refreshedAll, "team").id, team);
     // A second workspace with identical agent settings must not inherit the grant.
     const workspace = {
       id: "content",
@@ -241,47 +311,48 @@ test(
         },
       ],
     };
-    writeFileSync(
-      join(home, "factory.yaml"),
-      JSON.stringify({
-        version: 1,
-        workspaces: [workspace, { ...workspace, id: "other" }],
-      }),
-    );
+    function saveAgent(environment) {
+      workspace.factories[0].agents[0].environment = environment;
+      writeFileSync(
+        join(home, "factory.yaml"),
+        JSON.stringify({
+          version: 1,
+          workspaces: [workspace, { ...workspace, id: "other" }],
+        }),
+      );
+    }
+    saveAgent("studio");
     assert.equal(
       JSON.parse(await cli("t3", "status", "-w", "other", "--json")).connected,
       false,
     );
-    const task = JSON.parse(
-      await cli("run", "-w", "content", "writer", "Article", "--json"),
-    );
-    await cli("work", "-w", "content", "--limit", "1");
-    const completed = JSON.parse(
-      await cli("tasks", "-w", "content", task.id, "--json"),
-    );
-    assert.equal(completed.status, "completed", completed.error);
-    assert.equal(completed.output, "Draft returned from T3");
-    const tasks = JSON.parse(await cli("tasks", "-w", "content", "--json"));
-    assert.equal(
-      tasks.filter(
-        (t) =>
-          t.parent === task.id && t.board === "output" && t.status === "review",
-      ).length,
-      1,
-    );
-    assert.equal(launches, 1);
-    chatting = true;
-    const model = JSON.stringify(["studio", "project", "codex", "model"]);
-    const catalog = JSON.parse(
-      await cli("chat", "providers", "-w", "content", "--json"),
-    );
-    const provider = catalog.providers.find((p) => p.id === "t3-connect");
-    assert.ok(
-      provider?.models.includes(model),
-      "Connected T3 models should appear in Chat",
-    );
-    const chat = JSON.parse(
-      await cli(
+    async function worker(environment, account) {
+      chatting = false;
+      saveAgent(environment);
+      const task = JSON.parse(
+        await cli("run", "-w", "content", "writer", "Article", "--json"),
+      );
+      await cli("work", "-w", "content", "--limit", "1");
+      const completed = JSON.parse(
+        await cli("tasks", "-w", "content", task.id, "--json"),
+      );
+      assert.equal(completed.status, "completed", completed.error);
+      assert.equal(completed.output, "Draft from " + account);
+      const tasks = JSON.parse(await cli("tasks", "-w", "content", "--json"));
+      assert.equal(
+        tasks.filter(
+          (t) =>
+            t.parent === task.id &&
+            t.board === "output" &&
+            t.status === "review",
+        ).length,
+        1,
+      );
+    }
+    const modelId = (environment) =>
+      JSON.stringify([environment, "project", "codex", "model"]);
+    const chatCommand = (environment) =>
+      cli(
         "chat",
         "send",
         "-w",
@@ -289,15 +360,53 @@ test(
         "--provider",
         "t3-connect",
         "--model",
-        model,
+        modelId(environment),
         "New podcast",
         "--json",
-      ),
+      );
+    async function send(environment, account) {
+      chatting = true;
+      const model = modelId(environment);
+      const catalog = JSON.parse(
+        await cli("chat", "providers", "-w", "content", "--json"),
+      );
+      const provider = catalog.providers.find((p) => p.id === "t3-connect");
+      assert.ok(
+        provider?.models.includes(model),
+        "Connected T3 models should appear in Chat",
+      );
+      const chat = JSON.parse(await chatCommand(environment));
+      assert.equal(chat.turns[0].status, "proposed", chat.turns[0].answer);
+      assert.equal(chat.turns[0].answer, "Ready to review on " + account);
+    }
+    await worker("studio", "personal");
+    await send(team, "team");
+    await action("disconnect", "--connection", "Team Mac");
+    const remaining = await action("status");
+    assert.ok(remaining.connected);
+    assert.equal(remaining.connections.length, 2);
+    assert.deepEqual(
+      remaining.environments.map((e) => e.id).sort(),
+      ["studio", laptop].sort(),
     );
-    assert.equal(chat.turns[0].status, "proposed", chat.turns[0].answer);
-    assert.equal(chat.turns[0].answer, "Ready to review.");
-    assert.equal(launches, 2);
+    await assert.rejects(chatCommand(team), /Choose a connected T3/);
+    await worker(laptop, "laptop");
+    await send("studio", "personal");
     await action("disconnect");
+    const solo = await action("status");
+    assert.ok(solo.connected);
+    assert.equal(solo.connections.length, 1);
+    assert.equal(solo.environments[0].id, laptop);
+    await assert.rejects(chatCommand("studio"), /Choose a connected T3/);
+    await send(laptop, "laptop");
+    assert.deepEqual(launches, [
+      "personal",
+      "team",
+      "laptop",
+      "personal",
+      "laptop",
+    ]);
+    await action("disconnect", "--connection", "Laptop");
     assert.equal((await action("status")).connected, false);
     assert.doesNotMatch(
       readFileSync(join(home, "factory.yaml"), "utf8"),

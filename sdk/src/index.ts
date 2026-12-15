@@ -497,7 +497,7 @@ export class WorkspaceClient {
     });
   }
 
-  /** Owner only. Defaults to inspecting this workspace's T3 connection. */
+  /** Owner only. Defaults to inspecting all T3 connections in this workspace. */
   t3(request: T3Request = { operation: "status" }, signal?: AbortSignal) {
     return this.#client.t3(this.id, request, signal);
   }

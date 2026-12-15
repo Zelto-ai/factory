@@ -69,7 +69,7 @@ fn description(name: &str) -> &'static str {
             "Install the Factory skill and connect a local MCP client. Changes user settings. Obtain explicit approval first. T3 requires separate project registration."
         }
         "t3" => {
-            "Manage a workspace T3 Connect MCP connection. Use status to inspect available environments, projects, providers and models. Connect requires the owner’s MCP URL. Obtain permission before connect, refresh or disconnect. Keep authorization URLs private."
+            "Manage T3 Connect MCP connections in one workspace. Status lists all connections with their environments, projects, providers and models. Specify connection by name for connect, refresh and disconnect. Without a name, refresh updates all and connect or disconnect targets default. Connect requires the owner’s MCP URL. Obtain permission before connect, refresh or disconnect. Keep authorization URLs private."
         }
         "listener" => {
             "Check, start or stop a Vercel Board listener on the running Factory server. Requires an exact workspace and local input board. Get explicit approval before starting or stopping. Starting can claim real work and publish output."

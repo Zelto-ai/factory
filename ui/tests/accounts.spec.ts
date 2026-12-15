@@ -219,3 +219,52 @@ test('review channels follow a member across factories and release an item once'
     await closed
   }
 })
+
+test('drop a logo on onboarding, preserve it on invalid drops and change it from settings', async ({
+  page,
+}, info) => {
+  const cwd = info.outputPath('logo-drop')
+  mkdirSync(cwd, { recursive: true })
+  const bin = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
+  execFileSync(bin, ['init'], { cwd })
+  const server = spawn(bin, ['serve', '--port', '0', '--local-no-auth'], { cwd })
+  const closed = once(server, 'exit')
+  try {
+    const [line] = await once(createInterface({ input: server.stderr }), 'line')
+    await page.goto(line.split(' ').at(-1)!)
+    await button(page, 'Workspace Studio').click()
+    await button(page, 'New workspace').click()
+    await page.getByLabel('Workspace name').fill('Editorial')
+    const zone = page.getByRole('group', { name: 'Workspace logo' })
+    const drop = async (valid: boolean) => {
+      const dt = await page.evaluateHandle(async (valid) => {
+        const file = valid ? await (await fetch('/assets/app-blue.png')).blob() : new Blob(['invalid'])
+        const data = new DataTransfer()
+        data.items.add(new File([file], 'logo.png', { type: 'image/png' }))
+        return data
+      }, valid)
+      await zone.dispatchEvent('dragover', { dataTransfer: dt })
+      await expect(zone).toHaveAttribute('data-dragging', 'true')
+      await zone.dispatchEvent('drop', { dataTransfer: dt })
+      await dt.dispose()
+    }
+    await drop(true)
+    const preview = zone.locator('.custom-logo')
+    await expect(preview).toBeVisible()
+    const original = await preview.getAttribute('src')
+    await drop(false)
+    await expect(zone.getByRole('alert')).toBeVisible()
+    await expect(preview).toHaveAttribute('src', original!)
+    await button(page, 'Continue').click()
+    await button(page, 'Create workspace').click()
+    await expect(button(page, 'Workspace Editorial').locator('.custom-logo')).toBeVisible()
+    await button(page, 'Settings').click()
+    await button(page, 'Use initials').click()
+    await expect(preview).toHaveCount(0)
+    await drop(true)
+    await expect(preview).toBeVisible()
+  } finally {
+    server.kill()
+    await closed
+  }
+})

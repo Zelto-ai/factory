@@ -2,35 +2,37 @@
 
 ## Connect a workspace over MCP
 
-The Factory owner can connect a workspace to a running T3 Code environment. Install Node.js 24 on the Factory host. The Factory binary includes the MCP client. You can use it without installing a separate T3 CLI on that host.
+The Factory owner can connect a workspace to several T3 Code accounts or servers. Each connection has its own name, authorization and catalog. Install Node.js 24 on the Factory host. The Factory binary includes the MCP client. You can use it without installing a separate T3 CLI on that host.
 
 1. In T3 Code, open **Settings → Sharing & access** and copy **MCP URL**. Use the T3 Connect HTTPS address for another machine or a loopback address when both apps run on this computer.
-2. Open **Settings → T3 Code** in the Factory workspace. Paste that URL, click **Connect T3 Code** and approve the sign-in in T3. Complete the browser step on the Factory host so it can reach the local callback. Read-only access lets you inspect the catalog. To run agents, allow at least supervised access.
-3. In **Factories**, select an agent and choose **T3 Code** under **Provider**. Select an environment, repository, provider instance and model. Save the agent. Open **Doctor** to check its selection.
+2. Open **Settings → T3 Code** in the Factory workspace. Name the connection, paste that URL and approve the sign-in in T3. Repeat for another account or machine with a different connection name. Complete the browser step on the Factory host so it can reach the local callback. Read-only access lets you inspect the catalog. To run agents, allow at least supervised access.
+3. In **Factories**, select an agent and choose **T3 Code** under **Provider**. Choose the connection and environment, then select a repository, provider instance and model. Save the agent. Open **Doctor** to check its selection.
 4. Submit a new task. A T3 agent starts a supervised thread in the selected project checkout. The completed reply flows to the agent’s output channels. Check T3 before retrying a task that stopped for input or lost its connection. A retry can start another thread.
 
 You can also select **T3 Code** in the Chat model picker to build or revise a factory. Each turn sends the builder prompt and workspace context to a supervised T3 thread. Factory checks the returned proposal using the selected Chat permission mode. Stopping the local wait does not cancel a remote run.
 
-Use **Refresh** in workspace settings after enabling a provider or adding a project in T3. The picker uses active projects, reachable linked environments and the models advertised by T3. T3 may shorten large catalogs. Disconnect in Factory to remove the local connection. Revoke sign-in in T3 under **Sharing & access** to invalidate the grant there. Disconnecting cannot stop an existing thread.
+Use **Refresh** in workspace settings after enabling a provider or adding a project in T3. The picker uses active projects, reachable linked environments and the models advertised by T3. T3 may shorten large catalogs. Disconnecting one account removes its local credentials and choices. Agents configured for that account cannot use a different connection automatically, even if it advertises the same projects and models. Revoke sign-in in T3 under **Sharing & access** to invalidate the grant there. Disconnecting cannot stop an existing thread.
 
 Connect only to a trusted server and workspace. Submitted tasks can use the selected provider account and project files. Channel reviews happen after the T3 run. OAuth credentials stay on the Factory host under `$HOME/.config/zelto-factory/t3`, scoped by project and workspace. Keep authorization URLs private. A copied project needs its own connection.
 
 ### Terminal, SDK and MCP
 
 ```sh
-factory t3 connect -w content --url https://YOUR-T3-ADDRESS/mcp
+factory t3 connect -w content --connection "Team Mac" --url https://YOUR-T3-ADDRESS/mcp
 # Open the printed authorization URL and approve the request.
 factory t3 status -w content --json
-factory t3 refresh -w content --json
+factory t3 refresh -w content --connection "Team Mac" --json
 factory doctor -w content
-factory t3 disconnect -w content
+factory t3 disconnect -w content --connection "Team Mac"
 ```
+
+`status` lists every connection and the combined environment catalog. Omitting `--connection` on `connect` or `disconnect` targets the default connection. Omitting it on `refresh` updates all connections. Existing single-connection workspaces keep their default environment IDs. For additional connections, copy the complete environment ID returned by Factory. Treat it as opaque even when the T3 environments have identical names.
 
 For Chat, run `factory chat providers -w content --json`. Copy one complete model ID from `t3-connect` into `factory chat send -w content --provider t3-connect --model "$MODEL_ID" "Add a podcast factory"`. A Chat model ID combines environment, project, provider and model IDs.
 
-In the SDK use `client.workspace("content").t3({operation:"connect",url})`, then `.t3()` for status or `.t3({operation:"refresh"})` for fresh choices. The Factory MCP tool `factory_t3` takes `workspace`, `operation` and, for connect, `url`. Operations are `connect`, `status`, `refresh` and `disconnect`.
+In the SDK use `client.workspace("content").t3({operation:"connect",connection:"Team Mac",url})`, then `.t3()` for status or `.t3({operation:"refresh",connection:"Team Mac"})` for fresh choices. The Factory MCP tool `factory_t3` takes `workspace`, `operation`, optional `connection` for operations other than status and, for connect, `url`. Operations are `connect`, `status`, `refresh` and `disconnect`.
 
-For a definition edit, select IDs from one connected environment. Set `provider` to `t3-connect`, `environment` to its ID, `repo` to a project ID and `model` to the string produced by `JSON.stringify([provider.id, model.id])`. Save through the normal workspace edit path. Keep paths, tokens and server settings out of the definition.
+For a definition edit, select IDs from one environment in the combined `environments` list. Use its ID verbatim, even if it differs from the raw T3 environment ID. Set `provider` to `t3-connect`, `environment` to its ID, `repo` to a project ID and `model` to the string produced by `JSON.stringify([provider.id, model.id])`. Save through the normal workspace edit path. Keep paths, tokens and server settings out of the definition.
 
 See [T3’s outside agents guide](https://github.com/pingdotgg/t3code/blob/ecb6443cc76b532d082d57749b47338d045c8c6b/docs/user/outside-agents.md) for connection permissions and linked environments.
 
@@ -40,7 +42,7 @@ The optional Node adapter starts a fresh T3 thread in a Git worktree for an appr
 
 ## Test offline first
 
-From the Factory repository root, use Node 22.18+ on macOS or Linux. There are no npm dependencies. The tests use a disposable T3 executable, a loopback OAuth and MCP fixture, and the actual Factory CLI.
+From the Factory repository root, use Node 22.18+ on macOS or Linux. There are no npm dependencies. The tests use a disposable T3 executable, a loopback OAuth and MCP fixture with three overlapping account catalogs, and the actual Factory CLI.
 
 ```sh
 cargo build --locked

@@ -1,5 +1,6 @@
 //! All operator actions enter here, including those issued over stdio.
 mod access;
+pub mod agent_install;
 mod doctor;
 use crate::{
     engine::Sessions,
@@ -49,6 +50,11 @@ impl Template {
 pub enum Action {
     State,
     Connection,
+    InstallAgent {
+        client: agent_install::Client,
+        #[serde(default)]
+        write: bool,
+    },
     Template {
         template: Template,
     },
@@ -285,6 +291,7 @@ impl Service {
         use Action::*;
         match action {
             State => self.state(),
+            InstallAgent { client, write } => self.install_agent(client, write),
             Connection => {
                 let executable = std::env::current_exe().map_err(err)?;
                 let safe_path = |p: &Path| {

@@ -231,6 +231,11 @@ export class Factory {
     return this.command({ action: "connection" });
   }
 
+  /** Installs a local skill and configures the owner's MCP client. */
+  installAgent(client: "codex" | "claude" | "t3", write = false) {
+    return this.command({ action: "install_agent", client, write });
+  }
+
   schema() {
     return this.command({ action: "schema" });
   }

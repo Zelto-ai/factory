@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/15-connect]
+    branches: [stack/16-agent-install]
 
 permissions:
   contents: read

@@ -738,19 +738,26 @@ test('connect modal offers real project commands, scoped prompts and local logos
         .evaluateAll((nodes) => nodes.every((node) => (node as HTMLImageElement).naturalWidth > 0)),
     )
     .toBe(true)
-  const setup = modal.locator('pre').first()
+  await expect(launch.locator('img')).toHaveCount(3)
+  expect(await launch.locator('span').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  await expect(modal.getByRole('button', { name: 'Install skill + MCP' })).toBeVisible()
+  await modal.getByText('Terminal setup and removal').click()
+  await expect(modal.locator('pre').first()).toContainText('connect codex')
+  const setup = modal.locator('pre').nth(1)
   await expect(setup).toContainText('codex mcp add factory-')
   await expect(setup).toContainText('--read-only')
-  await expect(modal.locator('pre').last()).toContainText('workspace "studio"')
+
   await modal.getByRole('switch').check()
   await expect(setup).not.toContainText('--read-only')
   await modal.getByRole('button', { name: 'Claude Code' }).click()
-  await expect(setup).toContainText('claude mcp add --scope local')
+  await modal.getByText('Terminal setup and removal').click()
+  await expect(setup).toContainText('claude mcp add --scope user')
   await expect(setup).toContainText('--read-only')
   await modal.getByRole('button', { name: 'T3 Code' }).click()
-  await expect(setup).toContainText('t3_mcp_server_update')
+  await expect(modal.locator('pre').first()).toContainText('t3_mcp_server_update')
+  await expect(modal.locator('pre').first()).toContainText('connect t3')
   await modal.getByRole('button', { name: 'Other MCP' }).click()
-  const { mcpServers } = JSON.parse(await setup.innerText())
+  const { mcpServers } = JSON.parse(await modal.locator('pre').first().innerText())
   expect(Object.values(mcpServers)).toEqual([
     {
       command: binary,

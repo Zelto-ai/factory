@@ -21,9 +21,15 @@ The local MCP process has trusted filesystem access. Use an authenticated SDK se
 
 ## Connect from the canvas
 
-As project owner, open **Connect your agent** or press `?`. Choose Codex, Claude Code, T3 Code or Other MCP. Factory generates an entry using the installed binary and the current definition. Codex registers it for your user. Run the Claude Code command from the project you want to use. Paste the T3 Code setup request into a thread in the target project on the same machine. Review the requested change before granting access.
+As project owner, open **Connect your agent** or press `?`. Choose Codex, Claude Code, T3 Code or Other MCP. Factory generates an entry using the installed binary and the current definition. For Codex or Claude Code, choose **Install skill + MCP** on the computer running Factory. The corresponding CLI must be on PATH. Factory checks the MCP handshake, registers the current project for your local user and installs the bundled skill. The server is available in all projects for that client. Start a new chat after installation.
 
-Read-only is the default. The **Allow changes** switch changes only the instructions. To change an existing connection, remove the previous entry, add the replacement and restart the client. Start a new chat and use the provided prompt to verify the current workspace and factory. MCP tool permissions do not restrict an agent that also has independent shell access.
+The terminal equivalents are `factory connect codex` and `factory connect claude`. Pass `--write` only for a trusted client. SDK owners can use `client.installAgent("codex")`. Full-access MCP clients can call `factory_install_agent` with explicit user approval. Existing unrelated settings are preserved. If a local skill differs, review it before replacing it.
+
+For T3 Code, paste the generated request into a thread in the desired project on the same machine. It runs `factory connect t3 --json` to install the Codex skill and check the server, then requests project-specific registration via T3 Code’s MCP tools. The terminal command alone leaves T3 settings intact.
+
+To remove the shared skill, remove only Factory’s unmodified `build-factory/SKILL.md` in `~/.agents/skills` or `~/.claude/skills` when no other project uses it.
+
+Read-only is the default. The **Allow changes** switch selects the permissions for a new installation. To change an existing connection, remove the previous entry, add the replacement and restart the client. Start a new chat and use the provided prompt to verify the current workspace and factory. MCP tool permissions do not restrict an agent that also has independent shell access.
 
 For the equivalent JSON, run `factory connect --config path/to/factory.yaml`, call `factory_connection` over MCP or use `await client.connection()` in the SDK. The profile contains absolute paths. Keep them private. The server name is derived from the canonical project path, so regenerate it after moving the project.
 

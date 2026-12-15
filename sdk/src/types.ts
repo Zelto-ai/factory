@@ -195,6 +195,7 @@ export type Command =
   | { action: "template"; template: Template }
   | { action: "doctor"; workspace: string }
   | { action: "state" }
+  | { action: "install_agent"; client: "codex" | "claude" | "t3"; write?: boolean }
   | { action: "connection" }
   | { action: "schema" }
   | { action: "validate"; config: ConfigInput }
@@ -223,6 +224,7 @@ export type Command =
 
 interface Results {
   state: State;
+  install_agent: { name: string; skill: string; verified: boolean; registered: boolean; server: { command: string; args: string[] } };
   connection: { mcpServers: Record<string, { command: string; args: string[] }> };
   schema: Record<string, unknown>;
   validate: { valid: true };

@@ -41,7 +41,7 @@ Provider checks have a four-second timeout. A turn has 150 seconds after its che
 
 ## Work with a proposal
 
-Chat is the owner's home page. Choose the provider and model under the composer. Factory remembers the choice in this browser per account and workspace. A message sends the current workspace's design context and recent conversation to that model. When switching providers, previous messages can go to the new provider too. Keep private data out of prompts. No model request is sent until you submit a message.
+Chat is the owner's home page. Choose the provider and model under the composer. Factory remembers the choice in this browser per account and workspace. A message sends the current workspace's design context and recent conversation to that model. Each conversation stays with one provider. Choose another model within that provider or start a new chat to switch providers. Keep private data out of prompts. No model request is sent until you submit a message.
 
 Review the suggested changes and expand **Review details** for the exact operations. A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and mock or manual agents, rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, ask for a new proposal. Review pending tasks before changing which agents consume a board.
 

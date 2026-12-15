@@ -16,7 +16,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-const MODELS: &[&str] = &[
+pub(super) const MODELS: &[&str] = &[
     "default",
     "gpt-6.3-astra",
     "gpt-6.2-sol",

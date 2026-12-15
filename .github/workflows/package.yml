@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/18-chat]
+    branches: [stack/19-chat-controls]
 
 permissions:
   contents: read

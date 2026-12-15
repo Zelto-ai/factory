@@ -60,6 +60,7 @@ test('Chat starts at home, revises before apply and opens the new canvas', async
   await send(p, 'Build a podcast')
   await expect(button(p, 'Apply changes')).toBeVisible()
   await expect(p).toHaveURL(/thread=/)
+  await expect(p.getByLabel('Provider', { exact: true })).toBeDisabled()
   await p.reload()
   await expect(p.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.4')
   await expect(button(p, 'Apply changes')).toBeVisible()
@@ -82,6 +83,8 @@ test('Stop cancels the actual pending turn on a phone', async ({ home: { page: p
   await expect(p.getByText('Stopped', { exact: true }).first()).toBeVisible()
   await p.reload()
   await expect(p.getByText('Stopped', { exact: true }).first()).toBeVisible()
+  await button(p, 'Edit and retry').click()
+  await expect(p.getByRole('textbox', { name: 'Message' })).toHaveValue('Wait')
   expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 test('stale proposal, wrong workspace and duplicate apply cannot write', async ({
@@ -94,6 +97,15 @@ test('stale proposal, wrong workspace and duplicate apply cannot write', async (
   const thread = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('thread')
   expect((await chat('sandbox', { operation: 'read', thread })).ok()).toBe(false)
   const { turns } = await (await chat('studio', { operation: 'read', thread })).json()
+  const switched = await chat('studio', {
+    operation: 'send',
+    thread,
+    text: 'Private follow-up',
+    provider: 'ollama',
+    model: 'local',
+  })
+  expect(switched.status()).toBe(400)
+  expect((await switched.json()).error).toContain('different provider')
   const file = join(cwd, 'factory.yaml')
   const original = readFileSync(file, 'utf8')
   const updated = original.replace('Customer support', 'Fresh support')

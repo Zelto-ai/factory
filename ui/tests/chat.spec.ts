@@ -1,7 +1,7 @@
 import { test as base, expect, type Page } from '@playwright/test'
 import { once } from 'node:events'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -855,4 +855,45 @@ test.describe('OpenRouter', () => {
     await button(p, 'Revoke access').click()
     await expect(button(p, 'Run once')).toBeDisabled()
   })
+})
+
+test('missing host CLIs install only on request and refresh without losing a draft', async ({
+  home: { page: p, cwd },
+}) => {
+  const trigger = p.getByRole('button', { name: /Choose model/ })
+  await expect(trigger).toBeEnabled()
+  const input = p.getByLabel('Message', { exact: true })
+  await input.fill('Keep this draft')
+  renameSync(join(cwd, 'codex'), join(cwd, 'saved-codex'))
+  const requested: string[] = []
+  await p.route('**/api/v1/command', async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action !== 'install_cli') return route.continue()
+    requested.push(body.client)
+    if (requested.length === 1)
+      return route.fulfill({ status: 400, json: { error: 'Download interrupted' } })
+    // Simulate a completed download without contacting the registry.
+    const dir = join(cwd, '.local/bin')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, body.client), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+    await route.fulfill({ json: { installed: true, client: body.client, path: join(dir, body.client) } })
+  })
+  await trigger.click()
+  await button(p, 'Refresh models').click()
+  const dialog = p.getByRole('dialog', { name: 'Choose a model' })
+  await expect(dialog.getByRole('button', { name: 'Install Codex CLI' })).toBeVisible()
+  await button(p, 'Claude Code').click()
+  await expect(button(p, 'Install Claude Code CLI')).toBeVisible()
+  expect(requested).toEqual([])
+  await button(p, 'Install Claude Code CLI').click()
+  await expect(dialog.getByRole('alert')).toHaveText('Download interrupted')
+  await button(p, 'Retry installing Claude Code CLI').click()
+  await expect(dialog.getByText(/Set FACTORY_CLAUDE=1/)).toBeVisible()
+  await expect(button(p, 'Install Claude Code CLI')).toHaveCount(0)
+  await button(p, 'Close model picker').click()
+  await button(p, 'Install Codex CLI').click()
+  await expect(p.getByText(/codex login/)).toBeVisible()
+  await expect(button(p, 'Install Codex CLI')).toHaveCount(0)
+  expect(requested).toEqual(['claude', 'claude', 'codex'])
+  await expect(input).toHaveValue('Keep this draft')
 })

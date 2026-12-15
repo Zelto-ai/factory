@@ -176,6 +176,20 @@ function writeAvatar(
   layout.agentAvatars = next;
 }
 
+function requestTimeout(action?: string): number {
+  switch (action) {
+    case "install_cli":
+      return 300_000;
+    case "board_sync":
+    case "t3":
+      return 150_000;
+    case "install_agent":
+      return 60_000;
+    default:
+      return 15_000;
+  }
+}
+
 function deadline(ms: number, signal?: AbortSignal): AbortSignal {
   const timeout = AbortSignal.timeout(ms);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -235,7 +249,7 @@ export class Factory {
       method: command ? "POST" : "GET",
       headers,
       body: command ? JSON.stringify(command) : undefined,
-      signal: deadline(this.#timeout ?? (command?.action === "board_sync" || command?.action === "t3" ? 150_000 : command?.action === "install_agent" ? 60_000 : 15_000), signal),
+      signal: deadline(this.#timeout ?? requestTimeout(command?.action), signal),
       redirect: "error",
     });
     if (response.status === 401 && identity === this.#identity) this.#reset();
@@ -367,6 +381,11 @@ export class Factory {
   /** Owner only. Contains absolute host paths and no credentials. */
   connection() {
     return this.command({ action: "connection" });
+  }
+
+  /** Owner only. Install a missing host CLI without configuring MCP or signing in. */
+  installCli(client: "codex" | "claude") {
+    return this.command({ action: "install_cli", client });
   }
 
   /** Installs a local skill and configures the owner's MCP client. */

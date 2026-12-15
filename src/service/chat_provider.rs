@@ -31,7 +31,8 @@ const MODELS: &[&str] = &[
 ];
 const PROBE: Duration = Duration::from_secs(4);
 const TURN: Duration = Duration::from_secs(150);
-const LOGIN: &str = "Install Codex CLI and sign in with ChatGPT using codex login.";
+const LOGIN: &str =
+    "Sign in with ChatGPT on the Factory host using codex login, then refresh models.";
 const LOCAL: &str = "Start local Ollama and install a chat model with ollama pull.";
 const DISABLED: &str = "Set FACTORY_OLLAMA=1 on the Factory host to use local models.";
 const CANCELLED: &str = "Chat cancelled.";
@@ -158,11 +159,8 @@ impl Host {
     }
 
     fn command(&self, program: &str, cwd: &Path) -> Result<Command, String> {
-        let binary = env::split_paths(&self.path)
-            .filter(|p| p.is_absolute())
-            .map(|p| p.join(format!("{program}{}", env::consts::EXE_SUFFIX)))
-            .find(|p| p.is_file())
-            .ok_or(FAILED)?;
+        let binary =
+            super::cli_install::find(program, &self.path, self.home.as_deref()).ok_or(FAILED)?;
         let mut cmd = Command::new(binary);
         cmd.env_clear()
             .current_dir(cwd)
@@ -345,6 +343,31 @@ impl Host {
             grok,
             router,
         ];
+        for row in &mut providers {
+            let Some(id @ ("codex" | "claude")) = row["id"].as_str() else {
+                continue;
+            };
+            if row["available"] == true || super::cli_install::find(id, &self.path, None).is_some()
+            {
+                continue;
+            }
+            if super::cli_install::find(id, &self.path, self.home.as_deref()).is_none() {
+                row["installCli"] = json!(id);
+                row["detail"] = json!(if row["id"] == "claude" && !self.claude {
+                    "Claude Code is missing on this host. After installation, start Factory with FACTORY_CLAUDE=1 on your personal machine to enable chat."
+                } else {
+                    "Factory can install this CLI in ~/.local/bin for the user running the server."
+                });
+            } else if row["detail"] == LOGIN {
+                row["detail"] = json!(
+                    "Sign in with ChatGPT on the Factory host using ~/.local/bin/codex login, then refresh models."
+                );
+            } else if row["detail"] == claude::LOGIN {
+                row["detail"] = json!(
+                    "Sign in on the Factory host using ~/.local/bin/claude auth login, then refresh models."
+                );
+            }
+        }
         providers.retain(|p| !p.is_null());
         Ok(Value::Array(providers))
     }

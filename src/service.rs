@@ -6,6 +6,7 @@ pub mod board_sync;
 pub mod chat;
 mod chat_plan;
 pub(crate) mod chat_provider;
+pub mod cli_install;
 pub mod discussion;
 mod doctor;
 pub mod grants;
@@ -165,6 +166,9 @@ pub enum Action {
     /// Check for a signed Factory release or install it on the running server.
     Update {
         request: update::Request,
+    },
+    InstallCli {
+        client: cli_install::Cli,
     },
     InstallAgent {
         client: agent_install::Client,
@@ -539,6 +543,7 @@ impl Service {
                 user: target,
             } => self.subscription(None, &workspace, &board, target.as_deref(), false),
             State => self.state(),
+            InstallCli { client } => client.install(),
             InstallAgent { client, write } => self.install_agent(client, write),
             Listener { request } => self.forward_listener(&request),
             BoardSync { request } => self.board_sync(*request),

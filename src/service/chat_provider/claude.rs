@@ -5,7 +5,8 @@ use serde::Deserialize;
 
 const DISABLED: &str =
     "Set FACTORY_CLAUDE=1 only on your personal machine to use Claude Code in owner chat.";
-const LOGIN: &str = "Install Claude Code and sign in using the local Claude Code CLI.";
+pub(super) const LOGIN: &str =
+    "Sign in on the Factory host using claude auth login, then refresh models.";
 const UNAVAILABLE: &str = "Could not read Claude Code models. Update Claude Code and try again.";
 const MODEL: &str = "Choose a listed Claude Code model.";
 const INIT: &str = "{\"type\":\"control_request\",\"request_id\":\"factory\",\"request\":{\"subtype\":\"initialize\"}}\n";

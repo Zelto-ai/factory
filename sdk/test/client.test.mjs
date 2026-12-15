@@ -831,3 +831,11 @@ test("cloning rejects invalid placement, cross-factory IDs and unsafe layout edi
   await assert.rejects(clone({}), /positions/);
   assert.ok(calls.every(({ body }) => !body));
 });
+
+test("installCli requests only the selected host CLI", async () => {
+  const { client, calls } = fixture(() => ({ installed: false }));
+  for (const name of ["codex", "claude"]) {
+    assert.equal((await client.installCli(name)).installed, false);
+    assert.deepEqual(calls.at(-1).body, { action: "install_cli", client: name });
+  }
+});

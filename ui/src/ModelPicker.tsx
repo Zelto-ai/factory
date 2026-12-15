@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Cpu, Gauge, LockKeyhole, RefreshCw, Search, Star, X } from 'lucide-react'
 import { chatProviderIcon } from './providers'
@@ -8,6 +8,7 @@ import './model-picker.css'
 
 type Props = {
   providers: ChatProvider[]
+  installCli: (provider: ChatProvider) => ReactNode
   provider?: ChatProvider
   model: string
   effort?: string
@@ -116,18 +117,18 @@ function PickerDialog({
   const blocked = (p: ChatProvider) => locked && p.id !== provider?.id
   const scoped = all.filter((row) => !blocked(row.provider))
   const searching = !!search.trim()
-  const rows =
-    !searching && selected && !selected.available
-      ? []
-      : searching
-        ? rankedModels(scoped, search, stars)
-        : tab === 'stars'
-          ? scoped.filter((row) => stars.includes(row.key))
-          : scoped.filter(
-              (row) =>
-                row.provider.id === tab &&
-                (!currentProject || targets?.get(row.model)?.key === currentProject),
-            )
+  const unavailable = !searching && selected && (!selected.available || blocked(selected))
+  const rows = unavailable
+    ? []
+    : searching
+      ? rankedModels(scoped, search, stars)
+      : tab === 'stars'
+        ? scoped.filter((row) => stars.includes(row.key))
+        : scoped.filter(
+            (row) =>
+              row.provider.id === tab &&
+              (!currentProject || targets?.get(row.model)?.key === currentProject),
+          )
   const index = Math.max(
     0,
     rows.findIndex((row) => row.key === cursor),
@@ -335,17 +336,25 @@ function PickerDialog({
               ))}
             </select>
           )}
-          <div id={list} role="listbox" aria-label="Models" className="model-list">
-            {!searching && selected && (!selected.available || blocked(selected)) ? (
-              <p className="model-empty">
-                {blocked(selected)
-                  ? 'Start a new chat to use ' +
-                    selected.name +
-                    '. This conversation stays with ' +
-                    provider?.name +
-                    '.'
-                  : selected.detail}
-              </p>
+          <div
+            id={list}
+            role={unavailable ? 'group' : 'listbox'}
+            aria-label="Models"
+            className="model-list"
+          >
+            {unavailable ? (
+              <div className="model-empty">
+                {blocked(selected) ? (
+                  <p>
+                    Start a new chat to use {selected.name}. This conversation stays with {provider?.name}.
+                  </p>
+                ) : (
+                  <>
+                    <p>{selected.detail}</p>
+                    {props.installCli(selected)}
+                  </>
+                )}
+              </div>
             ) : rows.length ? (
               rows.map((row, i) => (
                 <div

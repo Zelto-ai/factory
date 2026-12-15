@@ -224,7 +224,7 @@ impl Source {
     }
 }
 
-fn fetch(url: &str, limit: Duration) -> Result<impl Read + use<>, String> {
+pub(super) fn fetch(url: &str, limit: Duration) -> Result<impl Read + use<>, String> {
     use ureq::tls::{RootCerts, TlsConfig};
     // Every release is signed. Plain HTTP stays limited to a local mirror.
     let local = url.starts_with("http://127.0.0.1:");

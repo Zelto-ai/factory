@@ -2,16 +2,24 @@
 
 Workspace chat uses a CLI, a connected T3 project or the OpenRouter API on the Factory host. Only the project owner can use it. An agent on the canvas has its own provider setting. Connecting a coding client over [MCP](agents.md) is separate.
 
+## Install a missing CLI from Factory
+
+In **Chat**, open the model picker and choose **Codex** or **Claude Code**. If the CLI is missing, choose **Install Codex CLI** or **Install Claude Code CLI**. The same action appears below the composer for the current provider and in the Codex settings of a canvas agent. Only the installation owner can start the download. Factory checks the provider again when installation finishes. Sign in on the host as the user running Factory and choose **Refresh models**. Claude chat still requires the host opt-in below.
+
+Starting the server, opening the picker and refreshing providers never install software. On macOS and Linux (x64 or arm64), Factory fetches the native package for Codex 0.177.1 or Claude Code 2.1.346 from the npm registry, verifies the pinned SHA-512 digest and links the executable into `~/.local/bin`. The package stays under `~/.local/share/zelto-factory`. No npm installation, shell startup edits or elevated privileges are needed. Factory uses an existing executable on PATH first, then checks `~/.local/bin` even when it is outside PATH. It leaves existing files intact. If your shell cannot find the command, use `~/.local/bin/codex` or `~/.local/bin/claude`.
+
+For a headless host, run `factory install-cli codex` or `factory install-cli claude`. The SDK equivalent is `await client.installCli("codex")`. With explicit operator approval, a full-access MCP client can call `factory_install_cli` with `{"client":"claude"}`. The JSON action is `{"action":"install_cli","client":"codex"}`. The response includes the client, executable path and `installed` (false when reused). Installing a CLI leaves logins, MCP settings and canvas grants unchanged.
+
 ## Use Codex with ChatGPT
 
-Install the [Codex CLI](https://developers.openai.com/codex/cli/) on the same machine as Factory. Run these commands as the user who starts Factory.
+After installing the [Codex CLI](https://developers.openai.com/codex/cli/), run these commands as the user who starts Factory.
 
 ```sh
 codex login
 codex login status
 ```
 
-Choose **Sign in with ChatGPT**. Factory checks for `Logged in using ChatGPT` before each request. API-key and token-only logins do not qualify. If you installed the CLI after starting the server, restart Factory so it sees the updated PATH. Use **default** to let Codex select the model. The explicit choices are suggestions and access varies by [account and CLI version](https://developers.openai.com/codex/models).
+Choose **Sign in with ChatGPT**. Factory checks for `Logged in using ChatGPT` before each request. API-key and token-only logins do not qualify. If you installed the CLI elsewhere and changed PATH, restart Factory to pick up that change. Use **default** to let Codex select the model. The explicit choices are suggestions and access varies by [account and CLI version](https://developers.openai.com/codex/models).
 
 When you send a message, Codex sends the prompt and its supplied workspace context to OpenAI. Usage counts toward the signed-in account. Factory leaves credentials in Codex’s own store. It passes the host’s home directory and optional `CODEX_HOME` to Codex and does not forward API keys, Factory secrets or custom provider URLs.
 
@@ -21,7 +29,7 @@ Each turn uses [non-interactive Codex](https://developers.openai.com/codex/nonin
 
 Use this option only when you own the Factory project and run Factory yourself on a private machine. Keep the server on loopback. Never share or forward the port, run this on a shared host, or give other people access to your login.
 
-Install [Claude Code](https://code.claude.com/docs/en/quickstart) and sign in to your own Claude account directly in the CLI. From your Factory project, start the server with the opt-in enabled for this process.
+After installing [Claude Code](https://code.claude.com/docs/en/quickstart), sign in to your own Claude account directly in the CLI. From your Factory project, start the server with the opt-in enabled for this process.
 
 ```sh
 claude auth login

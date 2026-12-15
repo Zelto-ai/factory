@@ -268,6 +268,11 @@ enum Command {
     Validate,
     /// Describe each agent and the boards it reads and writes
     Plan,
+    /// Install Codex or Claude Code for this OS user if missing, without signing in
+    InstallCli {
+        #[arg(value_enum)]
+        client: factory::service::cli_install::Cli,
+    },
     /// Print MCP JSON or install the skill and MCP for a named client
     Connect {
         #[arg(value_enum)]
@@ -499,6 +504,24 @@ async fn execute(cli: &Cli) -> Output {
         }
         Command::Preflight => {
             return Ok((Service::open(&cli.config)?.preflight()?, "Ready.".into()));
+        }
+        Command::InstallCli { client } => {
+            let report = client.install()?;
+            let status = if report["installed"] == true {
+                "Installed"
+            } else {
+                "Already installed"
+            };
+            let path = display_text(report["path"].as_str().unwrap_or_default());
+            let args = match client {
+                factory::service::cli_install::Cli::Codex => "login",
+                factory::service::cli_install::Cli::Claude => "auth login",
+            };
+            let login = format!("'{}' {args}", path.replace('\'', "'\\''"));
+            return Ok((
+                report,
+                format!("{status} at {path}. To sign in, run {login}."),
+            ));
         }
         Command::Connect { client, write } => {
             if let Some(client) = client {

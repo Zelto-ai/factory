@@ -4,6 +4,7 @@ export type ChatProvider = {
   id: string
   name: string
   accountLabel?: string
+  installCli?: 'codex' | 'claude'
   models: string[]
   targets?: Map<string, import('./t3').T3Target>
   catalog?: { id: string; name: string; efforts: string[]; defaultEffort?: string }[]

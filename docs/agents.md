@@ -27,7 +27,7 @@ In agent settings, **Provider → Add provider** opens the connection options. T
 
 ## Connect from the canvas
 
-As project owner, open **Connect your agent** or press `?`. Choose Codex, Claude Code, T3 Code or Other MCP. Factory generates an entry using the installed binary and the current definition. For Codex or Claude Code, choose **Install skill + MCP** on the computer running Factory. The corresponding CLI must be on PATH. Factory checks the MCP handshake, registers the current project for your local user and installs the bundled skill. The server is available in all projects for that client. Start a new chat after installation.
+As project owner, open **Connect your agent** or press `?`. Choose Codex, Claude Code, T3 Code or Other MCP. Factory generates an entry using the installed binary and the current definition. For Codex or Claude Code, choose **Install skill + MCP** on the computer running Factory. Factory checks PATH and `~/.local/bin`. If the CLI is missing, [install it from Chat](chat-providers.md#install-a-missing-cli-from-factory) first. Factory checks the MCP handshake, registers the current project for your local user and installs the bundled skill. The server is available in all projects for that client. Start a new chat after installation.
 
 The terminal equivalents are `factory connect codex` and `factory connect claude`. Pass `--write` only for a trusted client. SDK owners can use `client.installAgent("codex")`. Full-access MCP clients can call `factory_install_agent` with explicit user approval. Existing unrelated settings are preserved. If a local skill differs, review it before replacing it.
 

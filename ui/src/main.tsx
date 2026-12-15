@@ -23,6 +23,7 @@ import { MobileOverview } from './MobileOverview'
 import { HelpPanel, Panels } from './Panels'
 import { describe, useFactory } from './store'
 import { WorkspacePage } from './WorkspacePage'
+import { UpdateNotice } from './Updates'
 import { AuthGate, AccountMenu, useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
 
@@ -38,6 +39,7 @@ const captions: Partial<Record<NonNullable<Selection['page']>, string>> = {
   members: 'Settings',
   definition: 'Settings',
   t3: 'Settings',
+  updates: 'Settings',
   cursor: 'Settings',
   orca: 'Settings',
   hermes: 'Settings',
@@ -73,7 +75,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     selection.page === 'members' ||
     selection.page === 'definition' ||
     isConnection(selection.page) ||
-    selection.page === 't3'
+    selection.page === 't3' ||
+    selection.page === 'updates'
       ? selection.page
       : undefined
   const fullPage = report || settings
@@ -568,6 +571,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
           </main>
           {connecting && <HelpPanel close={() => setConnecting(false)} />}
           {palette && <Palette close={() => setPalette(false)} />}
+          <UpdateNotice />
           {store.offline ? (
             <div role="alert" className="toast error">
               <AlertCircle />

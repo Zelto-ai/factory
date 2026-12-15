@@ -1,11 +1,23 @@
-//! Forward Board listener commands to the server that owns the registry.
+//! Forward Board listener and update commands to the server that owns them.
 //! This is a local operator interface, like directly running the Factory CLI.
 //! It never exposes a general command dispatcher or accepts credentials.
-use super::{Service, listener::Request};
+use super::{Service, listener::Request, update};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
 
 type Reply = Result<Value, String>;
+
+/// No server answers for this project.
+pub(super) const UNAVAILABLE: &str =
+    "Start factory serve for this project under the same user account.";
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Call {
+    Update { update: update::Request },
+    Listener(Request),
+}
 
 impl Service {
     pub fn forward_listener(&self, request: &Request) -> Reply {
@@ -19,7 +31,7 @@ pub use unix::{Guard, forward, serve};
 #[cfg(unix)]
 mod unix {
     use super::*;
-    use serde::{Serialize, de::DeserializeOwned};
+    use serde::de::DeserializeOwned;
     use sha2::{Digest, Sha256};
     use std::{
         fs::{self, File},
@@ -35,7 +47,6 @@ mod unix {
         time::timeout,
     };
 
-    const UNAVAILABLE: &str = "Start factory serve for this project under the same user account.";
     const UNSAFE: &str = "Factory could not verify its private listener socket directory.";
     const INVALID: &str = "Invalid Board listener message.";
     const TIMED_OUT: &str = "Board listener timed out. Check status before retrying.";
@@ -174,10 +185,13 @@ mod unix {
         if check_peer(&stream).is_err() {
             return;
         }
-        let reply = match timeout(IO_TIMEOUT, receive::<Request>(&mut stream)).await {
-            Ok(Ok(request)) => tokio::task::spawn_blocking(move || app.listener(request))
-                .await
-                .unwrap_or_else(|_| Err("Listener request interrupted.".into())),
+        let reply = match timeout(IO_TIMEOUT, receive::<Call>(&mut stream)).await {
+            Ok(Ok(request)) => tokio::task::spawn_blocking(move || match request {
+                Call::Update { update } => app.update(update),
+                Call::Listener(request) => app.listener(request),
+            })
+            .await
+            .unwrap_or_else(|_| Err("Listener request interrupted.".into())),
             Ok(Err(error)) => Err(error),
             Err(_) => Err(TIMED_OUT.into()),
         };
@@ -218,7 +232,7 @@ mod unix {
         })
     }
 
-    async fn exchange(path: &Path, request: &Request) -> Reply {
+    async fn exchange(path: &Path, request: &impl Serialize) -> Reply {
         let mut stream = UnixStream::connect(path).await.map_err(|_| UNAVAILABLE)?;
         check_peer(&stream)?;
         send(&mut stream, request).await?;
@@ -227,7 +241,7 @@ mod unix {
 
     /// The synchronous service API can itself be called inside a Tokio
     /// runtime. A short-lived thread bounds connect, write and read together.
-    pub fn forward(config: &Path, request: &Request) -> Reply {
+    pub fn forward(config: &Path, request: &(impl Serialize + Sync)) -> Reply {
         let path = endpoint(config, false)?;
         let meta = socket_meta(&path)?.ok_or(UNAVAILABLE)?;
         if meta.mode() & 0o077 != 0 {
@@ -388,7 +402,7 @@ pub fn serve(_: Arc<Service>) -> Result<Guard, String> {
     Ok(Guard)
 }
 #[cfg(not(unix))]
-pub fn forward(_: &Path, _: &Request) -> Reply {
+pub fn forward(_: &Path, _: &(impl Serialize + Sync)) -> Reply {
     Err(
         "Listener forwarding requires a Unix host. Use the running server's authenticated API."
             .into(),

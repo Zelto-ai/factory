@@ -249,6 +249,10 @@ test(
     await assert.rejects(owner.t3("missing"), /workspace/i);
     assert.equal((await owner.listener(status)).state, "stopped");
     assert.equal((await owner.listener(stop)).running, false);
+    const update = await owner.updates({ operation: "mode", mode: "notify" });
+    assert.equal(update.mode, "notify");
+    assert.equal(update.version, (await owner.state()).version);
+    assert.equal((await owner.updates()).available, false);
     // Invalid local input must fail before adapter setup or network access.
     await assert.rejects(owner.listener(start), /input board/);
     assert.ok(initial.user.owner);

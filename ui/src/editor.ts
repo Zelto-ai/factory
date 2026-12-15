@@ -22,7 +22,8 @@ export type Panel =
   | { kind: 'help' }
 export type ReportPage = 'activity' | 'doctor'
 export type ActivityFilter = Status | 'attention' | 'delivered'
-export type SettingsPage = 'settings' | 'members' | 'definition' | 't3' | import('./providers').ConnectionId
+export type SettingsPage =
+  'settings' | 'members' | 'definition' | 't3' | 'updates' | import('./providers').ConnectionId
 export type Selection = {
   workspace: string
   factory?: string

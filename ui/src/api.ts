@@ -76,6 +76,8 @@ export interface Snapshot {
   providers: string[]
   paused: string[]
   schedules: { workspace: string; trigger: string; next: string }[]
+  /** Version of the running server. */
+  version?: string
 }
 
 // A handoff on an output-only channel has reached its destination. Keep
@@ -149,6 +151,10 @@ type Command =
   | { action: 't3'; workspace: string; connection?: string; operation: 'status' | 'refresh' | 'disconnect' }
   | { action: 't3'; workspace: string; connection?: string; operation: 'connect'; url: string }
   | { action: 'connection' }
+  | {
+      action: 'update'
+      request: { operation: 'status' | 'check' | 'install' } | { operation: 'mode'; mode: string }
+    }
   | { action: 'schema' }
   | { action: 'validate'; config: Config }
   | { action: 'save'; base: Config; config: Config }

@@ -589,6 +589,8 @@ impl Service {
                 thread,
                 ..
             } => {
+                // The reply outlives this request. An update must wait for it.
+                let hold = background.then(|| self.updates.hold()).transpose()?;
                 let permission = send_permission;
                 let text = text.trim();
                 if text.is_empty() || text.chars().count() > 8000 {
@@ -697,6 +699,7 @@ impl Service {
                 };
                 if background {
                     thread::spawn(move || {
+                        let _hold = hold;
                         if job.finish().is_err() {
                             eprintln!("Could not persist the chat reply.")
                         }

@@ -129,12 +129,13 @@ Open **Activity** to search workspace tasks and review a handoff. Use **Doctor**
 | Schedule an agent or receive webhook and Slack events | [Trigger setup and local signing example](docs/triggers.md) |
 | Sync Linear, Slack, Jira and GitHub | [Vercel Board setup](docs/board-sync.md) · [Optional deployed adapters](integrations/vercel-board/deploy/README.md) |
 | Start one T3 thread per task in an approved worktree | [Opt-in T3 host adapter](integrations/t3/README.md) |
+| Keep the server up to date or publish a release | [Automatic updates](docs/updates.md) |
 | Reopen an earlier factory.json pipeline | [Original editor](docs/legacy.md) via `factory legacy` |
 
 Factory is a local operator tool. Workspaces isolate routing inside one trusted project. A caller with access to the control API can manage every workspace. Keep the API private. Local task history is plaintext in `.factory/` and should stay out of Git. Review commands and credentials before connecting real workers.
 
 ## Development
 
-Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. After building, run `python3 scripts/check-hooks.py` and `python3 scripts/check-mcp.py` for isolated protocol checks. For browser tests, build the embedded editor, then run `npm test`, `npx playwright install chromium` and `npm run test:e2e` from `ui/`.
+Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. After building, run `python3 scripts/check-hooks.py` and `python3 scripts/check-mcp.py` for isolated protocol checks. Run `python3 scripts/check-update.py` after changing updates, startup or shutdown. For browser tests, build the embedded editor, then run `npm test`, `npx playwright install chromium` and `npm run test:e2e` from `ui/`.
 
 [Vision](VISION.md) · [Architecture](ARCHITECTURE.md) · [Inspired by Factory Floor](https://github.com/S4M3R/factory-floor) · [MIT license](LICENSE)

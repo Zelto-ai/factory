@@ -26,6 +26,7 @@ import type {
   DiscussionRequest,
   FactoryInput,
   ListenerRequest,
+  UpdateRequest,
   MessageQuery,
   PostOptions,
   ResultFor,
@@ -375,6 +376,15 @@ export class Factory {
   /** Owner only. Starting can claim remote tasks and publish approved results. */
   listener(request: ListenerRequest, signal?: AbortSignal) {
     return this.command({ action: "listener", request }, signal);
+  }
+
+  /**
+   * Owner only. Read the version, check for a signed release, install it or set the mode.
+   * Installing returns at once. The server finishes running tasks and restarts, so
+   * poll `updates()` until `version` changes or `state` is "failed".
+   */
+  updates(request: UpdateRequest = { operation: "status" }, signal?: AbortSignal) {
+    return this.command({ action: "update", request }, signal);
   }
 
   boardSync(request: BoardRequest) {

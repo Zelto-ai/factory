@@ -232,6 +232,19 @@ Reading a page leaves your unread count unchanged. To mark all messages through 
 
 Only the installation owner can operate the native inspector. Use `client.boardSync({ operation: "inspector_status" })` to check its state. After setting up the adapter, explicitly open a local Board with `client.boardSync({ operation: "inspector", local: true })`, or supply `scope` and `remote` for an existing hosted Board. Keep the returned loopback URL private. Close it with `client.boardSync({ operation: "inspector_stop" })`. The local inspector uses its own Board data store. Factory channel discussion stays in the host project.
 
+## Update the server
+
+Use the installation owner session. Installing returns at once, then the server finishes running tasks and restarts at the same address. The session stays valid.
+
+```ts
+const { available, latest } = await client.updates({ operation: "check" })
+if (available) await client.updates({ operation: "install" })
+// Poll client.updates() until version equals latest or state is "failed".
+await client.updates({ operation: "mode", mode: "notify" })
+```
+
+See [automatic updates](../docs/updates.md) for modes, rollback and builds that cannot update.
+
 ## Add a reference image
 
 Supply a [bounded PNG, JPEG or WebP](../SPEC.md#canvas-images). The SDK keeps other annotations intact. Use the same ID to replace the image or pass null to remove it.

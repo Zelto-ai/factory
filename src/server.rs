@@ -11,7 +11,10 @@ use axum::{
     routing::{get, post},
 };
 use factory::{
-    service::{Action, Service, StateRead, now},
+    service::{
+        Action, Service, StateRead, now,
+        update::{self, Launch},
+    },
     triggers::{self, Delivery},
 };
 use serde_json::{Value, json};
@@ -75,6 +78,7 @@ async fn command(
             | Action::InstallAgent { .. }
             | Action::Listener { .. }
             | Action::BoardSync { .. }
+            | Action::Update { .. }
             | Action::Messages { .. }
             | Action::Discussion { .. }
             | Action::Channels { .. }
@@ -194,21 +198,25 @@ fn router(app: Shared, port: u16, accounts: Accounts) -> Router {
 
 async fn worker(app: Shared) {
     loop {
-        match app.config() {
+        // An update holds new claims here until the server restarts.
+        let busy = app.updates.working().await;
+        let pause = match app.config() {
             Ok(cfg) => match app.runtime.tick(&cfg, &app.sessions).await {
-                Ok(true) => {
-                    tokio::task::yield_now().await;
-                    continue;
-                }
-                Ok(false) => {}
+                Ok(true) => 0,
+                Ok(false) => 400,
                 Err(e) => {
                     eprintln!("Worker paused: {e}");
-                    sleep(Duration::from_secs(2)).await;
+                    2400
                 }
             },
-            Err(_) => sleep(Duration::from_secs(1)).await,
+            Err(_) => 1400,
+        };
+        drop(busy);
+        if pause == 0 {
+            tokio::task::yield_now().await;
+        } else {
+            sleep(Duration::from_millis(pause)).await;
         }
-        sleep(Duration::from_millis(400)).await;
     }
 }
 
@@ -221,44 +229,105 @@ async fn scheduler(app: Shared) {
     }
 }
 
+/// Bind before opening the project. A busy port says nothing about a release.
+pub async fn bind(port: u16) -> Result<TcpListener, String> {
+    TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|e| format!("Could not bind port {port}: {e}"))
+}
+
 pub async fn serve(
     service: Service,
-    port: u16,
+    listener: TcpListener,
     workers: u8,
     local_no_auth: bool,
 ) -> Result<(), String> {
-    let listener = TcpListener::bind(("127.0.0.1", port))
-        .await
-        .map_err(|e| format!("Could not bind port {port}: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let accounts = Accounts::new(&service, port, local_no_auth)?;
     let app = Arc::new(service);
     let ipc = factory::service::listener_ipc::serve(app.clone())?;
     let registry = app.listeners.clone();
+    let config = app.config_path().to_owned();
     #[cfg(unix)]
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|_| "Could not register shutdown signal.")?;
+    #[cfg(unix)]
+    let mut late = {
+        use tokio::signal::unix::{SignalKind, signal};
+        let open =
+            |kind| signal(kind).map_err(|_| "Could not register shutdown signal.".to_owned());
+        (
+            open(SignalKind::terminate())?,
+            open(SignalKind::interrupt())?,
+        )
+    };
     for _ in 0..workers {
         tokio::spawn(worker(app.clone()));
     }
     tokio::spawn(scheduler(app.clone()));
     eprintln!("Factory is ready at http://127.0.0.1:{port}");
-    let result = axum::serve(listener, router(app, port, accounts))
-        .with_graceful_shutdown(async move {
-            #[cfg(unix)]
+    if let Err(error) = app.confirm_update() {
+        eprintln!("Could not record the update. {error}");
+    }
+    let (restart, mut restarting) = tokio::sync::watch::channel(None);
+    let service = app.clone();
+    let server = axum::serve(listener, router(app, port, accounts)).with_graceful_shutdown({
+        let service = service.clone();
+        async move {
+            let stop = async {
+                #[cfg(unix)]
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => (),
+                    _ = term.recv() => (),
+                }
+                #[cfg(not(unix))]
+                let _ = tokio::signal::ctrl_c().await;
+            };
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => (),
-                _ = term.recv() => (),
+                _ = stop => (),
+                ready = update::watch(service) => { let _ = restart.send(Some(ready)); }
             }
-            #[cfg(not(unix))]
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await;
+        }
+    });
+    // A stalled client must not hold up an update. A normal stop still waits.
+    let overdue = async {
+        if restarting.wait_for(Option::is_some).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+        sleep(Duration::from_secs(30)).await;
+    };
+    let result = tokio::select! {
+        result = server => result,
+        _ = overdue => Ok(()),
+    };
+    service.updates.close();
     // Worker tasks also own the service. Explicitly stop listeners before
     // relinquishing the per-project lock to the next server.
     registry.shutdown();
     drop(ipc);
-    result.map_err(|e| e.to_string())
+    result.map_err(|e| e.to_string())?;
+    if restarting.borrow().is_some() {
+        // Honor a stop request that arrived while the update was finishing.
+        #[cfg(unix)]
+        if tokio::select! {
+            biased;
+            _ = late.0.recv() => true,
+            _ = late.1.recv() => true,
+            _ = std::future::ready(()) => false,
+        } {
+            return Ok(());
+        }
+        // The guard inside keeps workers idle until exec replaces them.
+        return Err(update::relaunch(
+            &config,
+            Launch {
+                port,
+                workers,
+                local_no_auth,
+            },
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

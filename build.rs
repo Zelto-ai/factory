@@ -7,6 +7,10 @@ use std::{
 
 fn main() {
     println!("cargo:rerun-if-changed=ui/dist");
+    println!(
+        "cargo:rustc-env=FACTORY_TARGET={}",
+        env::var("TARGET").unwrap()
+    );
     let dir = Path::new("ui/dist");
     let mut source =
         String::from("fn asset(path:&str)->Option<(&'static str,&'static [u8])>{match path {\n");

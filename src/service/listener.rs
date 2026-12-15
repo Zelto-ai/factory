@@ -128,8 +128,7 @@ impl Route {
         if env::var_os("BOARD_URL").is_some() {
             return Err("Unset BOARD_URL on the Factory host before starting a listener.".into());
         }
-        let mut cmd =
-            Command::new(env::current_exe().map_err(|_| "Cannot locate the Factory executable.")?);
+        let mut cmd = Command::new(super::update::executable()?);
         cmd.env_clear()
             .arg("--config")
             .arg(config)
@@ -330,6 +329,12 @@ impl Registry {
         Ok(
             json!({"workspace":key.0,"board":key.1,"running":false,"state":"stopped","message":"No listener is running for this board."}),
         )
+    }
+
+    /// True while any listener may hold a remote claim.
+    pub(super) fn active(&self) -> bool {
+        let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        inner.entries.values().any(|job| !job.handle.is_finished())
     }
 
     pub fn shutdown(&self) {

@@ -1,6 +1,12 @@
 name: Package Factory
 on:
   workflow_dispatch:
+  # Only a release passes the public key. Test artifacts never update themselves.
+  workflow_call:
+    inputs:
+      update_key:
+        type: string
+        required: true
   push:
     branches: [stack/44-send-back]
 
@@ -21,6 +27,7 @@ jobs:
     timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: stable
+      FACTORY_UPDATE_KEY: ${{ inputs.update_key }}
     steps:
       - uses: actions/checkout@v4
         with:

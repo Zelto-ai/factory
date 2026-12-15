@@ -1,0 +1,64 @@
+name: Release Factory
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the tag and release key
+        env:
+          UPDATE_KEY: ${{ vars.FACTORY_UPDATE_KEY }}
+        run: |
+          test -n "$UPDATE_KEY" || { echo 'Set the FACTORY_UPDATE_KEY repository variable.'; exit 1; }
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          test "$GITHUB_REF_NAME" = "v$version" || {
+            echo "Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml."; exit 1; }
+
+  package:
+    needs: check
+    uses: ./.github/workflows/package.yml
+    with:
+      update_key: ${{ vars.FACTORY_UPDATE_KEY }}
+
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Sign the update information
+        env:
+          FACTORY_UPDATE_KEY: ${{ vars.FACTORY_UPDATE_KEY }}
+          FACTORY_UPDATE_SIGNING_KEY: ${{ secrets.FACTORY_UPDATE_SIGNING_KEY }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"
+          node scripts/release.mjs manifest "${GITHUB_REF_NAME#v}" \
+            "$url/download/$GITHUB_REF_NAME" packages "$url/tag/$GITHUB_REF_NAME"
+      - name: Publish every file at once
+        run: |
+          # Servers read the latest release. Keep it a draft until it is complete.
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --generate-notes packages/*
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

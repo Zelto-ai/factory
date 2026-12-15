@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
+  ArrowUpCircle,
   ArrowRight,
   Check,
   CirclePlus,
@@ -20,6 +21,7 @@ import { uniqueId } from './graph'
 import { describe } from './store'
 import { LogoPicker, WorkspaceLogo } from './WorkspaceLogo'
 import { T3Settings } from './T3Settings'
+import { Updates } from './Updates'
 import { DefinitionPanel } from './DefinitionPanel'
 import { WorkspaceTeam } from './WorkspaceTeam'
 import './workspace-page.css'
@@ -57,8 +59,9 @@ export function WorkspacePage({
   const creating = mode === 'new'
   const definition = mode === 'definition'
   const t3 = mode === 't3'
+  const updates = mode === 'updates'
   const connection = isConnection(mode)
-  const settings = connection || t3 || mode === 'settings' || mode === 'members' || definition
+  const settings = connection || t3 || updates || mode === 'settings' || mode === 'members' || definition
   const [base, setBase] = useState(snapshot.config)
   const original = base.workspaces.find((w) => w.id === workspace.id) ?? workspace
   const [name, setName] = useState(creating ? initialName : workspace.name)
@@ -88,10 +91,10 @@ export function WorkspacePage({
           ? 'Name your workspace'
           : 'Workspace settings'
   useEffect(() => {
-    if (definition || t3 || connection) return
+    if (definition || t3 || updates || connection) return
     dirty(changed)
     return () => dirty(false)
-  }, [changed, dirty, definition, t3, connection])
+  }, [changed, dirty, definition, t3, updates, connection])
   useEffect(() => {
     if (!settings) document.title = title + ' · Factory'
     document.querySelector<HTMLElement>('.setup-content h1')?.focus()
@@ -141,10 +144,10 @@ export function WorkspacePage({
       setPending(false)
     }
   }
-  if ((!allowed && !definition) || ((t3 || connection) && !user.owner))
+  if ((!allowed && !definition) || ((t3 || updates || connection) && !user.owner))
     return (
       <div className="loading">
-        <h1>{t3 || connection ? 'Owner access required' : 'Administrator access required'}</h1>
+        <h1>{t3 || updates || connection ? 'Owner access required' : 'Administrator access required'}</h1>
         <button className="secondary" onClick={close}>
           Return to workspace
         </button>
@@ -200,6 +203,11 @@ export function WorkspacePage({
                     <img width="16" height="16" alt="" src={chatProviderIcon(id)} /> {connectionNames[id]}
                   </button>
                 ))}
+              {user.owner && (
+                <button aria-current={updates ? 'page' : undefined} onClick={() => openSettings('updates')}>
+                  <ArrowUpCircle /> Updates
+                </button>
+              )}
               <button
                 aria-current={definition ? 'page' : undefined}
                 onClick={() => openSettings('definition')}
@@ -231,6 +239,8 @@ export function WorkspacePage({
           <AgentConnectionSettings key={JSON.stringify([workspace.id, mode])} provider={mode} />
         ) : t3 ? (
           <T3Settings />
+        ) : updates ? (
+          <Updates />
         ) : definition ? (
           <DefinitionPanel />
         ) : (

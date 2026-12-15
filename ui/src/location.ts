@@ -26,6 +26,7 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
     page === 'definition' ||
     isConnection(page) ||
     page === 't3' ||
+    page === 'updates' ||
     page === 'settings'
   )
     return { workspace, page }
@@ -61,6 +62,7 @@ export function selectionHash(selection: Selection) {
       'members',
       'definition',
       't3',
+      'updates',
       ...connectionIds,
     ].includes(selection.page ?? '') &&
     selection.factory !== undefined

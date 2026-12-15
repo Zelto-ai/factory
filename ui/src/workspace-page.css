@@ -518,7 +518,66 @@
 .t3-settings form .row {
   flex-wrap: wrap;
 }
-
+.update-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.update-version strong {
+  display: block;
+  margin-top: 4px;
+  font: 550 17px var(--mono);
+}
+.updates > :is(.update-message, .error) {
+  margin: 14px 0 0;
+  font-size: 14px;
+}
+.update-message svg {
+  vertical-align: -2px;
+}
+.updates fieldset {
+  display: grid;
+  gap: 14px;
+  margin: 28px 0 0;
+  padding: 0;
+  border: 0;
+}
+.updates legend {
+  padding: 0 0 12px;
+  font-size: 15px;
+  font-weight: 550;
+}
+.updates fieldset label {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.updates input[type='radio'] {
+  width: 17px;
+  height: 17px;
+  margin: 1px 0 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.updates fieldset small {
+  margin-top: 4px;
+}
+.updates .setup-actions {
+  margin-top: 28px;
+}
+.update-checked {
+  margin-top: 14px;
+}
+/* Leave the bottom free for action results. */
+.toast.update-toast {
+  top: 68px;
+  bottom: auto;
+}
 .agent-connection-settings {
   overflow-wrap: anywhere;
 }

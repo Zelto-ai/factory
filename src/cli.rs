@@ -1,11 +1,15 @@
 mod comment;
 mod image;
+mod release;
 mod workspace;
 use clap::{Parser, Subcommand};
 use factory::{
     model::{Config, Workspace, render},
     runtime::{Status, Task},
-    service::{Action, Service, Template},
+    service::{
+        Action, Service, Template,
+        update::{self, Launch},
+    },
     triggers,
 };
 use serde_json::{Value, json};
@@ -113,6 +117,14 @@ enum Command {
         #[arg(long)]
         local_no_auth: bool,
     },
+    /// Update Factory to the latest signed release, or manage automatic updates
+    Update {
+        #[command(subcommand)]
+        request: Option<update::Request>,
+    },
+    /// Check that this executable can open a project. Used before an update.
+    #[command(hide = true)]
+    Preflight,
     /// List, create, or update workspaces in this project
     Workspace {
         #[command(subcommand)]
@@ -466,9 +478,27 @@ async fn execute(cli: &Cli) -> Output {
                 Some(port) => *port,
                 None => crate::local_port().map_err(|e| e.to_string())?,
             };
-            crate::server::serve(Service::open(&cli.config)?, port, *workers, *local_no_auth)
-                .await?;
+            let launch = Launch {
+                port,
+                workers: *workers,
+                local_no_auth: *local_no_auth,
+            };
+            let listener = crate::server::bind(port).await?;
+            let served = async {
+                update::begin(&cli.config)?;
+                let service = Service::open(&cli.config)?;
+                crate::server::serve(service, listener, *workers, *local_no_auth).await
+            }
+            .await;
+            served.map_err(|error| update::recover(&cli.config, launch, error))?;
             return Ok((json!({"stopped":true}), "Stopped.".into()));
+        }
+        Command::Update { request } => {
+            let request = request.clone().unwrap_or(update::Request::Install {});
+            return self::release::execute(&cli.config, request);
+        }
+        Command::Preflight => {
+            return Ok((Service::open(&cli.config)?.preflight()?, "Ready.".into()));
         }
         Command::Connect { client, write } => {
             if let Some(client) = client {

@@ -19,6 +19,10 @@ A board is a queue. Several eligible agents may watch it, but only one wins a ta
 - Store definitions and visual metadata in Git, runtime history locally in SQLite and credentials outside the repository. Treat artifacts as references when they exceed the text contract.
 - Treat session commands as trusted operator configuration. Selecting a repository or environment is distinct from provisioning and isolating it.
 
+## Updates
+
+A release build replaces its own executable and restarts with exec, so it needs no service manager. Trust comes from a public key compiled into the build. Finish running work first and never interrupt it. Workers hold a shared gate while they claim and run a task. An update takes that gate exclusively. Migrations must leave data readable by the previous release, because a rollback and older CLI or MCP processes use the same files. [Updates](docs/updates.md) lists the contracts between versions.
+
 ## Validation path
 
 Use the sample support and engineering factories to test handoffs. Repeat delivery, restart during review, request changes, approve an edited spec and confirm the destination receives the approved text exactly once. Test the same board names in different workspaces. Use a disposable local provider before connecting external services.

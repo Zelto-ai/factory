@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/31-canvas-placement]
+    branches: [stack/32-definition]
 
 permissions:
   contents: read

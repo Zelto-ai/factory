@@ -21,7 +21,6 @@ import {
   Trash2,
   Unplug,
 } from 'lucide-react'
-import { DefinitionPanel } from './DefinitionPanel'
 import { AgentPanel } from './AgentPanel'
 import { BoardTriggers } from './BoardTriggers'
 import type { Board, Factory, Named } from './api'
@@ -608,16 +607,6 @@ export function Panels({ panel }: { panel: Panel }) {
       return <NamePanel panel={panel} />
     case 'annotation':
       return <AnnotationPanel panel={panel} />
-    case 'definition':
-      if (viewer)
-        return (
-          <Inspector title="Workspace definition" icon={<Layers />}>
-            <section>
-              <pre>{JSON.stringify(workspace, null, 2)}</pre>
-            </section>
-          </Inspector>
-        )
-      return <DefinitionPanel />
     case 'wire':
       return <WirePanel wire={panel.wire} />
     case 'run':

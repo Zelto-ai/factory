@@ -90,7 +90,7 @@ function WorkspaceMenu() {
             <button
               key={ws.id}
               onClick={() =>
-                settings && (user.owner || user.roles[ws.id] === 'admin')
+                settings && (settings === 'definition' || user.owner || user.roles[ws.id] === 'admin')
                   ? openSettings(settings, ws.id)
                   : report
                     ? openReport(report, ws.id)
@@ -107,7 +107,7 @@ function WorkspaceMenu() {
             </button>
           ))}
           <hr />
-          <button onClick={() => open({ kind: 'definition' })}>
+          <button onClick={() => openSettings('definition')}>
             <FileJson /> Workspace definition
           </button>
           {(user.owner || user.roles[workspace.id] === 'admin') && (
@@ -516,7 +516,8 @@ export function ConnectLink() {
 }
 
 export function Palette({ close }: { close: () => void }) {
-  const { workspace, factory, open, switchFactory, setTool, openChat, report, openReport } = useEditor()
+  const { workspace, factory, open, switchFactory, setTool, openChat, report, openReport, openSettings } =
+    useEditor()
   const { user } = useAuth()
   const viewer = useViewer(workspace.id)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -560,7 +561,7 @@ export function Palette({ close }: { close: () => void }) {
     [
       viewer ? 'Workspace definition' : 'Workspace definition and schema',
       FileJson,
-      () => open({ kind: 'definition' }),
+      () => openSettings('definition'),
     ],
     ['Doctor · Check workspace', Stethoscope, () => openReport('doctor')],
     ['Activity · Task history', Activity, () => openReport('activity')],

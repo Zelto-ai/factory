@@ -342,3 +342,57 @@
     padding-top: 54px;
   }
 }
+.settings-page .settings-definition {
+  width: min(100%, 940px);
+}
+.definition-bar {
+  background: #162e4d;
+  padding: 6px 12px;
+  border-radius: 10px 10px 0 0;
+  font-size: 13px;
+}
+.definition-bar span {
+  margin-left: auto;
+  color: var(--gold);
+  font-size: 12px;
+}
+.settings-definition .definition {
+  display: block;
+  border-radius: 0 0 10px 10px;
+  width: 100%;
+  height: clamp(260px, 52dvh, 720px);
+  padding: 16px;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+}
+.settings-definition form {
+  min-width: 0;
+  display: block;
+}
+.settings-definition form > p {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.definition-actions {
+  justify-content: flex-end;
+  margin: 16px 0;
+  flex-wrap: wrap;
+}
+.settings-definition button.link {
+  white-space: normal;
+  text-align: left;
+}
+@media (max-width: 540px) {
+  .settings-definition .definition {
+    height: 42dvh;
+  }
+  .settings-definition .definition-bar {
+    flex-wrap: wrap;
+  }
+  .settings-page .setup-progress button {
+    padding: 0 7px;
+    gap: 4px;
+    font-size: 12px;
+  }
+}

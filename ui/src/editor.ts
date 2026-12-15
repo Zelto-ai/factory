@@ -13,14 +13,14 @@ export type Panel =
   | { kind: 'task'; id: string }
   | { kind: 'wire'; wire: Wire }
   | { kind: 'run'; agent?: string; board?: string; input?: string }
-  | { kind: 'help' | 'definition' }
+  | { kind: 'help' }
 export type ReportPage = 'activity' | 'doctor'
 export type ActivityFilter = Status | 'attention'
 export type Selection = {
   workspace: string
   factory?: string
   status?: ActivityFilter
-  page?: ReportPage | 'new' | 'settings' | 'members' | 'team' | 'chat' | 'channels'
+  page?: ReportPage | 'new' | 'settings' | 'members' | 'definition' | 'team' | 'chat' | 'channels'
   channel?: string
   thread?: string
 }
@@ -39,8 +39,8 @@ export type Editor = ReturnType<typeof useFactory> & {
   open: (next?: Panel) => void
   caption?: string
   currentChannel?: string
-  settings?: 'settings' | 'members'
-  openSettings: (page?: 'settings' | 'members', ws?: string) => void
+  settings?: 'settings' | 'members' | 'definition'
+  openSettings: (page?: 'settings' | 'members' | 'definition', ws?: string) => void
   report?: ReportPage
   activityStatus?: ActivityFilter
   openReport: (page: ReportPage, ws?: string, status?: ActivityFilter) => void

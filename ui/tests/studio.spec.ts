@@ -1341,3 +1341,45 @@ test('sidebar ignores a stale drag from another factory and forged drop data', a
   await expect(button(p, 'Undo')).toBeDisabled()
   expect(await currentWorkspace(p)).toEqual(before)
 })
+
+test('Definition stays in Settings across saves, reloads, history and conflicting edits', async ({
+  studio: p,
+}) => {
+  await button(p, 'Settings').click()
+  await button(p, 'Definition').click()
+  await expect(p).toHaveURL(/workspace=studio&page=definition$/)
+  await expect(p.locator('.canvas,.inspector')).toHaveCount(0)
+  await expect(button(p, 'Definition')).toHaveAttribute('aria-current', 'page')
+  const field = p.getByRole('textbox', { name: 'Workspace JSON' })
+  const initial = JSON.parse(await field.inputValue())
+  initial.name = 'Support studio'
+  await field.fill(JSON.stringify(initial))
+  await button(p, 'Save definition').click()
+  await expect(button(p, 'Workspace Support studio')).toBeVisible()
+  await expect(button(p, 'Save definition')).toBeDisabled()
+  await expect(button(p, 'Definition')).toHaveAttribute('aria-current', 'page')
+  await p.reload()
+  await expect(field).toHaveValue(/Support studio/)
+  await p.goBack()
+  await expect(button(p, 'General')).toHaveAttribute('aria-current', 'page')
+  await p.goForward()
+  await field.fill('draft')
+  const url = new URL(p.url()).origin
+  const { config: base } = await (await p.request.get(url + '/api/v1/state')).json()
+  const config = structuredClone(base)
+  config.workspaces[0].name = 'Second editor'
+  expect(
+    (await p.request.post(url + '/api/v1/command', { data: { action: 'save', base, config } })).ok(),
+  ).toBe(true)
+  await expect(button(p, 'Reload definition')).toBeVisible()
+  await expect(field).toHaveValue('draft')
+  await expect(button(p, 'Save definition')).toBeDisabled()
+  p.once('dialog', (d) => d.dismiss())
+  await button(p, 'Members').click()
+  await expect(field).toHaveValue('draft')
+  p.once('dialog', (d) => d.accept())
+  await button(p, 'Reload definition').click()
+  await expect(field).toHaveValue(/Second editor/)
+  await p.setViewportSize({ width: 320, height: 710 })
+  expect(await p.locator('.setup-content').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})

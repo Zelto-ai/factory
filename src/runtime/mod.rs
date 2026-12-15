@@ -68,6 +68,20 @@ pub trait BoardProvider: Send + Sync {
         Ok(None)
     }
 
+    /// Override to count unresolved work without loading task bodies.
+    fn summary(&self, workspace: &str) -> Result<QueueSummary> {
+        let mut summary = QueueSummary::default();
+        for task in self.tasks()?.iter().filter(|t| t.workspace == workspace) {
+            match task.status {
+                Status::Review => summary.review += 1,
+                Status::Answer => summary.answer += 1,
+                Status::Failed => summary.failed += 1,
+                _ => {}
+            }
+        }
+        Ok(summary)
+    }
+
     fn submit(&self, task: Task, key: Option<&str>) -> Result<Task>;
     fn tasks(&self) -> Result<Vec<Task>>;
     fn task(&self, workspace: &str, id: &str) -> Result<Task>;
@@ -193,6 +207,13 @@ impl Task {
     }
 }
 
+#[derive(Default)]
+pub struct QueueSummary {
+    pub review: i64,
+    pub answer: i64,
+    pub failed: i64,
+}
+
 #[derive(Clone)]
 pub struct Runtime {
     boards: Arc<dyn BoardProvider>,
@@ -201,6 +222,17 @@ pub struct Runtime {
 impl Runtime {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Ok(Self::with_provider(Arc::new(SqliteBoard::open(path)?)))
+    }
+
+    pub(crate) fn inspect(path: &Path) -> Result<Self> {
+        if !path.try_exists().map_err(|e| e.to_string())? {
+            return Self::open(":memory:");
+        }
+        Ok(Self::with_provider(Arc::new(SqliteBoard::inspect(path)?)))
+    }
+
+    pub(crate) fn summary(&self, workspace: &str) -> Result<QueueSummary> {
+        self.boards.summary(workspace)
     }
 
     pub fn with_provider(boards: Arc<dyn BoardProvider>) -> Self {

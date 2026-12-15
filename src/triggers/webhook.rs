@@ -56,16 +56,23 @@ pub fn receive(
         return Err((StatusCode::NOT_FOUND, "No active webhook.".into()));
     }
     validate(trigger).map_err(|e| invalid(&e))?;
-    let secret = std::env::var(&trigger.secret_env)
+    let secret = signing_secret(trigger).ok_or_else(|| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Webhook secret unavailable.".into(),
+        )
+    })?;
+    decode(workspace, trigger, headers, body, now, secret.as_bytes())
+}
+
+fn signing_secret(trigger: &Trigger) -> Option<String> {
+    std::env::var(&trigger.secret_env)
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Webhook secret unavailable.".into(),
-            )
-        })?;
-    decode(workspace, trigger, headers, body, now, secret.as_bytes())
+}
+
+pub(crate) fn has_secret(trigger: &Trigger) -> bool {
+    signing_secret(trigger).is_some()
 }
 
 fn decode(

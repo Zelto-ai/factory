@@ -37,6 +37,7 @@ export PATH="$PWD/target/debug:$PATH"
 cd "$(mktemp -d)"
 factory init
 factory validate
+factory doctor -w studio
 factory plan -w studio
 factory simulate -w studio writer "CSV exports skip the last row"
 factory enqueue -w studio inbox "CSV exports skip the last row" --key ticket-42
@@ -47,6 +48,8 @@ factory tasks -w studio
 The built-in [starter](examples/support/factory.yaml) keeps both agents on the mock provider and disables incoming triggers. Editing the project at the repository root does not change what `factory init` installs.
 
 Inspect a draft with `factory tasks -w studio TASK_ID`. Approve the revision you saw with `factory approve -w studio TASK_ID --version VERSION`. Run `factory work -w studio` again to process the handoff. Add `--json` to automate the same commands. Use `factory serve` for continuous workers and schedules.
+
+Open **Check workspace** in the sidebar or command palette to [diagnose a stalled workflow](docs/runtime.md#check-a-workspace).
 
 ## Interfaces and integrations
 

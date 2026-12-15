@@ -114,7 +114,18 @@ export interface State {
   paused: string[];
 }
 
+export interface WorkspaceReport {
+  workspace: string;
+  checks: {
+    level: "ok" | "warning" | "error";
+    code: string;
+    target: string;
+    message: string;
+  }[];
+}
+
 export type Command =
+  | { action: "doctor"; workspace: string }
   | { action: "state" }
   | { action: "schema" }
   | { action: "validate"; config: ConfigInput }
@@ -155,4 +166,6 @@ export type ResultFor<C extends Command> = C extends { action: "state" }
             ? { output: string }
             : C extends { action: "pause" | "resume" }
               ? { paused: boolean }
-              : Task;
+              : C extends { action: "doctor" }
+                ? WorkspaceReport
+                : Task;

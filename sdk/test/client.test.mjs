@@ -184,3 +184,12 @@ test("conditional reads isolate callers from cached state and drop old validator
     null,
   ]);
 });
+
+test("doctor scopes checks to the requested workspace", async () => {
+  const report = { workspace: "demo", checks: [] };
+  const { client, calls } = fixture(() => report);
+  assert.deepEqual(await client.workspace("demo").doctor(), report);
+  assert.deepEqual(calls.map((call) => call.body), [
+    { action: "doctor", workspace: "demo" },
+  ]);
+});

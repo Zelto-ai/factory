@@ -1,4 +1,5 @@
 //! All operator actions enter here, including those issued over stdio.
+mod doctor;
 use crate::{
     engine::Sessions,
     model::{Config, MAX_BYTES, render},
@@ -19,6 +20,9 @@ use std::{
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     State,
+    Doctor {
+        workspace: String,
+    },
     Schema,
     Validate {
         config: Config,
@@ -95,21 +99,35 @@ pub fn now() -> i64 {
 
 impl Service {
     pub fn open(path: &Path) -> Result<Self, String> {
+        Self::open_mode(path, false)
+    }
+
+    /// A one-shot check must also work in a freshly cloned, read-only project.
+    pub fn execute_at(path: &Path, action: Action) -> Result<Value, String> {
+        Self::open_mode(path, matches!(action, Action::Doctor { .. }))?.execute(action)
+    }
+
+    fn open_mode(path: &Path, inspect: bool) -> Result<Self, String> {
         Config::load(path)?;
         let path = path.canonicalize().map_err(err)?;
         let mut directory = path.with_file_name(".factory");
         if path.file_name() != Some("factory.yaml".as_ref()) {
             directory.push(path.file_name().unwrap());
         }
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&directory).map_err(err)?;
-        let runtime = Runtime::open(directory.join("tasks.sqlite3"))?;
+        let db = directory.join("tasks.sqlite3");
+        let runtime = if inspect {
+            Runtime::inspect(&db)?
+        } else {
+            let mut builder = fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.create(&directory).map_err(err)?;
+            Runtime::open(db)?
+        };
         let sessions = session::load().map_err(err)?;
         if sessions.contains_key("mock") {
             return Err("The session name 'mock' is reserved.".into());
@@ -183,10 +201,15 @@ impl Service {
         Ok(StateRead::Fresh { body, revision })
     }
 
-    fn snapshot(&self, cfg: Config, current: i64) -> Result<Value, String> {
-        let mut schedules = vec![];
+    fn providers(&self) -> Vec<&str> {
         let mut providers = vec!["mock", "manual"];
         providers.extend(self.sessions.keys().map(String::as_str));
+        providers
+    }
+
+    fn snapshot(&self, cfg: Config, current: i64) -> Result<Value, String> {
+        let mut schedules = vec![];
+        let providers = self.providers();
         for ws in &cfg.workspaces {
             for (_, t) in ws.triggers().filter(|(_, t)| t.kind == "schedule") {
                 let times = triggers::preview(&t.cron, &t.timezone, current, 1)?;
@@ -206,6 +229,7 @@ impl Service {
         use Action::*;
         match action {
             State => self.state(),
+            Doctor { workspace } => self.doctor(self.config()?.workspace(&workspace)?),
             Schema => Ok(json!(schemars::schema_for!(Config))),
             Validate { config } => {
                 config.validate()?;

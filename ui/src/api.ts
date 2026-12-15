@@ -90,7 +90,7 @@ type Command =
   | { action: 'validate'; config: Config }
   | { action: 'save'; base: Config; config: Config }
   | { action: 'preview'; cron: string; timezone: string }
-  | { action: 'pause' | 'resume'; workspace: string }
+  | { action: 'pause' | 'resume' | 'doctor'; workspace: string }
   | (Work & { workspace: string })
 
 export async function request<T>(command: Command, signal?: AbortSignal): Promise<T> {

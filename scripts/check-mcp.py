@@ -39,15 +39,18 @@ def check(exe, cwd, env, read_only):
             tools = rpc("tools/list", {})["result"]["tools"]
             assert all(t["inputSchema"]["type"] == "object" for t in tools)
             base = call("state")["config"]
+            report = call("doctor", workspace="studio")
+            assert report["workspace"] == "studio" and report["checks"]
+            assert all(check["level"] == "ok" for check in report["checks"])
             if read_only:
-                assert len(tools) == 5
+                assert len(tools) == 6
                 attack = {"name": "factory_state", "arguments": {"action": "pause", "workspace": "studio"}}
                 rpc("tools/call", attack)
                 assert "error" in rpc("tools/call", {"name": "factory_pause", "arguments": {"workspace": "studio"}})
                 assert not call("state")["paused"]
-                print("Read-only MCP  →  5 tools, writes blocked", flush=True)
+                print("Read-only MCP  →  6 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 15
+            assert len(tools) == 16
             config = copy.deepcopy(base)
             config["workspaces"].append({
                 "id": "qa", "name": "QA", "boards": [{"id": "issues", "name": "Issues"}],
@@ -66,6 +69,9 @@ def check(exe, cwd, env, read_only):
             subprocess.run([exe, "work", "--json"], cwd=cwd, check=True, env=env, capture_output=True)
             task = call("state")["tasks"][0]
             assert task["id"] == submitted["id"] and task["status"] == "review"
+            report = call("doctor", workspace="qa")
+            assert any(check["code"] == "pending_review" for check in report["checks"])
+            assert "the blank CSV" not in json.dumps(report)
             print("Shared state   →  CLI worker stopped at the human review", flush=True)
         finally:
             proc.stdin.close()

@@ -13,7 +13,7 @@ Run `cargo build --locked` and initialize a project with `factory init` if it ha
 }
 ```
 
-The read-only tool set includes `factory_state`, `factory_schema`, `factory_validate`, `factory_preview` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
+The read-only tool set includes `factory_state`, `factory_schema`, `factory_validate`, `factory_preview`, `factory_doctor` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
 
 Remove `--read-only` to expose save, enqueue, run, pause, resume, approve, reject, changes, answer and retry. All tool names start with `factory_`. This grants control of all workspaces in the file, including approval gates and live agent configuration. Keep the read-only profile for agents that must not be able to approve work. Use an independent project with mock providers for experiments.
 
@@ -22,8 +22,9 @@ Remove `--read-only` to expose save, enqueue, run, pause, resume, approve, rejec
 1. Read `factory_state` and keep an unmodified copy of its config as the base.
 2. Construct a proposed configuration using `factory_schema`. Add a board to a workspace, a factory and an agent that watches the board.
 3. Send the proposed config to `factory_validate`. Then use `factory_save` with base and config. Concurrent changes require a fresh read.
-4. Call `factory_simulate` to render one agent offline, or `factory_enqueue` with a stable key to create real work.
-5. Run `factory serve` separately to process the queue, or use `factory work` for a bounded batch. MCP shares storage and does not start a second worker pool. Read the new task version before every review decision.
+4. Check the saved workspace with `factory_doctor`. Resolve missing provider aliases and signing variables with the operator. The report reflects the MCP process environment, which may differ from the running server.
+5. Call `factory_simulate` to render one agent offline, or `factory_enqueue` with a stable key to create real work.
+6. Run `factory serve` separately to process the queue, or use `factory work` for a bounded batch. MCP shares storage and does not start a second worker pool. Read the new task version before every review decision.
 
 See [the agent skill](../skills/build-factory/SKILL.md) and [the TypeScript client](../sdk/README.md). Run `python3 scripts/check-mcp.py` after building to exercise the actual stdio transport against a temporary project.
 

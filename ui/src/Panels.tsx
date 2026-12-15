@@ -14,6 +14,7 @@ import {
   Trash2,
   Unplug,
 } from 'lucide-react'
+import { Diagnostics } from './Diagnostics'
 import { DefinitionPanel } from './DefinitionPanel'
 import { AgentPanel } from './AgentPanel'
 import { BoardTriggers } from './BoardTriggers'
@@ -420,6 +421,8 @@ export function Panels({ panel }: { panel: Panel }) {
       return <AnnotationPanel panel={panel} />
     case 'activity':
       return <ActivityPanel />
+    case 'doctor':
+      return <Diagnostics />
     case 'definition':
       return <DefinitionPanel />
     case 'wire':

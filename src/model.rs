@@ -221,6 +221,26 @@ impl Workspace {
     pub fn agents(&self) -> impl Iterator<Item = &Agent> {
         self.factories.iter().flat_map(|f| &f.agents)
     }
+    // A terminal board is an intentional place to collect results. A board
+    // with disabled consumers will resume delivery when one is enabled again.
+    pub fn idle_boards(&self) -> HashMap<&str, &'static str> {
+        let mut labels: HashMap<_, _> = self
+            .boards
+            .iter()
+            .map(|b| (b.id.as_str(), "terminal board · no watchers"))
+            .collect();
+        for a in self.agents() {
+            for id in &a.watches {
+                if a.enabled {
+                    labels.remove(id.as_str());
+                } else if let Some(label) = labels.get_mut(id.as_str()) {
+                    *label = "all watchers disabled";
+                }
+            }
+        }
+        labels
+    }
+
     pub fn agent(&self, id: &str) -> Result<&Agent, String> {
         self.agents()
             .find(|a| a.id == id)

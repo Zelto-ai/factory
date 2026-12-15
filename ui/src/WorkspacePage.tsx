@@ -17,10 +17,11 @@ import { useAuth } from './Auth'
 import { uniqueId } from './graph'
 import { describe } from './store'
 import { LogoPicker, WorkspaceLogo } from './WorkspaceLogo'
+import { DefinitionPanel } from './DefinitionPanel'
 import { WorkspaceTeam } from './WorkspaceTeam'
 import './workspace-page.css'
 
-export type WorkspacePageMode = 'new' | 'settings' | 'members' | 'team'
+export type WorkspacePageMode = 'new' | 'settings' | 'members' | 'team' | 'definition'
 const starters = [
   ['blank', 'Blank', 'An empty canvas for your own boards and agents.', CirclePlus],
   ['content', 'Content', 'Turn a topic into a brief and a script ready to record.', Clapperboard],
@@ -36,11 +37,12 @@ export function WorkspacePage({
   initialName: string
   finish: (workspace: string, factory?: string, team?: boolean) => void
 }) {
-  const { workspace, factory, snapshot, busy, save, dirty, notice, offline, dismiss, openSettings, open } =
+  const { workspace, factory, snapshot, busy, save, dirty, notice, offline, dismiss, openSettings } =
     useEditor()
   const { user, local } = useAuth()
   const creating = mode === 'new'
-  const settings = mode === 'settings' || mode === 'members'
+  const definition = mode === 'definition'
+  const settings = mode === 'settings' || mode === 'members' || definition
   const [base] = useState(snapshot.config)
   const [original] = useState(workspace)
   const [name, setName] = useState(creating ? initialName : workspace.name)
@@ -70,9 +72,10 @@ export function WorkspacePage({
           ? 'Name your workspace'
           : 'Workspace settings'
   useEffect(() => {
+    if (definition) return
     dirty(changed)
     return () => dirty(false)
-  }, [changed, dirty])
+  }, [changed, dirty, definition])
   useEffect(() => {
     if (!settings) document.title = title + ' · Factory'
     document.querySelector<HTMLElement>('.setup-content h1')?.focus()
@@ -117,7 +120,7 @@ export function WorkspacePage({
       setPending(false)
     }
   }
-  if (!allowed)
+  if (!allowed && !definition)
     return (
       <div className="loading">
         <h1>Administrator access required</h1>
@@ -143,21 +146,28 @@ export function WorkspacePage({
           ) : (
             <nav aria-label="Workspace settings">
               <h2>Workspace</h2>
+              {allowed && (
+                <>
+                  <button
+                    aria-current={mode === 'settings' ? 'page' : undefined}
+                    onClick={() => openSettings()}
+                  >
+                    <Settings2 />
+                    General
+                  </button>
+                  <button
+                    aria-current={mode === 'members' ? 'page' : undefined}
+                    onClick={() => openSettings('members')}
+                  >
+                    <Users />
+                    Members
+                  </button>
+                </>
+              )}
               <button
-                aria-current={mode === 'settings' ? 'page' : undefined}
-                onClick={() => openSettings()}
+                aria-current={definition ? 'page' : undefined}
+                onClick={() => openSettings('definition')}
               >
-                <Settings2 />
-                General
-              </button>
-              <button
-                aria-current={mode === 'members' ? 'page' : undefined}
-                onClick={() => openSettings('members')}
-              >
-                <Users />
-                Members
-              </button>
-              <button onClick={() => open({ kind: 'definition' })}>
                 <FileJson /> Definition
               </button>
             </nav>
@@ -181,114 +191,118 @@ export function WorkspacePage({
         >
           <X />
         </button>
-        <div className="setup-body">
-          <h1 tabIndex={-1}>{title}</h1>
-          <p>
-            {step === 2
-              ? local
-                ? 'Manage access to this workspace.'
-                : 'Invite people to ' + workspace.name + ' and choose what they can do.'
-              : step === 1
-                ? 'Start from scratch or try a workflow with mock agents. You can change everything later.'
-                : creating
-                  ? 'Keep your factories, boards and teammates together.'
-                  : 'Change the name and logo people see in the workspace menu.'}
-          </p>
-          {step === 2 ? (
-            <>
-              <WorkspaceTeam workspace={workspace.id} />
-              {!settings && (
+        {definition ? (
+          <DefinitionPanel />
+        ) : (
+          <div className="setup-body">
+            <h1 tabIndex={-1}>{title}</h1>
+            <p>
+              {step === 2
+                ? local
+                  ? 'Manage access to this workspace.'
+                  : 'Invite people to ' + workspace.name + ' and choose what they can do.'
+                : step === 1
+                  ? 'Start from scratch or try a workflow with mock agents. You can change everything later.'
+                  : creating
+                    ? 'Keep your factories, boards and teammates together.'
+                    : 'Change the name and logo people see in the workspace menu.'}
+            </p>
+            {step === 2 ? (
+              <>
+                <WorkspaceTeam workspace={workspace.id} />
+                {!settings && (
+                  <div className="setup-actions">
+                    <button className="primary" onClick={close}>
+                      Open workspace
+                      <ArrowRight />
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <form onSubmit={submit}>
+                {profile ? (
+                  <>
+                    <label>
+                      Workspace name
+                      <input
+                        required
+                        autoFocus
+                        maxLength={120}
+                        value={name}
+                        placeholder="Design studio"
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Workspace ID
+                      <input
+                        readOnly={!creating}
+                        required
+                        value={id}
+                        pattern="[a-z0-9_\-]+"
+                        maxLength={96}
+                        onChange={(e) => setManualId(e.target.value)}
+                      />
+                    </label>
+                    <small>
+                      {duplicate
+                        ? 'That ID is already in use.'
+                        : creating
+                          ? 'Used in commands and links. Choose a permanent ID.'
+                          : 'IDs stay fixed so existing links and tasks keep working.'}
+                    </small>
+                    <LogoPicker name={name} value={logo} onChange={setLogo} onPending={setProcessing} />
+                  </>
+                ) : (
+                  <div className="starter-list" role="group" aria-label="Start with">
+                    {starters.map(([key, label, copy, Icon]) => (
+                      <button
+                        type="button"
+                        key={key}
+                        aria-pressed={template === key}
+                        onClick={() => setTemplate(key)}
+                      >
+                        <Icon />
+                        <span>
+                          <b>{label}</b>
+                          <small>{copy}</small>
+                        </span>
+                        {template === key && <Check />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {(error || offline || notice?.error) && (
+                  <p className="error" role="alert">
+                    {error || offline || notice?.message}
+                  </p>
+                )}
                 <div className="setup-actions">
-                  <button className="primary" onClick={close}>
-                    Open workspace
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={disabled}
+                    onClick={() => {
+                      if (step === 1) setStep(0)
+                      else close()
+                    }}
+                  >
+                    <ArrowLeft />
+                    {step === 1 ? 'Back' : 'Cancel'}
+                  </button>
+                  <button
+                    className="primary"
+                    disabled={disabled || duplicate || !name.trim() || (!creating && !changed)}
+                  >
+                    {creating ? (profile ? 'Continue' : 'Create workspace') : 'Save changes'}
                     <ArrowRight />
                   </button>
                 </div>
-              )}
-            </>
-          ) : (
-            <form onSubmit={submit}>
-              {profile ? (
-                <>
-                  <label>
-                    Workspace name
-                    <input
-                      required
-                      autoFocus
-                      maxLength={120}
-                      value={name}
-                      placeholder="Design studio"
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Workspace ID
-                    <input
-                      readOnly={!creating}
-                      required
-                      value={id}
-                      pattern="[a-z0-9_\-]+"
-                      maxLength={96}
-                      onChange={(e) => setManualId(e.target.value)}
-                    />
-                  </label>
-                  <small>
-                    {duplicate
-                      ? 'That ID is already in use.'
-                      : creating
-                        ? 'Used in commands and links. Choose a permanent ID.'
-                        : 'IDs stay fixed so existing links and tasks keep working.'}
-                  </small>
-                  <LogoPicker name={name} value={logo} onChange={setLogo} onPending={setProcessing} />
-                </>
-              ) : (
-                <div className="starter-list" role="group" aria-label="Start with">
-                  {starters.map(([key, label, copy, Icon]) => (
-                    <button
-                      type="button"
-                      key={key}
-                      aria-pressed={template === key}
-                      onClick={() => setTemplate(key)}
-                    >
-                      <Icon />
-                      <span>
-                        <b>{label}</b>
-                        <small>{copy}</small>
-                      </span>
-                      {template === key && <Check />}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {(error || offline || notice?.error) && (
-                <p className="error" role="alert">
-                  {error || offline || notice?.message}
-                </p>
-              )}
-              <div className="setup-actions">
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={disabled}
-                  onClick={() => {
-                    if (step === 1) setStep(0)
-                    else close()
-                  }}
-                >
-                  <ArrowLeft />
-                  {step === 1 ? 'Back' : 'Cancel'}
-                </button>
-                <button
-                  className="primary"
-                  disabled={disabled || duplicate || !name.trim() || (!creating && !changed)}
-                >
-                  {creating ? (profile ? 'Continue' : 'Create workspace') : 'Save changes'}
-                  <ArrowRight />
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+              </form>
+            )}
+          </div>
+        )}
       </section>
     </div>
   )

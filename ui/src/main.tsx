@@ -35,6 +35,7 @@ const captions: Partial<Record<NonNullable<Selection['page']>, string>> = {
   doctor: 'Doctor',
   settings: 'Settings',
   members: 'Settings',
+  definition: 'Settings',
 }
 const shortcuts: Record<string, Tool> = {
   v: 'select',
@@ -63,7 +64,9 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const channels = selection.page === 'channels'
   const report = selection.page === 'activity' || selection.page === 'doctor' ? selection.page : undefined
   const settings =
-    selection.page === 'settings' || selection.page === 'members' ? selection.page : undefined
+    selection.page === 'settings' || selection.page === 'members' || selection.page === 'definition'
+      ? selection.page
+      : undefined
   const fullPage = report || settings
   const caption = selection.page && captions[selection.page]
   const selectedId =

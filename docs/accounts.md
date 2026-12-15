@@ -65,3 +65,7 @@ The explicit `--local-no-auth` flag is for disposable offline tests. It grants f
 ## Design references
 
 [n8n project roles](https://docs.n8n.io/user-management/rbac/role-types/) motivated per-workspace permissions. [Sim workspace access](https://docs.sim.ai/platform/permissions) separates editing and administration from sensitive credential access. Factory keeps credentials on the operator host. The initial scope is a self-hosted local instance with password sessions.
+
+### Workspace definition
+
+Open **Settings → Definition** to validate or save the workspace as JSON. The editor stays in Settings after a save. **Copy workspace JSON** copies the current text and **Download full configuration schema** downloads the project schema. If someone saves first, copy your draft and select **Reload definition** to fetch their revision. Editors can use the workspace menu shortcut. Viewers get a read-only copy of their workspace without administrative settings.

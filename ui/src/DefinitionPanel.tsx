@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react'
-import { Download, FileJson } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { request, type Config, type Workspace } from './api'
-import { CopyText, Inspector, Submit } from './controls'
+import { CopyText, Submit } from './controls'
 import { useEditor } from './editor'
+import { useViewer } from './Auth'
 import { describe } from './store'
 
 export function DefinitionPanel() {
-  const { workspace, snapshot, save, open, notify, dirty, busy } = useEditor()
+  const [revision, reset] = useState(0)
+  return <DefinitionEditor key={revision} reload={() => reset((n) => n + 1)} />
+}
+
+function DefinitionEditor({ reload }: { reload: () => void }) {
+  const { workspace, snapshot, save, notify, dirty, busy } = useEditor()
+  const viewer = useViewer(workspace.id)
   const [base] = useState(snapshot.config)
   const [initial] = useState(() => JSON.stringify(workspace, null, 2))
   const [text, setText] = useState(initial)
@@ -34,7 +41,7 @@ export function DefinitionPanel() {
         notify('Workspace definition is valid')
       } else if (await save(config, 'edit', base)) {
         dirty(false)
-        open()
+        reload()
         notify('Saved workspace definition')
       }
     } catch (error) {
@@ -58,45 +65,62 @@ export function DefinitionPanel() {
     }
   }
   return (
-    <Inspector
-      title="Workspace definition"
-      icon={<FileJson />}
-      actions={<CopyText label="Copy workspace JSON" value={text} />}
-    >
+    <div className="setup-body settings-definition">
+      <h1 tabIndex={-1}>Workspace definition</h1>
+      <p>
+        {viewer
+          ? 'View the current JSON for ' + workspace.name + '.'
+          : 'Edit ' +
+            workspace.name +
+            ' as JSON. Saving updates the local YAML file. Keep secrets out of this file.'}
+      </p>
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          void apply(true)
+          if (!viewer && edited && snapshot.config === base && !checking) void apply(true)
         }}
       >
-        <section>
-          <p>
-            Edit {workspace.name} as JSON. Saving updates its entry in the local YAML definition. Keep
-            secrets out of this file.
+        <div className="definition-bar row">
+          <strong>Workspace JSON</strong>
+          <span>{edited ? 'Unsaved changes' : viewer ? 'Read only' : ''}</span>
+          <CopyText label="Copy workspace JSON" value={text} />
+        </div>
+        <textarea
+          className="definition"
+          aria-label="Workspace JSON"
+          rows={17}
+          readOnly={viewer || checking}
+          spellCheck={false}
+          wrap="off"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+            setError('')
+          }}
+        />
+        {error && (
+          <p role="alert" className="error">
+            {error}
           </p>
-          <textarea
-            className="definition"
-            aria-label="Workspace JSON"
-            rows={17}
-            spellCheck={false}
-            wrap="off"
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value)
-              setError('')
-            }}
-          />
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
-          {snapshot.config !== base && (
-            <p role="alert" className="warning">
-              Configuration changed. Copy your edits and reopen this panel.
-            </p>
-          )}
-          <div className="row">
+        )}
+        {snapshot.config !== base && (
+          <p role="alert" className="warning">
+            Configuration changed. {edited && 'Copy your edits before reloading.'}
+            <button
+              type="button"
+              className="link"
+              disabled={checking}
+              onClick={() => {
+                if (!edited || window.confirm('Discard your edits and reload the latest definition?'))
+                  reload()
+              }}
+            >
+              Reload definition
+            </button>
+          </p>
+        )}
+        {!viewer && (
+          <div className="row definition-actions">
             <button
               type="button"
               className="secondary"
@@ -107,11 +131,13 @@ export function DefinitionPanel() {
             </button>
             <Submit disabled={snapshot.config !== base || !edited || checking}>Save definition</Submit>
           </div>
+        )}
+        {!viewer && (
           <button type="button" className="link" onClick={downloadSchema}>
             <Download /> Download full configuration schema
           </button>
-        </section>
+        )}
       </form>
-    </Inspector>
+    </div>
   )
 }

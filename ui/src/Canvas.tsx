@@ -1,3 +1,4 @@
+import { useImageImport } from './CanvasImage'
 import { useViewer } from './Auth'
 import { useState, type KeyboardEvent, type PointerEvent } from 'react'
 import {
@@ -16,6 +17,7 @@ import {
   Bot,
   Hand,
   Hash,
+  ImagePlus,
   LayoutGrid,
   Maximize,
   Minus,
@@ -46,7 +48,7 @@ const tools: [Tool, LucideIcon, string, string][] = [
 ]
 export const fit = { maxZoom: 1.2, padding: { x: '7%', top: '14%', bottom: '24%' } } as const
 
-function Toolbar({ viewer }: { viewer: boolean }) {
+function Toolbar({ viewer, images }: { viewer: boolean; images: ReturnType<typeof useImageImport> }) {
   const { tool, setTool, graph, canUndo, canRedo, history, busy, change, notify, open, nextPosition } =
     useEditor()
   const flow = useReactFlow()
@@ -87,6 +89,13 @@ function Toolbar({ viewer }: { viewer: boolean }) {
               <Symbol />
             </Icon>
           ))}
+          <Icon
+            label="Add image"
+            disabled={busy || images.processing}
+            onClick={() => images.file.current?.click()}
+          >
+            <ImagePlus />
+          </Icon>
           <span className="sep" />
           <Icon label="Auto-arrange" disabled={!Object.keys(graph.auto).length || busy} onClick={arrange}>
             <LayoutGrid />
@@ -194,6 +203,7 @@ function ports(source: Point, target: Point) {
 export function Canvas({ inert }: { inert: boolean }) {
   const { graph, tasks, panel, open, tool, setTool, change, busy, notify, factory, workspace } = useEditor()
   const viewer = useViewer(workspace.id)
+  const images = useImageImport(!viewer && !!factory.id && !inert)
   const flow = useReactFlow()
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>()
   // Controlled nodes keep their measured size across polls and panel changes.
@@ -276,7 +286,24 @@ export function Canvas({ inert }: { inert: boolean }) {
     void change((f) => position(f, id, { x: point.x + delta[0] * step, y: point.y + delta[1] * step }))
   }
   return (
-    <div inert={inert} className={'canvas tool-' + tool} aria-label="Factory canvas" onKeyDownCapture={key}>
+    <div
+      {...images.events}
+      inert={inert}
+      className={'canvas tool-' + tool}
+      aria-label="Factory canvas"
+      onKeyDownCapture={key}
+    >
+      {images.input}
+      {images.dropping && (
+        <div role="status" className="image-drop">
+          Drop an image here
+        </div>
+      )}
+      {images.processing && (
+        <div role="status" className="tool-tip">
+          Preparing image…
+        </div>
+      )}
       <ReactFlow<FlowStation>
         proOptions={{ hideAttribution: true }}
         ariaLabelConfig={{
@@ -375,7 +402,7 @@ export function Canvas({ inert }: { inert: boolean }) {
           )}
         </div>
       )}
-      {factory.id && <Toolbar viewer={viewer} />}
+      {factory.id && <Toolbar viewer={viewer} images={images} />}
     </div>
   )
 }

@@ -38,6 +38,16 @@ export interface Agent {
 export type AgentInput = Pick<Agent, "id" | "name"> &
   Partial<Omit<Agent, "triggers">> & { triggers?: TriggerInput[] };
 
+export interface CanvasImage {
+  id: string;
+  src: `data:image/${"png" | "jpeg" | "webp"};base64,${string}`;
+  alt: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface FactoryInput {
   id: string;
   name: string;

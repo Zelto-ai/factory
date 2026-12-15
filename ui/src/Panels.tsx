@@ -1,3 +1,4 @@
+import { ImagePanel } from './CanvasImage'
 import { useViewer } from './Auth'
 import type { Agent, Trigger } from './api'
 import { useEffect, useState } from 'react'
@@ -331,13 +332,14 @@ function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation'
   const [base] = useState(snapshot.config)
   const station = graph.nodes.get(annotationKey(panel.id ?? ''))
   const current = station?.type === 'annotation' ? station.annotation : undefined
-  const initial = current && current.type !== 'pen' ? current.text : ''
+  const initial = current && 'text' in current ? current.text : ''
   const [text, setText] = useState(initial)
   const type = current?.type || panel.type
   useEffect(() => {
     dirty(text !== initial)
     return () => dirty(false)
   }, [text, initial, dirty])
+  if (current?.type === 'image') return <ImagePanel item={current} />
   if (viewer)
     return (
       <Inspector
@@ -352,7 +354,7 @@ function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation'
       if (current && remove) removeStation(f, annotationKey(current.id))
       else if (current) {
         const item = f.layout?.annotations?.find((a) => a && a.id === current.id)
-        if (item && item.type !== 'pen') item.text = text
+        if (item && 'text' in item) item.text = text
       } else if (panel.type && panel.at) {
         const layout = (f.layout ??= {})
         const a: Annotation = { id: crypto.randomUUID(), type: panel.type, text, ...panel.at }
@@ -478,6 +480,11 @@ function HelpPanel() {
           </li>
         </ol>
         <h3>Draw your own</h3>
+        <p>
+          Use Add image, drop a local JPG, PNG or WebP on the canvas, or paste a screenshot. Drag the corner
+          to resize it. Select an image to edit its alt text. Images are saved in the project YAML, which
+          has a 4 MiB limit.
+        </p>
         <p>
           Add boards and agents from the toolbar. Drag a port from a board to an agent to watch it, or from
           an agent to a board to send work. You can also edit connections in the agent’s Boards tab.

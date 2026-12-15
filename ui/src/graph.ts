@@ -1,8 +1,9 @@
+import { validImage, type CanvasImage } from './image'
 import type { Agent, Board, Factory, Workspace } from './api'
 
 export type Point = { x: number; y: number }
 export type Annotation = Point & { id: string } & (
-    { type: 'pen'; points: [number, number][] } | { type: 'note' | 'text'; text: string }
+    CanvasImage | { type: 'pen'; points: [number, number][] } | { type: 'note' | 'text'; text: string }
   )
 export type Layout = {
   positions?: Record<string, Point>
@@ -39,6 +40,7 @@ function point(p: unknown): p is Point {
 
 function annotation(a: unknown): a is Annotation {
   if (!point(a) || !('id' in a) || typeof a.id !== 'string' || !('type' in a)) return false
+  if (a.type === 'image') return validImage(a)
   if (a.type === 'pen')
     return (
       'points' in a &&

@@ -129,6 +129,10 @@ async function decode<T>(response: Response): Promise<T> {
     } catch {
       /* Non-JSON transport error. */
     }
+    if (detail === 'Factory definition exceeds 4 MiB.')
+      throw new Error(
+        'The project YAML exceeds 4 MiB. Remove an image or use a smaller file and try again.',
+      )
     throw new Error(detail || message.slice(0, 240) || 'Factory returned HTTP ' + response.status)
   }
   return response.json()

@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/41-board-cards]
+    branches: [stack/42-fresh-task]
 
 permissions:
   contents: read

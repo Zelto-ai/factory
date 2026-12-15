@@ -107,11 +107,11 @@ export function LocalModel({
       setPending(false)
     }
   }
+  if (t3 && !error && (!saved || !permission || permission.granted)) return null
   return (
     <div className="local-model">
       {!t3 && (
         <>
-          {' '}
           <label>
             Model
             <select
@@ -149,13 +149,14 @@ export function LocalModel({
         permission && (
           <>
             <strong>
-              {permission.granted ? 'Authorized on this host' : 'Host authorization required'}
+              {t3
+                ? 'Allow new runs'
+                : permission.granted
+                  ? 'Authorized on this host'
+                  : 'Host authorization required'}
             </strong>
             {t3 ? (
-              <small>
-                This applies to new T3 runs, including tasks from triggers and watched boards. T3 can still
-                restrict the selected mode.
-              </small>
+              <small>The selected mode will also apply to triggers and watched boards.</small>
             ) : (
               <small>
                 New tasks

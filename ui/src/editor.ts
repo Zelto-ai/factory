@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Config, Factory, Snapshot, Task, Workspace } from './api'
+import type { Config, Factory, Snapshot, Status, Task, Workspace } from './api'
 import type { Point, Wire, stations } from './graph'
 import type { useFactory } from './store'
 
@@ -13,11 +13,14 @@ export type Panel =
   | { kind: 'task'; id: string }
   | { kind: 'wire'; wire: Wire }
   | { kind: 'run'; agent?: string; board?: string; input?: string }
-  | { kind: 'activity' | 'help' | 'definition' | 'doctor' }
+  | { kind: 'help' | 'definition' }
+export type ReportPage = 'activity' | 'doctor'
+export type ActivityFilter = Status | 'attention'
 export type Selection = {
   workspace: string
   factory?: string
-  page?: 'new' | 'settings' | 'team' | 'chat' | 'channels'
+  status?: ActivityFilter
+  page?: ReportPage | 'new' | 'settings' | 'members' | 'team' | 'chat' | 'channels'
   channel?: string
   thread?: string
 }
@@ -34,7 +37,13 @@ export type Editor = ReturnType<typeof useFactory> & {
   setTool: (next: Tool) => void
   panel?: Panel
   open: (next?: Panel) => void
+  caption?: string
   currentChannel?: string
+  settings?: 'settings' | 'members'
+  openSettings: (page?: 'settings' | 'members', ws?: string) => void
+  report?: ReportPage
+  activityStatus?: ActivityFilter
+  openReport: (page: ReportPage, ws?: string, status?: ActivityFilter) => void
   channels: boolean
   openChannels: (ws?: string, channel?: string, thread?: string) => void
   chatting: boolean

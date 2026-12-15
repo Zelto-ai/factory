@@ -1,0 +1,294 @@
+/* Reports occupy the available workspace. The section rail remains visible
+   on desktop. On phones the same navigation opens from the header. */
+@media (min-width: 881px) {
+  button.report-toggle {
+    display: none;
+  }
+}
+.report-page,
+.settings-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: #0b1b34;
+}
+.report-page {
+  container-type: inline-size;
+}
+.workspace-report {
+  width: min(100%, 1192px);
+  margin-inline: auto;
+  padding: clamp(24px, 5cqw, 60px) clamp(16px, 5cqw, 56px) 72px;
+  overflow-wrap: anywhere;
+}
+.report-heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 26px;
+}
+.report-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 620;
+  font-size: clamp(24px, 3cqw, 32px);
+  letter-spacing: -0.04em;
+}
+.report-heading h2 svg {
+  color: var(--accent);
+  width: 1em;
+  height: 1em;
+  stroke-width: 1.7;
+}
+.report-heading p {
+  color: var(--soft);
+  margin-top: 3px;
+}
+.report-heading button {
+  flex: none;
+}
+.activity-filters,
+.doctor-filter {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.activity-filters label {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+}
+.activity-filters label:first-child {
+  flex: 1;
+}
+.activity-filters label svg {
+  position: absolute;
+  left: 12px;
+  width: 17px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.activity-filters :is(input, select) {
+  padding-left: 39px;
+  height: 40px;
+}
+.activity-filters select {
+  min-width: 190px;
+}
+.activity-results,
+.diagnostics ul {
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.activity-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px minmax(120px, 19%) 132px 16px;
+  width: 100%;
+  border-radius: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  text-align: left;
+  font-weight: 450;
+}
+.activity-labels {
+  color: var(--soft);
+  background: #152b4b;
+  padding-block: 11px;
+  font-size: 12px;
+  font-weight: 550;
+}
+button.activity-grid {
+  min-height: 66px;
+  border-top: 1px solid var(--edge);
+}
+button.activity-grid[aria-pressed='true'] {
+  background: var(--active);
+}
+.activity-grid .status {
+  font-size: 12px;
+}
+.activity-title {
+  font-weight: 540;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.activity-destination :is(small, span) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.activity-destination,
+.activity-grid time {
+  color: var(--soft);
+  font-size: 12px;
+}
+.activity-grid small,
+.activity-grid > svg {
+  color: var(--muted);
+}
+.activity-more {
+  width: 100%;
+  border-top: 1px solid var(--edge);
+  border-radius: 0;
+  padding: 14px;
+  color: var(--accent);
+}
+.doctor-filter {
+  gap: 4px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--edge);
+}
+.doctor-filter button {
+  color: var(--soft);
+  gap: 6px;
+}
+.doctor-filter button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--active);
+}
+.doctor-filter span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.diagnostics {
+  margin-top: 28px;
+}
+.diagnostics h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-weight: 580;
+  font-size: 14px;
+}
+.diagnostics h3 svg {
+  width: 18px;
+  height: 18px;
+}
+.check-ok {
+  color: var(--mint);
+}
+.check-warning {
+  color: var(--gold);
+}
+.check-error {
+  color: var(--red);
+}
+.diagnostics ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.diagnostics li {
+  display: grid;
+  grid-template-columns: minmax(140px, 21%) 1fr minmax(140px, 21%);
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  min-height: 60px;
+}
+.diagnostics li + li {
+  border-top: 1px solid var(--edge);
+}
+.diagnostics li button,
+.diagnostics li > span {
+  min-width: 0;
+  font-weight: 550;
+}
+.diagnostics li button {
+  justify-self: start;
+  color: var(--accent);
+  padding: 0 6px;
+  margin-left: -6px;
+  text-align: left;
+}
+.diagnostics li p {
+  color: #d5e3f6;
+}
+.diagnostics li small {
+  color: var(--muted);
+  text-align: right;
+  font: 11px var(--mono);
+}
+@container (max-width: 800px) {
+  .activity-labels {
+    display: none;
+  }
+  button.activity-grid {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    padding: 16px;
+  }
+  button.activity-grid:first-of-type {
+    border-top: 0;
+  }
+  .activity-title {
+    grid-column: 1/-1;
+  }
+  .activity-grid .status {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .activity-grid > svg {
+    display: none;
+  }
+  .activity-grid time {
+    grid-row: 2;
+    grid-column: 2;
+    font-size: 11px;
+  }
+  .activity-destination {
+    grid-row: 3;
+    grid-column: 1/-1;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .activity-destination small {
+    font-size: inherit;
+  }
+  .diagnostics li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    padding: 16px;
+  }
+  .diagnostics li button {
+    min-height: 26px;
+  }
+  .diagnostics li small {
+    text-align: left;
+  }
+}
+@container (max-width: 540px) {
+  .activity-filters {
+    flex-direction: column;
+  }
+  .activity-filters input {
+    font-size: 16px;
+  }
+  .report-heading {
+    margin-bottom: 18px;
+  }
+  .doctor-filter {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .doctor-filter button {
+    justify-content: start;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .doctor-filter span {
+    margin-left: auto;
+  }
+}

@@ -6,7 +6,9 @@ Run `cargo build --locked` and put the absolute path of `target/debug` on PATH. 
 
 Run `factory doctor -w studio` before enabling a worker or investigating a stalled inbox. For automation, use `--json` and inspect each check's `level`, `code`, `target` and `message`. A successful command means the report was produced. Check for `error` entries before sending real work. A warning can be intentional, for example while the team is reviewing a draft or has paused the workspace.
 
-In the editor, open **Check workspace**, follow a failing trigger or agent to its settings, then run the check again. The same report is available through `factory_doctor` in MCP and `client.workspace("studio").doctor()` in the SDK.
+Open **Doctor** in the left navigation or search for **Check workspace** in Commands. Select **Errors** or **Warnings** to narrow the report. Follow a failing trigger or agent to its settings, then return to **Doctor** and select **Rescan**. The same report is available through `factory_doctor` in MCP and `client.workspace("studio").doctor()` in the SDK.
+
+Warnings about pending reviews, unanswered tasks and failed tasks link to **Activity** with the relevant status selected. You can also open **Activity** directly or search for **Task history** in Commands. Find a task by ID, text, agent or channel and open it to inspect the handoff. A bookmark such as `#workspace=studio&page=activity&status=review` keeps the workspace and status filter. Search text stays out of the URL.
 
 The check only inspects local settings and queue state. It does not run an agent, send a test event or verify remote credentials. The CLI and MCP see their own process environments. Use the editor or SDK to check the running server. Restart that server after changing its environment or session bindings.
 

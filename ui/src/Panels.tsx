@@ -21,7 +21,6 @@ import {
   Trash2,
   Unplug,
 } from 'lucide-react'
-import { Diagnostics } from './Diagnostics'
 import { DefinitionPanel } from './DefinitionPanel'
 import { AgentPanel } from './AgentPanel'
 import { BoardTriggers } from './BoardTriggers'
@@ -41,7 +40,7 @@ import {
   type Wire,
 } from './graph'
 import { scheduleLabel, stationName } from './Stations'
-import { ActivityPanel, BoardTasks, RunPanel, TaskPanel } from './Tasks'
+import { BoardTasks, RunPanel, TaskPanel } from './Tasks'
 
 const items = { board: Hash, factory: FactoryIcon, agent: Shift, workspace: Layers }
 const newFactory = (id: string, name: string): Factory => ({ name, id, agents: [], layout: {} })
@@ -594,10 +593,6 @@ export function Panels({ panel }: { panel: Panel }) {
       return <NamePanel panel={panel} />
     case 'annotation':
       return <AnnotationPanel panel={panel} />
-    case 'activity':
-      return <ActivityPanel />
-    case 'doctor':
-      return <Diagnostics />
     case 'definition':
       if (viewer)
         return (

@@ -90,7 +90,7 @@ The built-in [starter](examples/support/factory.yaml) keeps both agents on the m
 
 Inspect a draft with `factory tasks -w studio TASK_ID`. Approve the revision you saw with `factory approve -w studio TASK_ID --version VERSION`. Run `factory work -w studio` again to process the handoff. Add `--json` to automate the same commands. Use `factory serve` for continuous workers and schedules.
 
-Open **Check workspace** in the sidebar or command palette to [diagnose a stalled workflow](docs/runtime.md#check-a-workspace).
+Open **Activity** to search workspace tasks and review a handoff. Use **Doctor** to [diagnose a stalled workflow](docs/runtime.md#check-a-workspace). Owners and workspace admins can open **Settings** on the left to update the workspace name and logo or manage members.
 
 ## Interfaces and integrations
 

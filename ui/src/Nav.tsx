@@ -33,7 +33,20 @@ import { agentKey, boardKey } from './graph'
 import { needsAttention, taskTitle } from './Stations'
 
 function WorkspaceMenu() {
-  const { snapshot, workspace, open, navigate, chatting, openChat, channels, openChannels } = useEditor()
+  const {
+    snapshot,
+    workspace,
+    open,
+    navigate,
+    chatting,
+    openChat,
+    channels,
+    openChannels,
+    report,
+    openReport,
+    settings,
+    openSettings,
+  } = useEditor()
   const { user } = useAuth()
   const [show, setShow] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -74,7 +87,15 @@ function WorkspaceMenu() {
             <button
               key={ws.id}
               onClick={() =>
-                channels ? openChannels(ws.id) : chatting ? openChat(ws.id) : navigate(ws.id)
+                settings && (user.owner || user.roles[ws.id] === 'admin')
+                  ? openSettings(settings, ws.id)
+                  : report
+                    ? openReport(report, ws.id)
+                    : channels
+                      ? openChannels(ws.id)
+                      : chatting
+                        ? openChat(ws.id)
+                        : navigate(ws.id)
               }
             >
               <WorkspaceLogo workspace={ws} />
@@ -114,7 +135,9 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
     palette,
     notify,
     chatting,
-    channels,
+    caption,
+    report,
+    settings,
     currentChannel,
     navigate,
   } = useEditor()
@@ -129,12 +152,7 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
   return (
     <header>
       <h1 className="sr-only">
-        {channels
-          ? 'Channels · ' + workspace.name
-          : chatting
-            ? 'Chat · ' + workspace.name
-            : factory.name || workspace.name}{' '}
-        · Factory
+        {caption ? caption + ' · ' + workspace.name : factory.name || workspace.name} · Factory
       </h1>
       <div className="brand">
         <picture>
@@ -143,14 +161,19 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
         </picture>
         <span className="beta-label">beta</span>
       </div>
-      <Icon aria-expanded={expanded} label="Toggle sidebar" onClick={toggle}>
+      <Icon
+        className={report || settings ? 'report-toggle' : undefined}
+        aria-expanded={expanded}
+        label="Toggle sidebar"
+        onClick={toggle}
+      >
         <PanelLeft />
       </Icon>
       <WorkspaceMenu />
-      {chatting || channels ? (
+      {caption ? (
         <span className="chat-caption">
           <span className="slash">/</span>
-          {channels ? 'Channels' : 'Chat'}
+          {caption}
         </span>
       ) : (
         factory.id && (
@@ -174,13 +197,13 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
         )
       )}
       <div className="header-end">
-        {chatting ? (
+        {chatting || settings ? (
           <button className="secondary canvas-link" onClick={() => navigate(workspace.id, factory.id)}>
             <Workflow /> Canvas
           </button>
         ) : (
           <>
-            <Icon label="Commands" className="mobile-search" onClick={palette}>
+            <Icon label="Commands" className={report ? 'report-search' : 'mobile-search'} onClick={palette}>
               <Search />
             </Icon>
             <div className="pause">
@@ -218,7 +241,18 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
 }
 
 export function SectionRail({ expanded, reveal }: { expanded: boolean; reveal: () => void }) {
-  const { workspace, factory, chatting, channels, openChat, navigate, panel, open } = useEditor()
+  const {
+    workspace,
+    factory,
+    chatting,
+    channels,
+    openChat,
+    navigate,
+    report,
+    openReport,
+    settings,
+    openSettings,
+  } = useEditor()
   const { user } = useAuth()
   return (
     <nav
@@ -235,7 +269,7 @@ export function SectionRail({ expanded, reveal }: { expanded: boolean; reveal: (
         </button>
       )}
       <button
-        aria-current={!chatting && !channels ? 'page' : undefined}
+        aria-current={!chatting && !channels && !report && !settings ? 'page' : undefined}
         onClick={() => navigate(workspace.id, factory.id)}
       >
         <Workflow />
@@ -243,15 +277,27 @@ export function SectionRail({ expanded, reveal }: { expanded: boolean; reveal: (
       </button>
       <ChannelsLink />
       <button
+        aria-current={report === 'activity' ? 'page' : undefined}
+        onClick={() => openReport('activity')}
+      >
+        <Activity />
+        <span>Activity</span>
+      </button>
+      <button
         className="rail-check"
-        aria-label="Check workspace"
         title="Check workspace"
-        aria-pressed={panel?.kind === 'doctor'}
-        onClick={() => open({ kind: 'doctor' })}
+        aria-current={report === 'doctor' ? 'page' : undefined}
+        onClick={() => openReport('doctor')}
       >
         <Stethoscope />
         <span>Doctor</span>
       </button>
+      {(user.owner || user.roles[workspace.id] === 'admin') && (
+        <button aria-current={settings ? 'page' : undefined} onClick={() => openSettings()}>
+          <Settings />
+          <span>Settings</span>
+        </button>
+      )}
     </nav>
   )
 }
@@ -402,7 +448,7 @@ export function ConnectLink() {
 }
 
 export function Palette({ close }: { close: () => void }) {
-  const { workspace, factory, open, switchFactory, setTool, openChat } = useEditor()
+  const { workspace, factory, open, switchFactory, setTool, openChat, report, openReport } = useEditor()
   const { user } = useAuth()
   const viewer = useViewer(workspace.id)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -424,6 +470,9 @@ export function Palette({ close }: { close: () => void }) {
     items.push(
       ['Add board', Hash, () => open({ kind: 'create', item: 'board' })],
       ['Add agent', Shift, () => open({ kind: 'create', item: 'agent' })],
+    )
+  if (!viewer && factory.id && !report)
+    items.push(
       ['Place sticky note', StickyNote, () => setTool('note')],
       ['Draw on canvas', Pencil, () => setTool('pen')],
     )
@@ -445,8 +494,8 @@ export function Palette({ close }: { close: () => void }) {
       FileJson,
       () => open({ kind: 'definition' }),
     ],
-    ['Check workspace', Stethoscope, () => open({ kind: 'doctor' })],
-    ['Task history', Activity, () => open({ kind: 'activity' })],
+    ['Doctor · Check workspace', Stethoscope, () => openReport('doctor')],
+    ['Activity · Task history', Activity, () => openReport('activity')],
     ['Connect your agent', PlugZap, () => open({ kind: 'help' })],
   )
   for (const f of workspace.factories) {

@@ -509,3 +509,179 @@ test("avatar edits keep foreign layout fields and validate before saving", async
   );
   assert.equal(calls.filter((c) => c.body).length, 3);
 });
+
+test("comment helpers preserve unrecognized layout data and reject ambiguous edits", async () => {
+  const future = { id: "external", type: "foreign" };
+  const original = {
+    id: "ask",
+    x: 12,
+    y: 9,
+    text: "Who reviews this?",
+    created: 42,
+    author: "Sam",
+    target: "agent:removed",
+    resolved: false,
+    future: { a: 1 },
+  };
+  const layout = { comments: [null, future, original], other: ["keep"] };
+  let config = {
+    version: 1,
+    workspaces: [
+      {
+        id: "demo",
+        name: "Demo",
+        factories: [{ id: "sales", name: "Sales", agents: [], layout }],
+      },
+    ],
+  };
+  const { client, calls } = fixture((body) => {
+    if (body) {
+      assert.deepEqual(body.base, config);
+      config = body.config;
+    }
+    return { config };
+  });
+  const ws = client.workspace("demo");
+  assert.deepEqual(await ws.comments("sales"), [original]);
+  const resolved = await ws.resolveComment("sales", "ask");
+  assert.deepEqual(resolved, { ...original, resolved: true });
+  assert.deepEqual(await ws.reopenComment("sales", "ask"), original);
+  assert.deepEqual(await ws.deleteComment("sales", "ask"), original);
+  const saved = config.workspaces[0].factories[0].layout;
+  assert.deepEqual(saved, { other: ["keep"], comments: [null, future] });
+  await assert.rejects(ws.resolveComment("sales", "ask"), /Unknown comment/);
+  await assert.rejects(
+    ws.addComment("sales", { id: "external", text: "test" }),
+    /unused/,
+  );
+  for (const invalid of [
+    { id: "No Spaces" },
+    { text: " " },
+    { text: "😀".repeat(4001) },
+    { author: "a".repeat(129) },
+    { x: Infinity },
+    { target: "agent:removed" },
+  ]) {
+    await assert.rejects(
+      ws.addComment("sales", { text: "test", ...invalid }),
+      FactoryError,
+    );
+  }
+  saved.comments = [original, original];
+  await assert.rejects(ws.deleteComment("sales", "ask"), /ambiguous/);
+  saved.comments = {};
+  await assert.rejects(
+    ws.addComment("sales", { text: "keep" }),
+    /comments array/,
+  );
+  assert.equal(calls.filter((c) => c.body).length, 3);
+});
+
+test("a stale comment save is never replayed", async () => {
+  const config = {
+    version: 1,
+    workspaces: [
+      {
+        id: "demo",
+        name: "Demo",
+        factories: [{ id: "sales", name: "Sales", layout: null }],
+      },
+    ],
+  };
+  const { client, calls } = fixture((body) =>
+    body
+      ? Response.json({ error: "Factory changed on disk" }, { status: 400 })
+      : { config },
+  );
+  await assert.rejects(
+    client.workspace("demo").addComment("sales", { text: "Draft" }),
+    /changed on disk/,
+  );
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].body.base, config);
+});
+
+test("comment threads preserve foreign reply metadata and reject ambiguous edits", async () => {
+  const old = {
+    id: "one",
+    author: "A",
+    text: "Question",
+    created: 2,
+    extra: "kept",
+  };
+  const future = { kind: "future", id: "reserved" };
+  const original = {
+    id: "ask",
+    text: "Title",
+    author: "R",
+    created: 1,
+    x: 5,
+    y: 6,
+    resolved: false,
+    replies: [null, future, old],
+    data: "future",
+  };
+  const layout = { comments: [original] };
+  let config = {
+    version: 1,
+    workspaces: [
+      {
+        id: "demo",
+        name: "Demo",
+        factories: [{ id: "sales", name: "Sales", layout }],
+      },
+    ],
+  };
+  const { client, calls } = fixture((body) => {
+    if (body) {
+      assert.deepEqual(body.base, config);
+      config = body.config;
+    }
+    return { config };
+  });
+  const ws = client.workspace("demo");
+  const revised = await ws.editComment("sales", "ask", "Revision", "one");
+  assert.deepEqual(revised.replies, [{ ...old, text: "Revision" }]);
+  const raw = () => config.workspaces[0].factories[0].layout.comments[0];
+  assert.deepEqual(raw().replies, [null, future, { ...old, text: "Revision" }]);
+  assert.equal(raw().data, "future");
+  const reply = await ws.replyComment("sales", "ask", { text: "New reply" });
+  assert.equal(reply.replies.length, 2);
+  assert.equal(reply.replies[1].author, "SDK");
+  assert.match(reply.replies[1].id, /^reply-/);
+  assert.equal(raw().replies.length, 4);
+  for (const input of [
+    { id: "one" },
+    { id: "reserved" },
+    { text: " " },
+    { author: "A".repeat(129) },
+    { text: "📌".repeat(4001) },
+  ]) {
+    await assert.rejects(
+      ws.replyComment("sales", "ask", { text: "New reply", ...input }),
+      FactoryError,
+    );
+  }
+  await assert.rejects(ws.editComment("sales", "ask", "   "), FactoryError);
+  await assert.rejects(
+    ws.moveComment("sales", "ask", { x: NaN, y: 0 }),
+    FactoryError,
+  );
+  await assert.rejects(
+    ws.moveComment("sales", "ask", { x: 1, y: 2, target: "agent:someone" }),
+    FactoryError,
+  );
+  raw().replies.push(old);
+  await assert.rejects(
+    ws.editComment("sales", "ask", "Can't pick", "one"),
+    /unique/,
+  );
+  raw().replies = { format: "unknown" };
+  await assert.rejects(
+    ws.replyComment("sales", "ask", { text: "Keep all" }),
+    /replies array/,
+  );
+  await ws.editComment("sales", "ask", "New title");
+  assert.deepEqual(raw().replies, { format: "unknown" });
+  assert.equal(calls.filter((c) => c.body).length, 3);
+});

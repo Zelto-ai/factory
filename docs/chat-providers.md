@@ -98,3 +98,7 @@ factory chat apply -w content THREAD TURN
 The CLI and full-access MCP tool `factory_chat` wait for a response. Call the tool with `workspace` and `request`. For example, use `{"workspace":"content","request":{"operation":"list"}}`. The owner SDK method `client.chat("content", request)` uses the same request. Over HTTP, send returns the thread with a pending turn. Read it again until the turn settles, or issue cancel with both IDs. Review the exact turn before apply. Each conversation holds up to 100 turns. Start a new one after that.
 
 The CLI flag `--auto-apply` on `chat send` and the SDK or MCP request field `auto_apply: true` opt in for one message. For review, use the `preview` operation with the thread and turn IDs. It returns the proposed workspace, an `updated` indicator and a revision. Pass the reviewed revision as `--revision` or the `revision` field of `apply` to confirm the exact version you saw.
+
+## Returning to a conversation
+
+Open Chat to see recent conversations for this workspace in the left column. Search by title, model, provider or factory ID. The status indicates whether a proposal needs review, is running, or has already been applied. Deleting a conversation removes its local history and leaves applied work in place. The bottom composer on a factory diagram uses the same private history and provider settings. See [canvas comments and component mentions](canvas-comments.md).

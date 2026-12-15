@@ -1,7 +1,7 @@
 import { Shift } from './AgentIcon'
 import { useImageImport } from './CanvasImage'
-import { useViewer } from './Auth'
-import { useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useAuth, useViewer } from './Auth'
+import { useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import {
   Background,
   BackgroundVariant,
@@ -20,6 +20,8 @@ import {
   ImagePlus,
   LayoutGrid,
   Maximize,
+  MessageSquarePlus,
+  MessagesSquare,
   Minus,
   MousePointer2,
   Pencil,
@@ -32,8 +34,11 @@ import {
 } from 'lucide-react'
 import { Icon } from './controls'
 import { useEditor, type Tool } from './editor'
-import { editWire, position, type Point } from './graph'
+import { editWire, position, readComments, type CanvasComment, type Point } from './graph'
+import { CanvasComments, type CommentFocus } from './CanvasComments'
 import { StationNode, stationName, type FlowStation } from './Stations'
+
+export type { CanvasComment } from './graph'
 
 const nodeTypes = { station: StationNode }
 const tools: [Tool, React.ComponentType, string, string][] = [
@@ -44,15 +49,35 @@ const tools: [Tool, React.ComponentType, string, string][] = [
   ['note', StickyNote, 'Sticky note', 'N'],
   ['text', Type, 'Text', 'T'],
   ['pen', Pencil, 'Draw', 'P'],
+  ['comment', MessageSquarePlus, 'Add comment', 'C'],
 ]
 export const fit = { maxZoom: 1.2, padding: { x: '7%', top: '14%', bottom: '24%' } } as const
 
-function Toolbar({ viewer, images }: { viewer: boolean; images: ReturnType<typeof useImageImport> }) {
+function Toolbar({
+  viewer,
+  images,
+  comments,
+  showing,
+  toggleComments,
+}: {
+  viewer: boolean
+  images: ReturnType<typeof useImageImport>
+  comments: CanvasComment[]
+  showing: boolean
+  toggleComments: () => void
+}) {
   const { tool, setTool, graph, canUndo, canRedo, history, busy, change, notify, open, nextPosition } =
     useEditor()
   const flow = useReactFlow()
   const { zoom } = useViewport()
   const active = tools.find(([key]) => key === tool)!
+  const count = comments.filter((c) => !c.resolved).length
+  const list = comments.length > 0 && (
+    <Icon label="Comments" className="comments-trigger" aria-expanded={showing} onClick={toggleComments}>
+      <MessagesSquare />
+      {count > 0 && <span aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+    </Icon>
+  )
   async function arrange() {
     const ok = await change((f) => {
       for (const [key, p] of Object.entries(graph.auto)) position(f, key, p)
@@ -64,6 +89,7 @@ function Toolbar({ viewer, images }: { viewer: boolean; images: ReturnType<typeo
   }
   return (
     <>
+      {viewer && list && <div className="comments-viewer panel">{list}</div>}
       {!viewer && (
         <div className="tools panel" role="group" aria-label="Canvas tools">
           {tools.map(([id, Symbol, name, shortcut]) => (
@@ -95,6 +121,7 @@ function Toolbar({ viewer, images }: { viewer: boolean; images: ReturnType<typeo
           >
             <ImagePlus />
           </Icon>
+          {list}
           <span className="sep" />
           <Icon label="Auto-arrange" disabled={!Object.keys(graph.auto).length || busy} onClick={arrange}>
             <LayoutGrid />
@@ -103,9 +130,11 @@ function Toolbar({ viewer, images }: { viewer: boolean; images: ReturnType<typeo
       )}
       {!viewer && !['select', 'pan'].includes(tool) && (
         <div className="tool-tip" role="status">
-          {tool === 'pen'
-            ? 'Drag to draw'
-            : 'Click the canvas to place ' + active[2].replace('Add ', '').toLowerCase()}
+          {tool === 'comment'
+            ? 'Click the canvas or a node to comment'
+            : tool === 'pen'
+              ? 'Drag to draw'
+              : 'Click the canvas to place ' + active[2].replace('Add ', '').toLowerCase()}
           <Icon label="Cancel tool" onClick={() => setTool('select')}>
             <X />
           </Icon>
@@ -199,9 +228,24 @@ function ports(source: Point, target: Point) {
   return dy > 0 ? [Position.Bottom, Position.Top] : [Position.Top, Position.Bottom]
 }
 
-export function Canvas({ inert, preview = false }: { inert: boolean; preview?: boolean }) {
+export function Canvas({
+  inert,
+  preview = false,
+  onAskAgent,
+}: {
+  inert: boolean
+  preview?: boolean
+  onAskAgent?: (comments: CanvasComment[]) => void
+}) {
   const { graph, tasks, panel, open, tool, setTool, change, busy, notify, factory, workspace } = useEditor()
-  const viewer = useViewer(workspace.id)
+  const readOnly = useViewer(workspace.id)
+  const viewer = preview || readOnly
+  const { user } = useAuth()
+  const comments = useMemo(() => readComments(factory), [factory])
+  const [focus, show] = useState<CommentFocus>()
+  useEffect(() => {
+    if (panel || tool !== 'select') show(undefined)
+  }, [panel, tool])
   const images = useImageImport(!viewer && !!factory.id && !inert)
   const flow = useReactFlow()
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>()
@@ -209,6 +253,27 @@ export function Canvas({ inert, preview = false }: { inert: boolean; preview?: b
   // Otherwise React Flow temporarily hides them, dropping keyboard focus.
   const [sizes, setSizes] = useState<Record<string, FlowStation['measured']>>({})
   const moving = (key: string) => (drag?.id === key ? drag.position : graph.locations[key])
+  function placeComment(at: Point, target?: string) {
+    if (viewer || inert || busy) return
+    // Use the editor's unsaved-changes guard. If closing is cancelled,
+    // the panel stays open and the effect above clears the pending pin.
+    if (panel) open()
+    const origin = target && graph.nodes.has(target) ? moving(target) : undefined
+    show({
+      kind: 'new',
+      draft: {
+        id: crypto.randomUUID(),
+        text: '',
+        author: [...user.name].slice(0, 128).join(''),
+        created: Math.floor(Date.now() / 1000),
+        resolved: false,
+        x: Math.round(at.x - (origin?.x ?? 0)),
+        y: Math.round(at.y - (origin?.y ?? 0)),
+        ...(origin ? { target } : {}),
+      },
+    })
+    setTool('select')
+  }
   const nodes: FlowStation[] = [...graph.nodes].map(([id, station]) => ({
     id,
     type: 'station',
@@ -265,6 +330,7 @@ export function Canvas({ inert, preview = false }: { inert: boolean; preview?: b
       if (!node && !edge) return
       e.preventDefault()
       e.stopPropagation()
+      if (node && tool === 'comment') return placeComment(moving(id), id)
       if (edge) open({ kind: 'wire', wire: { from: edge.source, to: edge.target } })
       else inspect(id)
       return
@@ -291,6 +357,19 @@ export function Canvas({ inert, preview = false }: { inert: boolean; preview?: b
       className={'canvas tool-' + tool}
       aria-label="Factory canvas"
       onKeyDownCapture={key}
+      onClickCapture={(event) => {
+        if (!(event.target instanceof Element) || !event.target.closest('.react-flow')) return
+        if (tool === 'comment' && !viewer) {
+          event.preventDefault()
+          event.stopPropagation()
+          const target = event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id
+          const at =
+            target && event.detail === 0
+              ? moving(target)
+              : flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
+          placeComment(at, target)
+        } else if (focus) show(undefined)
+      }}
     >
       {images.input}
       {images.dropping && (
@@ -381,7 +460,7 @@ export function Canvas({ inert, preview = false }: { inert: boolean; preview?: b
           <h2>Nothing on this canvas yet</h2>
         </div>
       )}
-      {!viewer && !nodes.length && tool === 'select' && !panel && (
+      {!viewer && !nodes.length && tool === 'select' && !panel && !focus && (
         <div className="empty-canvas">
           <h2>{factory.id ? 'Build your first connection' : 'Create a factory'}</h2>
           {!factory.id ? (
@@ -401,7 +480,29 @@ export function Canvas({ inert, preview = false }: { inert: boolean; preview?: b
           )}
         </div>
       )}
-      {factory.id && <Toolbar viewer={viewer} images={images} />}
+      {factory.id && tool === 'select' && !panel && (
+        <CanvasComments
+          comments={comments}
+          focus={focus}
+          show={show}
+          moving={moving}
+          viewer={viewer}
+          onAskAgent={!viewer && user.owner ? onAskAgent : undefined}
+        />
+      )}
+      {factory.id && (
+        <Toolbar
+          viewer={viewer}
+          images={images}
+          comments={comments}
+          showing={focus?.kind === 'list'}
+          toggleComments={() => {
+            if (panel) open()
+            setTool('select')
+            show(focus?.kind === 'list' ? undefined : { kind: 'list' })
+          }}
+        />
+      )}
     </div>
   )
 }

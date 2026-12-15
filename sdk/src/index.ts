@@ -1,5 +1,17 @@
+import {
+  commentTargetExists,
+  validComment,
+  validReply,
+  validText,
+  displayComment,
+  type CommentChange,
+} from "./comments.js";
 import type {
   AgentInput,
+  CanvasComment,
+  CanvasCommentInput,
+  CanvasReplyInput,
+  CanvasCommentPosition,
   CanvasImage,
   Board,
   BoardRequest,
@@ -573,6 +585,185 @@ export class WorkspaceClient {
       (w.factories ??= []).push(factory),
     );
     return find(workspace.factories, factory.id, "factory");
+  }
+
+  /** All readable canvas pins, including resolved ones and pins whose target was removed. */
+  async comments(factoryId: string): Promise<CanvasComment[]> {
+    const { config } = await this.#client.state();
+    const ws = find(config.workspaces, this.id, "workspace");
+    const { layout } = find(ws.factories, factoryId, "factory");
+    return record(layout) && Array.isArray(layout.comments)
+      ? layout.comments.filter(validComment).map(displayComment)
+      : [];
+  }
+
+  /** Add a free pin or an offset relative to an existing canvas node. */
+  addComment(factoryId: string, input: CanvasCommentInput) {
+    return this.#changeComment(factoryId, { operation: "add", input });
+  }
+
+  /** Append to an existing thread, preserving the opening comment. */
+  replyComment(factoryId: string, id: string, input: CanvasReplyInput) {
+    return this.#changeComment(factoryId, { operation: "reply", id, input });
+  }
+
+  /** Change the text of the opening comment or one reply. */
+  editComment(factoryId: string, id: string, text: string, replyId?: string) {
+    return this.#changeComment(factoryId, {
+      operation: "edit",
+      id,
+      text,
+      replyId,
+    });
+  }
+
+  /** Move a whole thread. To detach from a node, pass target: null. */
+  moveComment(factoryId: string, id: string, position: CanvasCommentPosition) {
+    return this.#changeComment(factoryId, { operation: "move", id, position });
+  }
+
+  resolveComment(factoryId: string, id: string) {
+    return this.#changeComment(factoryId, { operation: "resolve", id });
+  }
+
+  reopenComment(factoryId: string, id: string) {
+    return this.#changeComment(factoryId, { operation: "reopen", id });
+  }
+
+  /** Remove a pin and return its prior contents. */
+  deleteComment(factoryId: string, id: string) {
+    return this.#changeComment(factoryId, { operation: "delete", id });
+  }
+
+  async #changeComment(factoryId: string, change: CommentChange) {
+    let result: CanvasComment;
+    await this.#edit((ws) => {
+      const factory = find(ws.factories ?? [], factoryId, "factory");
+      const layout = (factory.layout ??= {});
+      if (!record(layout)) throw new FactoryError("Expected a layout object.");
+      if (layout.comments === undefined) layout.comments = [];
+      if (!Array.isArray(layout.comments))
+        throw new FactoryError("Expected a comments array.");
+      const items: unknown[] = layout.comments;
+      if (change.operation === "add") {
+        const {
+          id = "comment-" + crypto.randomUUID(),
+          text,
+          x = 0,
+          y = 0,
+          author = "SDK",
+          target,
+        } = change.input;
+        const value = {
+          id,
+          text,
+          x,
+          y,
+          author,
+          created: Math.floor(Date.now() / 1000),
+          resolved: false,
+          ...(target === undefined ? {} : { target }),
+        };
+        if (!validComment(value))
+          throw new FactoryError(
+            "Check the comment ID, text (1–4000 characters), author (up to 128 characters) and coordinates.",
+          );
+        if (items.some((item) => record(item) && item.id === id))
+          throw new FactoryError("Choose an unused comment ID.");
+        if (target !== undefined && !commentTargetExists(ws, factory, target))
+          throw new FactoryError(
+            "Choose an existing board, agent or annotation on this canvas.",
+          );
+        items.push(value);
+        result = displayComment(value);
+        return;
+      }
+      const matches = items.filter(
+        (item) => record(item) && item.id === change.id,
+      );
+      if (!matches.length) throw new FactoryError("Unknown comment ID.");
+      const [item] = matches;
+      if (matches.length !== 1 || !validComment(item))
+        throw new FactoryError(
+          "This comment ID is ambiguous or malformed. Check the layout.",
+        );
+      switch (change.operation) {
+        case "delete":
+          items.splice(items.indexOf(item), 1);
+          break;
+        case "resolve":
+        case "reopen":
+          item.resolved = change.operation === "resolve";
+          break;
+        case "reply": {
+          if (item.resolved)
+            throw new FactoryError("Reopen the comment before replying.");
+          const {
+            id = "reply-" + crypto.randomUUID(),
+            text,
+            author = "SDK",
+          } = change.input;
+          const reply = {
+            id,
+            text,
+            author,
+            created: Math.floor(Date.now() / 1000),
+          };
+          if (!validReply(reply))
+            throw new FactoryError(
+              "Check the reply ID, text (1–4000 characters) and author (up to 128 characters).",
+            );
+          if (item.replies === undefined) item.replies = [];
+          if (!Array.isArray(item.replies))
+            throw new FactoryError("Expected a replies array.");
+          if (item.replies.some((r) => record(r) && r.id === id))
+            throw new FactoryError("Choose an unused reply ID.");
+          item.replies.push(reply);
+          break;
+        }
+        case "edit": {
+          if (!validText(change.text))
+            throw new FactoryError("Use 1–4000 characters of comment text.");
+          if (change.replyId === undefined) item.text = change.text;
+          else {
+            if (item.resolved)
+              throw new FactoryError("Reopen the comment before editing a reply.");
+            const matches = Array.isArray(item.replies)
+              ? item.replies.filter((r) => record(r) && r.id === change.replyId)
+              : [];
+            if (matches.length !== 1 || !validReply(matches[0]))
+              throw new FactoryError(
+                "Choose a unique, valid reply ID in this thread.",
+              );
+            matches[0].text = change.text;
+          }
+          break;
+        }
+        case "move": {
+          const { x, y, target } = change.position;
+          if (!Number.isFinite(x) || !Number.isFinite(y))
+            throw new FactoryError(
+              "Use finite numbers for both comment coordinates.",
+            );
+          if (target === null) delete item.target;
+          else if (target !== undefined) {
+            if (
+              typeof target !== "string" ||
+              !commentTargetExists(ws, factory, target)
+            )
+              throw new FactoryError(
+                "Choose an existing board, agent or annotation on this canvas.",
+              );
+            item.target = target;
+          }
+          item.x = x;
+          item.y = y;
+          break;
+        }
+      }
+      result = displayComment(item);
+    });
+    return result!;
   }
 
   /** Insert or update one image by ID, or remove it with null. */

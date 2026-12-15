@@ -29,7 +29,7 @@ const effortNames: Record<string, string> = {
   xhigh: 'Extra high',
   max: 'Max',
 }
-function ProviderIcon({ id }: { id: string }) {
+export function ProviderIcon({ id }: { id: string }) {
   if (id === 'claude') return <img src="/assets/client-claude.png" alt="" />
   return id === 'codex' ? <img src="/assets/client-codex.png" alt="" /> : <Cpu aria-hidden="true" />
 }

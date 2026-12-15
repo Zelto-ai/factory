@@ -99,8 +99,33 @@ fn open(path: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 fn list(db: &Connection, workspace: &str) -> Result<Value, String> {
-    let mut q=db.prepare("SELECT id,title,updated FROM conversations WHERE workspace=?1 ORDER BY updated DESC,rowid DESC").map_err(err)?;
-    let rows=q.query_map([workspace],|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"updated":r.get::<_,i64>(2)?}))).map_err(err)?;
+    // Return only the latest turn's metadata. The sidebar never needs
+    // private message bodies or a read request for every conversation.
+    let mut q = db
+        .prepare(
+            "SELECT c.id,c.title,c.updated,t.provider,t.model,t.status,t.factory
+         FROM conversations c
+         LEFT JOIN turns t ON t.rowid = (
+            SELECT rowid FROM turns WHERE thread=c.id ORDER BY rowid DESC LIMIT 1
+         )
+         WHERE c.workspace=?1 ORDER BY c.updated DESC,t.rowid DESC,c.rowid DESC",
+        )
+        .map_err(err)?;
+    let rows = q
+        .query_map([workspace], |r| {
+            let mut row = json!({
+                "id": r.get::<_,String>(0)?,
+                "title": r.get::<_,String>(1)?,
+                "updated": r.get::<_,i64>(2)?
+            });
+            for key in ["provider", "model", "status", "factory"] {
+                if let Some(value) = r.get::<_, Option<String>>(key)? {
+                    row[key] = json!(value);
+                }
+            }
+            Ok(row)
+        })
+        .map_err(err)?;
     Ok(json!({"threads":rows.collect::<Result<Vec<_>,_>>().map_err(err)?}))
 }
 fn read(db: &Connection, workspace: &str, thread: &str) -> Result<Value, String> {
@@ -460,7 +485,9 @@ impl Service {
                             params![
                                 t,
                                 workspace,
-                                text.split_whitespace()
+                                text.split_once("\n\nActive factory: ")
+                                    .map_or(text, |(request, _)| request)
+                                    .split_whitespace()
                                     .collect::<Vec<_>>()
                                     .join(" ")
                                     .chars()

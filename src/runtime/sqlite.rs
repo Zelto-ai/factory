@@ -21,8 +21,16 @@ fn storage(error: rusqlite::Error) -> String {
 }
 
 fn read(row: &Row<'_>) -> rusqlite::Result<Task> {
-    serde_json::from_str(row.get_ref(0)?.as_str()?)
-        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e)))
+    let mut task: Task = serde_json::from_str(row.get_ref(0)?.as_str()?)
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e)))?;
+    // Older tasks have no persisted references. Derive them without rewriting history.
+    if task.input_artifacts.is_empty() {
+        task.input_artifacts = super::artifacts::detect(&task.input);
+    }
+    if task.artifacts.is_empty() && !task.agent.is_empty() {
+        task.artifacts = super::artifacts::detect(&task.output);
+    }
+    Ok(task)
 }
 
 fn encode(task: &Task) -> rusqlite::Result<String> {

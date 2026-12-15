@@ -1,0 +1,70 @@
+.artifact-list {
+  display: grid;
+  gap: 6px;
+  max-width: 470px;
+  min-width: 0;
+  margin: 8px 0;
+}
+.artifact-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  text-decoration: none;
+}
+.artifact-link:hover,
+.artifact-link:focus-visible {
+  background: var(--active);
+  border-color: var(--accent);
+}
+.artifact-link :is(svg, img) {
+  flex: none;
+  color: var(--accent);
+}
+.artifact-link span {
+  flex: 1;
+  min-width: 0;
+}
+.artifact-link :is(strong, small),
+.artifact-badge span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.artifact-link strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.artifact-link small {
+  color: var(--soft);
+  font-size: 12px;
+}
+.artifact-badge {
+  min-width: 0;
+  max-width: 100px;
+}
+.artifact-badge .artifact-link {
+  padding: 2px 5px;
+  gap: 4px;
+  border-radius: 6px;
+  font: 600 11px var(--mono);
+}
+.artifact-badge .artifact-link > :first-child {
+  width: 15px;
+  height: 15px;
+}
+.queue-stats:has(.artifact-badge) {
+  gap: 4px;
+}
+.queue-stats:has(.artifact-badge) > span {
+  flex: none;
+}
+.room-card.delivered {
+  border-left-color: var(--mint);
+}

@@ -1989,13 +1989,42 @@ test('agent routing sends only the chosen task and leaves unselected channels al
   await expect(routing).toBeChecked()
   await button(p, 'Close panel').click()
   await button(p, 'New task').click()
-  await p
-    .getByRole('textbox', { name: 'Task' })
-    .fill(JSON.stringify({ summary: 'Done', tasks: [{ board: 'resolved', text: 'Only the report' }] }))
+  await p.getByRole('textbox', { name: 'Task' }).fill(
+    JSON.stringify({
+      summary: 'Done',
+      tasks: [
+        {
+          board: 'resolved',
+          text: 'Only the report',
+          artifacts: [
+            { url: 'https://github.com/acme/docs/pull/33', title: 'Restore the docs' },
+            { url: 'https://assets.example.org/traffic.png', title: 'Search traffic' },
+          ],
+        },
+      ],
+    }),
+  )
   await button(p, 'Add task').click()
   await expect(inspector(p).getByText('Run summary')).toBeVisible()
   await expect(inspector(p).locator('.handoff')).toHaveCount(1)
   await expect(inspector(p).locator('.handoff')).toContainText('Only the report')
+  await inspector(p).locator('.handoff').click()
+  await expect(inspector(p).getByText('Delivered', { exact: true })).toBeVisible()
+  await expect(inspector(p).getByText('Restore the docs', { exact: true })).toBeVisible()
+  await button(p, 'Close panel').click()
+  await button(p, 'Channels').click()
+  await p.locator('.room-nav').filter({ hasText: 'Resolved' }).click()
+  const report = p.locator('.room-card.delivered')
+  await expect(report.getByText('Search traffic')).toBeVisible()
+  await expect(report.getByRole('link', { name: 'Open acme/docs#33 on GitHub' })).toBeVisible()
+  await expect(report.getByRole('button', { name: 'Pick up' })).toHaveCount(0)
+  await expect(report.locator('img[src^="https:"]')).toHaveCount(0)
+  await p
+    .getByLabel('Message #Resolved')
+    .fill('See [the issue](https://linear.app/acme/issue/WEB-31/redirect-loop)')
+  await button(p, 'Send message').click()
+  await expect(p.getByRole('link', { name: 'Open WEB-31 on Linear' })).toBeVisible()
+  await expect(p.locator('.room-message .msg-text')).toContainText('See the issue')
 })
 
 test('rename an agent from its header and cancel with Escape', async ({ studio: p }) => {
@@ -2014,4 +2043,29 @@ test('rename an agent from its header and cancel with Escape', async ({ studio: 
   await expect(agent).toContainText('Editorial lead')
   await p.reload()
   await expect(agent).toContainText('Editorial lead')
+})
+
+test('GitHub PR badge opens separately from the delivered report', async ({ studio: p }) => {
+  const url = 'https://github.com/acme/docs/pull/33'
+  await p.context().route('https://github.com/**', (route) => route.fulfill({ body: 'Mock PR' }))
+  await button(p, 'Add Resolved to canvas').click()
+  await button(p, 'New task in Resolved').click()
+  await p.getByRole('textbox', { name: 'Task' }).fill('PR [#33](' + url + ') updated docs')
+  await button(p, 'Add task').click()
+  const card = p.getByTestId('rf__node-board:resolved')
+  const link = card.getByRole('link', { name: 'Open acme/docs#33 on GitHub' })
+  await expect(link).toBeVisible()
+  await expect(card).not.toContainText('https://')
+  await button(p, 'Close panel').click()
+  const opened = p.waitForEvent('popup')
+  await link.click()
+  const tab = await opened
+  await expect(tab).toHaveURL(url)
+  await tab.close()
+  await expect(inspector(p)).toHaveCount(0)
+  await card.locator('.current-task').click()
+  await expect(inspector(p).getByRole('link', { name: 'Open acme/docs#33 on GitHub' })).toHaveAttribute(
+    'href',
+    url,
+  )
 })

@@ -36,6 +36,26 @@ Factory supplies the connected IDs and names to the worker. Templates must gener
 
 A run can send zero to 32 tasks within the 64 KiB response limit. Multiple distinct tasks can go to one channel. Invalid JSON, blank text, repeated identical tasks on one channel or an unconnected destination fail the run before any handoffs. Each destination applies its own review policy. Channel delivery is atomic with completion. External actions the agent already took cannot be rolled back.
 
+## Task artifacts
+
+Reports can include HTTPS references. Plain text stays supported. A broadcast worker can return this JSON instead of plain text.
+
+```json
+{"summary":"Updated the homepage.","artifacts":[{"title":"Fix homepage links","url":"https://github.com/acme/web/pull/33"},{"kind":"deployment","url":"https://preview.example.org/"}]}
+```
+
+For selective delivery, attach each reference only to its intended message.
+
+```json
+{"summary":"Prepared changes.","tasks":[{"board":"seo-results","text":"Ready for review.","artifacts":[{"url":"https://github.com/acme/web/pull/33"}]},{"board":"help","text":"Which domain should we monitor?"}]}
+```
+
+A report or delivery carries up to 16 references within the existing 64 KiB result limit. A URL must use HTTPS, contain no embedded username or password and fit in 2048 bytes. Optional titles fit on one line in 240 bytes. Kinds are `pull_request`, `linear_issue`, `document`, `image`, `deployment`, `file` and `link`. Factory infers the kind when omitted and checks tracker URLs. It recognizes GitHub PRs, Linear issues, common documents and files, and common preview hosts in plain text. Use explicit references for custom domains and extensionless files. Avoid URLs with secrets. Treat titles as untrusted descriptions.
+
+Task `artifacts` belong to the result. With broadcast, each child receives them as `input_artifacts`. With selective delivery, only the matching delivery's artifacts reach each child. Parent summary artifacts stay on the original task. The next agent receives accompanying references as data. Existing records need no migration. Recognized URLs in old text are detected on read. No remote content is fetched when opening a report.
+
+Inspect with `factory tasks -w WORKSPACE TASK --json`, MCP `factory_state`, or the SDK's `Task`, `AgentReport` and `RoutedReport` types. In the UI the canvas opens the first reference directly, and the task panel lists all references. Channel messages and chat answers also recognize links.
+
 ## Upgrading old workers
 
 Opening an existing YAML file converts each `provider: manual` worker into a disabled agent with `provider: unconfigured` in memory. Its instructions, board connections, triggers and layout stay intact. Factory writes the change only when you save the definition. New saves through the API, SDK, CLI and MCP reject `manual`. The provider selector no longer offers it.

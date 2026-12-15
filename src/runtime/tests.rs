@@ -1099,3 +1099,83 @@ async fn agent_can_skip_outputs_and_never_broadcasts_on_malformed_results() {
         );
     }
 }
+
+#[test]
+fn scoped_artifacts_survive_restart_and_do_not_cross_channels() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("artifacts.sqlite");
+    let mut cfg = fixture();
+    let ws = &mut cfg.workspaces[0];
+    ws.factories[0].agents[0].agent_routing = true;
+    ws.boards[1].review = true;
+    let rt = Runtime::open(&path).unwrap();
+    rt.run(ws, "writer", "work", Some("key")).unwrap();
+    let mut claim = rt.boards.claim(&cfg).unwrap().unwrap();
+    let result = r#"{"summary":"Done","artifacts":[{"url":"https://example.org/internal.pdf"}],"tasks":[{"board":"specs","text":"Review","artifacts":[{"url":"https://github.com/acme/docs/pull/33","title":"Update docs"}]},{"board":"archive","text":"Question"}]}"#;
+    claim.finish(result.into()).unwrap();
+    rt.boards.settle(claim.clone()).unwrap();
+    assert!(rt.boards.settle(claim).is_err());
+    drop(rt);
+    let rt = Runtime::open(path).unwrap();
+    let tasks = rt.tasks().unwrap();
+    assert_eq!(tasks.len(), 3);
+    let review = tasks.iter().find(|t| t.board == "specs").unwrap();
+    assert_eq!(review.input_artifacts.len(), 1);
+    assert_eq!(review.input_artifacts[0].kind, "pull_request");
+    assert!(
+        tasks
+            .iter()
+            .find(|t| t.board == "archive")
+            .unwrap()
+            .input_artifacts
+            .is_empty()
+    );
+    let next = rt
+        .decide("one", &review.id, "approve", "Reviewed", review.version)
+        .unwrap();
+    assert_eq!(next.input_artifacts, review.input_artifacts);
+    assert!(
+        rt.decide("one", &review.id, "approve", "", review.version)
+            .is_err()
+    );
+}
+
+#[test]
+fn artifacts_detect_links_validate_explicit_references_and_preserve_plain_results() {
+    let refs = artifacts::detect(
+        "PR [#33](https://github.com/acme/docs/pull/33). https://github.com/acme/docs/pull/33 https://linear.app/acme/issue/WEB-1 https://example.org/picture.png https://example.org/paper.pdf https://demo.vercel.app https://example.org/bundle.zip",
+    );
+    assert_eq!(
+        refs.iter().map(|a| a.kind.as_str()).collect::<Vec<_>>(),
+        [
+            "pull_request",
+            "linear_issue",
+            "image",
+            "document",
+            "deployment",
+            "file"
+        ]
+    );
+    assert!(
+        artifacts::detect(
+            "https://github.com.evil.io/acme/docs/pull/33 https://github.com/acme/docs/issues/33"
+        )
+        .is_empty()
+    );
+    for url in [
+        "javascript:alert(1)",
+        "https://user:pass@example.org",
+        "http://example.org",
+        "file:///secret",
+    ] {
+        let text = serde_json::json!({"summary":"Report","artifacts":[{"url":url}]}).to_string();
+        assert!(artifacts::broadcast(text).is_err());
+    }
+    let (text,refs)=artifacts::broadcast(r#"{"summary":"Report","artifacts":[{"url":"https://example.org/download","kind":"file"}]}"#.into()).unwrap();
+    assert_eq!(text, "Report");
+    assert_eq!(refs[0].kind, "file");
+    assert_eq!(
+        artifacts::broadcast("plain".into()).unwrap(),
+        ("plain".into(), vec![])
+    );
+}

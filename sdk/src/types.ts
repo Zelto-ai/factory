@@ -146,7 +146,24 @@ export type Status =
   | "rejected"
   | "failed";
 
+export interface Artifact {
+  url: string;
+  kind: "pull_request" | "linear_issue" | "document" | "deployment" | "image" | "file" | "link";
+  title?: string;
+}
+export type ArtifactInput = Pick<Artifact, "url"> & Partial<Omit<Artifact, "url">>;
+export interface AgentReport {
+  summary: string;
+  artifacts: ArtifactInput[];
+}
+export interface RoutedReport {
+  summary: string;
+  artifacts?: ArtifactInput[];
+  tasks: { board: string; text: string; artifacts?: ArtifactInput[] }[];
+}
 export interface Task {
+  artifacts?: Artifact[];
+  input_artifacts?: Artifact[];
   /** Workspace user ID handling this pending channel task. */
   assignee?: string;
   id: string;
@@ -156,7 +173,7 @@ export interface Task {
   factory: string;
   parent: string;
   revision_of?: string;
-  deliveries?: { board: string; text: string }[];
+  deliveries?: { board: string; text: string; artifacts?: Artifact[] }[];
   destinations?: Record<string, string>;
   input: string;
   output: string;
@@ -175,6 +192,7 @@ export interface Task {
 }
 
 export interface ChannelMessage {
+  artifacts?: Artifact[];
   image?: string;
   id: number;
   thread: number | null;
@@ -438,7 +456,7 @@ export type ChatRequest =
       | { permission?: never; /** @deprecated Prefer permission. */ auto_apply?: boolean }
     ));
 export type ChatThread = { id: string; title: string; updated: number; provider?: string; model?: string; status?: ChatTurn['status']; factory?: string };
-export type ChatTurn = {id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
+export type ChatTurn = {artifacts?:Artifact[];id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
 export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;runtimeMode?:T3RuntimeMode;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };

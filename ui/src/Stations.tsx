@@ -1,3 +1,4 @@
+import { Artifacts, taskArtifacts, reportTitle } from './Artifacts'
 import { agentProviderIcon, isLocal, localProviders } from './providers'
 import { readAvatar } from './avatars'
 import { AgentIcon } from './AgentIcon'
@@ -25,7 +26,10 @@ function Handles() {
 }
 
 export function taskTitle(task: Task) {
-  const title = (task.input.trim() || task.output.trim() || task.id).replace(/\s+/g, ' ')
+  const title = reportTitle(
+    task.input.trim() || task.output.trim() || task.id,
+    taskArtifacts(task),
+  ).replace(/\s+/g, ' ')
   const prefix = title.match(/^.{120}(?=.)/u)?.[0]
   return prefix ? prefix.trimEnd() + '…' : title
 }
@@ -43,6 +47,7 @@ function BoardCard({ board }: { board: Board }) {
   )
   const reviews = active.filter(needsAttention)
   const preview = reviews[0] || active[0] || queue[0]
+  const title = preview && taskTitle(preview)
   const status = preview && displayStatus(preview, workspace)
   return (
     <div className={'board-node' + (panel?.kind === 'board' && panel.id === board.id ? ' selected' : '')}>
@@ -75,18 +80,19 @@ function BoardCard({ board }: { board: Board }) {
         <>
           <div className="queue-stats">
             <span className={'status ' + status}>{statusText[status]}</span>
+            <Artifacts items={taskArtifacts(preview)} compact />
             {status !== 'delivered' && <span>{active.length} active</span>}
           </div>
           <button
             type="button"
             className="current-task nodrag"
-            title={taskTitle(preview)}
+            title={title}
             onClick={(e) => {
               e.stopPropagation()
               open({ kind: 'task', id: preview.id })
             }}
           >
-            <span>{taskTitle(preview)}</span>
+            <span>{title}</span>
             <ArrowUpRight />
           </button>
         </>

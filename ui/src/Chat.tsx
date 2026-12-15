@@ -20,6 +20,7 @@ import { useAuth } from './Auth'
 import { useEditor } from './editor'
 import { Icon } from './controls'
 import { describe } from './store'
+import { Artifacts, reportTitle } from './Artifacts'
 import { chat, type ChatState, type ChatTurn, type ChatProvider, type ChatPermission } from './chat-api'
 import { PermissionPicker } from './PermissionPicker'
 import { ModelPicker } from './ModelPicker'
@@ -107,7 +108,12 @@ function Turn({
           </p>
         )}
         {turn.answer && turn.status !== 'cancelled' && (
-          <p className={turn.status === 'failed' ? 'error' : ''}>{turn.answer}</p>
+          <>
+            <p className={turn.status === 'failed' ? 'error' : ''}>
+              {reportTitle(turn.answer, turn.artifacts)}
+            </p>
+            <Artifacts items={turn.artifacts} />
+          </>
         )}
         {turn.status === 'failed' && !turn.answer && (
           <p className="error">The provider couldn’t finish this request. Check the model and try again.</p>

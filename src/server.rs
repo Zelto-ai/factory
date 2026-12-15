@@ -126,7 +126,7 @@ fn router(app: Shared, port: u16) -> Router {
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "image/svg+xml")],
-                    include_str!("../assets/icon.svg"),
+                    include_str!("../ui/public/assets/app-blue.svg"),
                 )
             }),
         )

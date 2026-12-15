@@ -214,7 +214,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   }
 
   useEffect(() => {
-    document.title = (factory.name || workspace.name) + ' · Zelto Factory'
+    document.title = (factory.name || workspace.name) + ' · Factory'
     const canvas = root.current?.querySelector('.canvas')
     if (!canvas) return
     const observer = new ResizeObserver(() => {

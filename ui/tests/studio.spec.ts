@@ -498,3 +498,29 @@ test('content starter keeps custom identity, multiline task titles and workspace
   await button(p, 'Activity').click()
   await expect(inspector(p).getByText('No tasks here yet')).toBeVisible()
 })
+
+test('Factory header uses the full wordmark and a compact Gate mark on phones', async ({ studio: p }) => {
+  const logo = p.getByRole('img', { name: 'Factory', exact: true })
+  await expect(p).toHaveTitle('Customer support · Factory')
+  for (const [width, file] of [
+    [1440, 'factory-dark.svg'],
+    [390, 'mark-dark.svg'],
+    [320, 'mark-dark.svg'],
+  ] as const) {
+    await p.setViewportSize({ width, height: 844 })
+    await expect
+      .poll(() =>
+        logo.evaluate((img: HTMLImageElement) => img.naturalWidth > 0 && new URL(img.currentSrc).pathname),
+      )
+      .toBe('/assets/' + file)
+    await expect(logo).toBeVisible()
+    expect(await p.locator('header').evaluate((header) => header.scrollWidth <= header.clientWidth)).toBe(
+      true,
+    )
+    await expect(button(p, 'New task')).toBeInViewport()
+  }
+  const favicon = await p.locator('link[rel="icon"]').getAttribute('href')
+  expect(favicon).toBe('/assets/app-blue.svg')
+  const icon = await p.request.get(new URL(favicon!, p.url()).href)
+  expect(icon.headers()['content-type']).toContain('image/svg+xml')
+})

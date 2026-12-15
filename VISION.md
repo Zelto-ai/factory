@@ -1,4 +1,4 @@
-# Zelto Factory
+# Factory
 
 A support message becomes a spec. Someone can edit it, send it back or approve it. An engineering agent then picks up the approved spec from a shared board. A human can trace the result back to the original message. This is the first workflow we want to operate ourselves.
 

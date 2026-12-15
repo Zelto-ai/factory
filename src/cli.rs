@@ -1,3 +1,4 @@
+mod workspace;
 use clap::{Parser, Subcommand};
 use factory::{
     model::{Config, Workspace, render},
@@ -44,7 +45,33 @@ enum Command {
         port: u16,
         #[arg(long,default_value_t=2,value_parser=clap::value_parser!(u8).range(1..=32))]
         workers: u8,
+        /// Disable account checks for a trusted, single-user local instance
+        #[arg(long)]
+        local_no_auth: bool,
     },
+    /// List, create, or update workspaces in this project
+    Workspace {
+        #[command(subcommand)]
+        command: Option<workspace::WorkspaceCommand>,
+    },
+    /// List members and outstanding workspace invitations
+    Members,
+    /// Generate a single-use invitation token to share privately
+    Invite {
+        email: String,
+        #[arg(long, default_value="viewer", value_parser=["admin", "editor", "viewer"])]
+        role: String,
+    },
+    /// Revoke an unused invitation by ID
+    Revoke { id: String },
+    /// Change the workspace role of an existing member by user ID
+    SetRole {
+        id: String,
+        #[arg(long, value_parser=["admin", "editor", "viewer"])]
+        role: String,
+    },
+    /// Remove a member from this workspace by user ID
+    RemoveMember { id: String },
     /// Inspect workspace readiness and outstanding tasks without running agents
     Doctor,
     /// Post a task on a shared workspace board
@@ -160,8 +187,13 @@ pub async fn run() -> Result<(), String> {
 type Output = Result<(Value, String), String>;
 async fn execute(cli: &Cli) -> Output {
     match &cli.command {
-        Command::Serve { port, workers } => {
-            crate::server::serve(Service::open(&cli.config)?, *port, *workers).await?;
+        Command::Serve {
+            port,
+            workers,
+            local_no_auth,
+        } => {
+            crate::server::serve(Service::open(&cli.config)?, *port, *workers, *local_no_auth)
+                .await?;
             return Ok((json!({"stopped":true}), "Stopped.".into()));
         }
         Command::Dispatch => {
@@ -201,6 +233,9 @@ async fn execute(cli: &Cli) -> Output {
         _ => {}
     }
     let config = Config::load(&cli.config)?;
+    if let Command::Workspace { command } = &cli.command {
+        return workspace::execute(cli, config, command.as_ref());
+    }
     let selected = cli
         .workspace
         .as_deref()
@@ -362,6 +397,25 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
             input: input.clone(),
             key: key.clone(),
         },
+        Members => Action::Members { workspace },
+        Invite { email, role } => Action::Invite {
+            workspace,
+            email: email.clone(),
+            role: role.clone(),
+        },
+        Revoke { id } => Action::Revoke {
+            workspace,
+            id: id.clone(),
+        },
+        SetRole { id, role } => Action::SetRole {
+            workspace,
+            id: id.clone(),
+            role: role.clone(),
+        },
+        RemoveMember { id } => Action::RemoveMember {
+            workspace,
+            id: id.clone(),
+        },
         Pause => Action::Pause { workspace },
         Resume => Action::Resume { workspace },
         Approve(d) => Action::Approve(decision(d)),
@@ -395,7 +449,13 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         _ => unreachable!(),
     };
     let value = app.execute(action)?;
-    let plain = if let Some(id) = value["id"].as_str() {
+    let plain = if let Some(token) = value["token"].as_str() {
+        format!("Share this single-use invitation token privately.\n{token}")
+    } else if value["ok"] == true {
+        "Workspace access updated.".to_owned()
+    } else if value["members"].is_array() {
+        workspace::members(&ws.id, &value)
+    } else if let Some(id) = value["id"].as_str() {
         format!(
             "{id}  v{}  {}",
             value["version"],

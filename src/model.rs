@@ -1,4 +1,5 @@
 //! Portable factory format. All references are workspace-local, including triggers.
+pub mod logo;
 use crate::triggers;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,10 @@ pub struct Config {
 pub struct Workspace {
     pub id: String,
     pub name: String,
+    /// A built-in symbol (gate, orbit, layers, spark, film, wave) or a static
+    /// data:image/png;base64,... logo up to 96 KiB and 256 × 256 pixels.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub logo: String,
     #[serde(default)]
     pub boards: Vec<Board>,
     #[serde(default)]
@@ -257,6 +262,7 @@ impl Workspace {
         directed.chain(shared)
     }
     pub fn validate(&self) -> Result<(), String> {
+        logo::validate(&self.logo)?;
         let mut boards = HashSet::new();
         let mut factories = HashSet::new();
         let mut agents = HashSet::new();

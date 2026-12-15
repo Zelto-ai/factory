@@ -13,6 +13,8 @@ import { Header, Palette, Sidebar } from './Nav'
 import { MobileOverview } from './MobileOverview'
 import { Panels } from './Panels'
 import { describe, useFactory } from './store'
+import { WorkspacePage } from './WorkspacePage'
+import { AuthGate, AccountMenu, useViewer } from './Auth'
 import { Icon } from './controls'
 
 const empty: Factory = { id: '', name: '', layout: {}, agents: [] }
@@ -35,6 +37,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const workspace = config.workspaces.find((w) => w.id === selection.workspace) ?? unavailableWorkspace
   const factory = workspace.factories.find((f) => f.id === selection.factory) ?? empty
   const unavailable = !workspace.id || (selection.factory !== undefined && !factory.id)
+  const viewer = useViewer(workspace.id)
+  const [prefill, setPrefill] = useState('')
   const previousFocus = useRef<HTMLElement | SVGElement | null>(null)
   const paused = snapshot.paused.includes(workspace.id)
   const tasks = useMemo(
@@ -93,7 +97,15 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   }
   function open(next?: Panel) {
     if (next && JSON.stringify(next) === JSON.stringify(panel)) return
-    if (canLeave()) display(next)
+    if (!canLeave()) return
+    if ((next?.kind === 'create' || next?.kind === 'rename') && next.item === 'workspace') {
+      const target: Selection = { ...selection, page: next.kind === 'create' ? 'new' : 'settings' }
+      setPrefill(next.kind === 'create' ? (next.name ?? '') : '')
+      history.pushState(null, '', selectionHash(target))
+      visit(target)
+      return
+    }
+    display(next)
   }
   function visit(target: Selection, next?: Panel) {
     if (target.workspace !== workspace.id) store.clearHistory()
@@ -222,11 +234,11 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     })
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [workspace.id, factory.id, flow])
+  }, [workspace.id, factory.id, flow, selection.page])
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (unavailable || palette || e.defaultPrevented) return
+      if (selection.page || unavailable || palette || e.defaultPrevented) return
       if (e.key === 'Escape') {
         if (narrow() && sidebar) setSidebar(false)
         else if (tool !== 'select') setTool('select')
@@ -245,7 +257,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
         return
       const key = e.key.toLowerCase()
       if (e.metaKey || e.ctrlKey) {
-        if (key === 'z' && !store.busy && !edits.current) {
+        if (!viewer && key === 'z' && !store.busy && !edits.current) {
           e.preventDefault()
           void context.history(e.shiftKey ? 'redo' : 'undo')
         }
@@ -255,7 +267,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
       if (key === '?') open({ kind: 'help' })
       if (!factory.id) return
       if (key === 'f') void flow.fitView({ ...fit, duration: 200 })
-      if (shortcuts[key]) setTool(shortcuts[key])
+      if (shortcuts[key] && (!viewer || key === 'v' || key === 'h')) setTool(shortcuts[key])
     }
     const before = (e: BeforeUnloadEvent) => {
       if (edits.current) {
@@ -271,9 +283,18 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     }
   })
 
+  if (!config.workspaces.length)
+    return (
+      <div className="loading">
+        <h1>No workspace access</h1>
+        <p>Ask an administrator for a new invitation.</p>
+        <AccountMenu />
+      </div>
+    )
   if (unavailable)
     return (
       <main className="loading recovery">
+        <AccountMenu />
         <AlertCircle />
         <h1>{workspace.id ? 'Factory unavailable' : 'Workspace unavailable'}</h1>
         <p>The requested destination is missing from this definition. Choose where to continue.</p>
@@ -313,6 +334,23 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     dirty,
   }
   const editorId = workspace.id + '/' + factory.id
+  if (selection.page)
+    return (
+      <EditorContext.Provider value={context}>
+        <WorkspacePage
+          key={editorId + selection.page}
+          mode={selection.page}
+          initialName={prefill}
+          finish={(workspace, factory, team) => {
+            if (!canLeave()) return
+            const target: Selection = { workspace, factory, ...(team ? { page: 'team' as const } : {}) }
+            history.replaceState(null, '', selectionHash(target))
+            setPrefill('')
+            visit(target)
+          }}
+        />
+      </EditorContext.Provider>
+    )
   return (
     <EditorContext.Provider value={context}>
       <div className="studio">
@@ -385,6 +423,8 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <AuthGate>
+      <App />
+    </AuthGate>
   </StrictMode>,
 )

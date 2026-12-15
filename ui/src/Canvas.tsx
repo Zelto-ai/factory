@@ -1,3 +1,4 @@
+import { useViewer } from './Auth'
 import { useState, type KeyboardEvent, type PointerEvent } from 'react'
 import {
   Background,
@@ -45,7 +46,7 @@ const tools: [Tool, LucideIcon, string, string][] = [
 ]
 export const fit = { maxZoom: 1.2, padding: { x: '7%', top: '14%', bottom: '24%' } } as const
 
-function Toolbar() {
+function Toolbar({ viewer }: { viewer: boolean }) {
   const { tool, setTool, graph, canUndo, canRedo, history, busy, change, notify, open, nextPosition } =
     useEditor()
   const flow = useReactFlow()
@@ -62,35 +63,37 @@ function Toolbar() {
   }
   return (
     <>
-      <div className="tools panel" role="group" aria-label="Canvas tools">
-        {tools.map(([id, Symbol, name, shortcut]) => (
-          <Icon
-            key={id}
-            label={name + ' (' + shortcut + ')'}
-            aria-pressed={tool === id}
-            onClick={(event) => {
-              if (event.detail === 0) {
-                if (id === 'agent' || id === 'board') {
-                  open({ kind: 'create', item: id })
-                  return
+      {!viewer && (
+        <div className="tools panel" role="group" aria-label="Canvas tools">
+          {tools.map(([id, Symbol, name, shortcut]) => (
+            <Icon
+              key={id}
+              label={name + ' (' + shortcut + ')'}
+              aria-pressed={tool === id}
+              onClick={(event) => {
+                if (event.detail === 0) {
+                  if (id === 'agent' || id === 'board') {
+                    open({ kind: 'create', item: id })
+                    return
+                  }
+                  if (id === 'note' || id === 'text') {
+                    open({ kind: 'annotation', type: id, at: nextPosition() })
+                    return
+                  }
                 }
-                if (id === 'note' || id === 'text') {
-                  open({ kind: 'annotation', type: id, at: nextPosition() })
-                  return
-                }
-              }
-              setTool(tool === id ? 'select' : id)
-            }}
-          >
-            <Symbol />
+                setTool(tool === id ? 'select' : id)
+              }}
+            >
+              <Symbol />
+            </Icon>
+          ))}
+          <span className="sep" />
+          <Icon label="Auto-arrange" disabled={!Object.keys(graph.auto).length || busy} onClick={arrange}>
+            <LayoutGrid />
           </Icon>
-        ))}
-        <span className="sep" />
-        <Icon label="Auto-arrange" disabled={!Object.keys(graph.auto).length || busy} onClick={arrange}>
-          <LayoutGrid />
-        </Icon>
-      </div>
-      {!['select', 'pan'].includes(tool) && (
+        </div>
+      )}
+      {!viewer && !['select', 'pan'].includes(tool) && (
         <div className="tool-tip" role="status">
           {tool === 'pen'
             ? 'Drag to draw'
@@ -100,14 +103,16 @@ function Toolbar() {
           </Icon>
         </div>
       )}
-      <div className="undo panel">
-        <Icon disabled={!canUndo || busy} label="Undo" onClick={() => history('undo')}>
-          <Undo2 />
-        </Icon>
-        <Icon disabled={!canRedo || busy} label="Redo" onClick={() => history('redo')}>
-          <Redo2 />
-        </Icon>
-      </div>
+      {!viewer && (
+        <div className="undo panel">
+          <Icon disabled={!canUndo || busy} label="Undo" onClick={() => history('undo')}>
+            <Undo2 />
+          </Icon>
+          <Icon disabled={!canRedo || busy} label="Redo" onClick={() => history('redo')}>
+            <Redo2 />
+          </Icon>
+        </div>
+      )}
       <div className="zoom panel">
         <Icon label="Zoom out" onClick={() => flow.zoomOut()}>
           <Minus />
@@ -187,7 +192,8 @@ function ports(source: Point, target: Point) {
 }
 
 export function Canvas({ inert }: { inert: boolean }) {
-  const { graph, tasks, panel, open, tool, setTool, change, busy, notify, factory } = useEditor()
+  const { graph, tasks, panel, open, tool, setTool, change, busy, notify, factory, workspace } = useEditor()
+  const viewer = useViewer(workspace.id)
   const flow = useReactFlow()
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>()
   // Controlled nodes keep their measured size across polls and panel changes.
@@ -254,7 +260,7 @@ export function Canvas({ inert }: { inert: boolean }) {
       else inspect(id)
       return
     }
-    if (!node || tool !== 'select' || busy) return
+    if (viewer || !node || tool !== 'select' || busy) return
     const offsets: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0],
       ArrowRight: [1, 0],
@@ -272,9 +278,11 @@ export function Canvas({ inert }: { inert: boolean }) {
   return (
     <div inert={inert} className={'canvas tool-' + tool} aria-label="Factory canvas" onKeyDownCapture={key}>
       <ReactFlow<FlowStation>
+        proOptions={{ hideAttribution: true }}
         ariaLabelConfig={{
-          'node.a11yDescription.default':
-            'Press Enter to inspect. Move a selected item with the arrow keys. Hold Shift for larger steps.',
+          'node.a11yDescription.default': viewer
+            ? 'Press Enter to inspect.'
+            : 'Press Enter to inspect. Move a selected item with the arrow keys. Hold Shift for larger steps.',
           'edge.a11yDescription.default': 'Press Enter to inspect this connection.',
         }}
         fitView
@@ -295,9 +303,9 @@ export function Canvas({ inert }: { inert: boolean }) {
         elementsSelectable={false}
         deleteKeyCode={null}
         zoomOnDoubleClick={false}
-        nodesDraggable={tool === 'select' && !busy}
+        nodesDraggable={!viewer && tool === 'select' && !busy}
         panOnDrag={tool === 'select' || tool === 'pan'}
-        nodesConnectable={tool === 'select' && !busy}
+        nodesConnectable={!viewer && tool === 'select' && !busy}
         connectionMode={ConnectionMode.Loose}
         connectionRadius={26}
         connectionLineStyle={{ stroke: '#fed078', strokeWidth: 2 }}
@@ -323,6 +331,7 @@ export function Canvas({ inert }: { inert: boolean }) {
         }}
         onEdgeClick={(_, edge) => open({ kind: 'wire', wire: { from: edge.source, to: edge.target } })}
         onPaneClick={(e) => {
+          if (viewer) return open()
           const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY })
           if (tool === 'agent' || tool === 'board') open({ kind: 'create', item: tool, at })
           else if (tool === 'note' || tool === 'text' || (tool === 'select' && e.detail === 2))
@@ -340,8 +349,13 @@ export function Canvas({ inert }: { inert: boolean }) {
           color="#d5eaff14"
         />
       </ReactFlow>
-      {tool === 'pen' && <Sketch />}
-      {!nodes.length && tool === 'select' && !panel && (
+      {!viewer && tool === 'pen' && <Sketch />}
+      {viewer && !nodes.length && !panel && (
+        <div className="empty-canvas">
+          <h2>Nothing on this canvas yet</h2>
+        </div>
+      )}
+      {!viewer && !nodes.length && tool === 'select' && !panel && (
         <div className="empty-canvas">
           <h2>{factory.id ? 'Build your first connection' : 'Create a factory'}</h2>
           {!factory.id ? (
@@ -361,7 +375,7 @@ export function Canvas({ inert }: { inert: boolean }) {
           )}
         </div>
       )}
-      {factory.id && <Toolbar />}
+      {factory.id && <Toolbar viewer={viewer} />}
     </div>
   )
 }

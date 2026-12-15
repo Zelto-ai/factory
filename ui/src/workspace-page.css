@@ -1,0 +1,287 @@
+.workspace-page {
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: clamp(280px, 32vw, 490px) 1fr;
+  background: #0b1c34;
+}
+.setup-rail {
+  background: #144b95
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M0 32V0H32' fill='none' stroke='%23ffffff' stroke-opacity='.105'/%3E%3C/svg%3E");
+  display: flex;
+  flex-direction: column;
+  padding: clamp(32px, 5vw, 82px);
+  gap: clamp(40px, 10vh, 110px);
+  overflow: auto;
+}
+.setup-progress,
+.setup-progress ol {
+  display: grid;
+  gap: 16px;
+  padding: 0;
+  margin: 0;
+}
+.setup-progress li {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  color: #c2dbfc;
+  font-size: 15px;
+  font-weight: 550;
+}
+.setup-progress li span {
+  border: 1px solid #accff583;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font: 13px var(--mono);
+}
+.setup-progress li[aria-current] {
+  color: white;
+}
+.setup-progress li[aria-current] span {
+  background: white;
+  color: #144b95;
+}
+.setup-progress button {
+  justify-content: flex-start;
+  min-height: 42px;
+}
+.setup-progress button[aria-pressed='true'] {
+  background: #0b306b;
+}
+.setup-preview {
+  margin-top: auto;
+  padding: 23px;
+  display: grid;
+  gap: 8px;
+  --logo-size: 52px;
+  border: 1px solid #b9dbff69;
+  border-radius: 17px;
+  background: #0e336a;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.setup-preview strong {
+  margin-top: 9px;
+  font-size: 19px;
+  letter-spacing: -0.04em;
+}
+.setup-preview > span:last-child {
+  font: 12px var(--mono);
+  color: var(--accent);
+}
+.setup-content {
+  overflow: auto;
+  position: relative;
+  display: flex;
+  padding: 78px 42px;
+}
+.setup-body {
+  width: min(100%, 500px);
+  margin: auto;
+  min-width: 0;
+}
+.setup-close {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+}
+.setup-body h1 {
+  font-size: clamp(26px, 3vw, 36px);
+  font-weight: 620;
+  letter-spacing: -0.052em;
+  line-height: 1.15;
+  outline: 0;
+}
+.setup-body > p {
+  font-size: 15px;
+  color: var(--soft);
+  margin: 10px 0 32px;
+  overflow-wrap: anywhere;
+}
+.setup-body form,
+.starter-list,
+.team-editor {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.setup-body label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 520;
+}
+.setup-body :is(input, select) {
+  padding: 11px 13px;
+  background: var(--field);
+  color: var(--ink);
+  border: 1px solid #355072;
+  border-radius: 9px;
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+}
+.setup-body input[readonly] {
+  color: var(--soft);
+}
+.setup-body small {
+  font-weight: 400;
+  color: var(--soft);
+  display: block;
+}
+.setup-body form > small {
+  margin-top: -12px;
+}
+.setup-actions,
+.invite-line,
+.team-heading,
+.team-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.setup-actions {
+  justify-content: space-between;
+  margin-top: 12px;
+  border-top: 1px solid var(--edge);
+  padding-top: 22px;
+}
+.setup-actions button {
+  min-height: 42px;
+}
+.setup-actions .primary {
+  margin-left: auto;
+}
+.starter-list button {
+  background: var(--panel);
+  border: 1px solid #334e72;
+  padding: 20px;
+  gap: 18px;
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 92px;
+}
+.starter-list button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: #17396b;
+}
+.starter-list button span {
+  flex: 1;
+}
+.starter-list svg {
+  width: 23px;
+  height: 23px;
+  color: var(--accent);
+}
+.starter-list b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.starter-list small {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.invite-line input {
+  flex: 1;
+}
+.team-editor select {
+  width: 104px;
+}
+.team-editor button {
+  white-space: nowrap;
+}
+.team-editor .secondary {
+  min-height: 42px;
+}
+.invite-result {
+  background: var(--raised);
+  padding: 17px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.invite-result p {
+  margin: 5px 0 12px;
+  color: var(--soft);
+}
+.team-heading {
+  justify-content: space-between;
+}
+.team-row {
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+}
+.team-row > div {
+  flex: 1;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.team-role {
+  text-transform: capitalize;
+  color: var(--accent);
+}
+@media (max-width: 760px) {
+  .workspace-page {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .setup-rail {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 20px;
+    padding: 16px;
+    justify-content: space-between;
+  }
+  .setup-rail > img {
+    width: 84px;
+  }
+  .setup-progress,
+  .setup-progress ol {
+    display: flex;
+    gap: 6px;
+  }
+  .setup-progress li {
+    font-size: 0;
+    gap: 0;
+  }
+  .setup-progress button {
+    font-size: 12px;
+    padding: 0 9px;
+  }
+  .setup-progress button svg,
+  .setup-preview {
+    display: none;
+  }
+  .setup-content {
+    padding: 68px 20px 42px;
+    overflow: visible;
+  }
+  .setup-close {
+    right: 12px;
+    top: 15px;
+  }
+  .invite-line {
+    flex-wrap: wrap;
+  }
+  .invite-line input {
+    flex: 1 1 100%;
+  }
+  .setup-body :is(input, select) {
+    font-size: 16px;
+  }
+  .team-row {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .team-row > div {
+    flex: 1 1 125px;
+  }
+  .setup-actions button {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}

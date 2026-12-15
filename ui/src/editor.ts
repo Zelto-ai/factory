@@ -14,7 +14,7 @@ export type Panel =
   | { kind: 'wire'; wire: Wire }
   | { kind: 'run'; agent?: string; board?: string; input?: string }
   | { kind: 'activity' | 'help' | 'definition' | 'doctor' }
-export type Selection = { workspace: string; factory?: string }
+export type Selection = { workspace: string; factory?: string; page?: 'new' | 'settings' | 'team' }
 export type Mutation = (factory: Factory, workspace: Workspace, config: Config) => void
 
 export type Editor = ReturnType<typeof useFactory> & {

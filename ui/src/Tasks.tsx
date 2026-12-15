@@ -1,3 +1,4 @@
+import { useViewer } from './Auth'
 import { useEffect, useState, useMemo } from 'react'
 import {
   Activity,
@@ -88,13 +89,16 @@ export function ActivityPanel() {
 }
 
 export function BoardTasks({ board }: { board: string }) {
-  const { tasks, open } = useEditor()
+  const { tasks, open, workspace } = useEditor()
+  const viewer = useViewer(workspace.id)
   return (
     <section>
-      <button className="primary" onClick={() => open({ kind: 'run', board })}>
-        <Plus />
-        New task
-      </button>
+      {!viewer && (
+        <button className="primary" onClick={() => open({ kind: 'run', board })}>
+          <Plus />
+          New task
+        </button>
+      )}
       <Queue tasks={tasks.filter((t) => t.board === board)} />
     </section>
   )
@@ -401,6 +405,7 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
 
 export function TaskPanel({ task }: { task: Task }) {
   const { workspace, tasks, open, switchFactory, paused, factory } = useEditor()
+  const viewer = useViewer(workspace.id)
   const board = workspace.boards.find((b) => b.id === task.board)
   const sender = workspace.factories.find((f) => f.id === task.factory)
   const worker = sender?.agents.find((a) => a.id === task.agent)
@@ -471,13 +476,13 @@ export function TaskPanel({ task }: { task: Task }) {
           </div>
         )}
         {task.error && <pre className="error">{task.error}</pre>}
-        {task.output && task.status !== 'review' && (
+        {task.output && (viewer || task.status !== 'review') && (
           <div>
-            <h3>Output</h3>
+            <h3>{task.status === 'review' ? 'Review draft' : 'Output'}</h3>
             <pre>{task.output}</pre>
           </div>
         )}
-        <Decision current={task} />
+        {!viewer && <Decision current={task} />}
         {children.length > 0 && (
           <div>
             <h3>Handoffs</h3>

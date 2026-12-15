@@ -8,22 +8,42 @@ import { local } from "@vercel/board/backend-local";
 const lease = 120;
 const digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
+class AccessError extends Error {}
+
 export function factoryApi(port, signal) {
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
     throw Error("Use a Factory port between 1 and 65535.");
   }
   // Keep the validator and its read-only snapshot together per connection.
-  let cached;
-  async function request(path, body) {
-    const previous = body ? undefined : cached;
-    const res = await fetch(`http://127.0.0.1:${port}/api/v1/${path}`, {
+  let cached, token;
+  const base = `http://127.0.0.1:${Number(port)}/api/v1/`;
+  async function send(path, body, previous) {
+    const headers = {};
+    if (body) headers["Content-Type"] = "application/json";
+    if (previous) headers["If-None-Match"] = previous.tag;
+    if (token) headers.Authorization = "Bearer " + token;
+    const timeout = AbortSignal.timeout(10_000);
+    return fetch(base + path, {
       method: body ? "POST" : "GET",
-      headers: body ? { "Content-Type": "application/json" } :
-        previous ? { "If-None-Match": previous.tag } : {},
+      headers,
       body: body && JSON.stringify(body),
       redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      signal: body?.action === "logout" ? timeout : AbortSignal.any([signal, timeout]),
     });
+  }
+  async function request(path, body) {
+    const previous = body ? undefined : cached;
+    const res = await send(path, body, previous);
+    if (res.status === 401 || res.status === 403) {
+      cached = undefined;
+      throw new AccessError(
+        res.status === 403
+          ? "Factory denied access. Check the bridge account's workspace permissions."
+          : token
+            ? "Factory session expired or revoked. Restart the bridge to sign in again."
+            : "Factory requires sign-in. Set FACTORY_EMAIL and FACTORY_PASSWORD.",
+      );
+    }
     if (res.status === 304 && previous) return previous.state;
     if (!res.ok) throw Error(`Factory ${path} failed (HTTP ${res.status}).`);
     const value = await res.json();
@@ -34,6 +54,32 @@ export function factoryApi(port, signal) {
     return value;
   }
   return {
+    async login(email, password) {
+      if (email === undefined && password === undefined) return;
+      if (!email || !password)
+        throw new AccessError("Set both FACTORY_EMAIL and FACTORY_PASSWORD.");
+      const res = await send("session", { action: "login", email, password });
+      const cookie = res.headers.get("Set-Cookie");
+      const value = cookie?.match(/^factory_session_(\d+)=([a-f0-9]{64})(?:;|$)/);
+      if (!res.ok || value?.[1] !== String(Number(port))) {
+        throw new AccessError(
+          `Factory sign-in failed (HTTP ${res.status}). Check your account and port.`,
+        );
+      }
+      token = value[2];
+      cached = undefined;
+    },
+    async logout() {
+      if (!token) return;
+      try {
+        if (!(await send("session", { action: "logout" })).ok) throw Error();
+      } catch {
+        console.error("Factory sign-out failed. The session may remain active until expiry.");
+      } finally {
+        token = undefined;
+        cached = undefined;
+      }
+    },
     state: () => request("state"),
     enqueue: (data) => request("command", { action: "enqueue", ...data }),
   };
@@ -42,7 +88,7 @@ export function factoryApi(port, signal) {
 function checkRoute(state, route) {
   const { workspace, board, channel, publish } = route;
   const ws = state.config.workspaces.find((w) => w.id === workspace);
-  if (!ws) throw Error("Unknown Factory workspace.");
+  if (!ws) throw new AccessError("Unknown Factory workspace. Check workspace access.");
   const boards = new Set(ws.boards.map((b) => b.id));
   const watched = new Set(ws.factories.flatMap((f) => f.agents.flatMap((a) => a.watches)));
   if (!boards.has(board) || !watched.has(board)) {
@@ -174,7 +220,8 @@ const usage = `Usage: node bridge.mjs --channel support --workspace studio --boa
     [--local .factory/board | --remote General]
 
 Default: local Board, two workers. --once claims at most one task and waits
-for its outcome. Repeat --publish to map additional terminal boards.`;
+for its outcome. Repeat --publish to map additional terminal boards.
+Supply FACTORY_EMAIL and FACTORY_PASSWORD through the environment.`;
 
 export function options(args) {
   const { values } = parseArgs({
@@ -210,14 +257,29 @@ async function main() {
   if (opts.help) return console.log(usage);
   if (opts.remote && process.env.BOARD_URL)
     throw Error("Unset BOARD_URL before selecting a remote board.");
-  const team = opts.remote
-    ? board({ name: opts.remote, ensure: false })
-    : board({ backend: local({ dir: opts.local ?? ".factory/board" }) });
   const stop = new AbortController();
   const { signal } = stop;
   for (const name of ["SIGINT", "SIGTERM"]) process.once(name, () => stop.abort());
   const api = factoryApi(opts.port, signal);
-  checkRoute(await api.state(), opts.route);
+  try {
+    await api.login(process.env.FACTORY_EMAIL, process.env.FACTORY_PASSWORD);
+  } finally {
+    delete process.env.FACTORY_EMAIL;
+    delete process.env.FACTORY_PASSWORD;
+  }
+  try {
+    checkRoute(await api.state(), opts.route);
+    await runWorkers(opts, api, stop);
+  } finally {
+    await api.logout();
+  }
+}
+
+async function runWorkers(opts, api, stop) {
+  const { signal } = stop;
+  const team = opts.remote
+    ? board({ name: opts.remote, ensure: false })
+    : board({ backend: local({ dir: opts.local ?? ".factory/board" }) });
   async function worker() {
     while (!signal.aborted) {
       try {
@@ -230,13 +292,19 @@ async function main() {
         if (status === "idle" || status === "paused") await sleep(3000, undefined, { signal });
       } catch (error) {
         if (signal.aborted) return;
-        if (opts.once) throw error;
+        if (opts.once || error instanceof AccessError) {
+          stop.abort();
+          throw error;
+        }
         console.error("Bridge error. Retrying in 5s.", error.message);
         await sleep(5000, undefined, { signal }).catch(() => {});
       }
     }
   }
-  await Promise.all(Array.from({ length: opts.once ? 1 : 2 }, worker));
+  // Wait for both workers to release outstanding claims before signing out.
+  const results = await Promise.allSettled(Array.from({ length: opts.once ? 1 : 2 }, worker));
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 if (import.meta.main)

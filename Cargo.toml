@@ -22,3 +22,7 @@ serde_yaml_ng = "0.10"
 schemars = "1"
 tempfile = "3"
 rmcp = {version="3.14", default-features=false, features=["server","transport-io"]}
+base64 = "0.22.1"
+png = "0.18"
+argon2 = "0.5"
+rand = "0.8"

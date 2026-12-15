@@ -17,7 +17,7 @@ const test = base.extend<{ studio: Page }>({
     mkdirSync(cwd, { recursive: true })
     const env = { PATH: process.env.PATH, FACTORY_HOOK_INBOX_WEBHOOK: hookSecret }
     execFileSync(binary, ['init'], { cwd, env })
-    const child = spawn(binary, ['serve', '--port', '0'], { cwd, env })
+    const child = spawn(binary, ['serve', '--local-no-auth', '--port', '0'], { cwd, env })
     const exit = once(child, 'exit')
     const lines = createInterface({ input: child.stderr })
     const errors: string[] = []
@@ -452,9 +452,9 @@ test('workspace starters default to blank and support can reuse the same board I
 }) => {
   await button(p, 'Workspace Studio').click()
   await button(p, 'New workspace').click()
-  const starter = p.getByRole('combobox', { name: 'Start with' })
-  await expect(starter).toHaveValue('blank')
   await p.getByRole('textbox', { name: 'Name' }).fill('Prototype')
+  await button(p, 'Continue').click()
+  await expect(button(p, /^Blank/)).toHaveAttribute('aria-pressed', 'true')
   await button(p, 'Create workspace').click()
   await expect(p).toHaveURL(/#workspace=prototype&factory=main$/)
   await expect(p.getByRole('heading', { name: 'Build your first connection' })).toBeVisible()
@@ -463,8 +463,8 @@ test('workspace starters default to blank and support can reuse the same board I
   await button(p, 'Workspace Prototype').click()
   await button(p, 'New workspace').click()
   await p.getByRole('textbox', { name: 'Name' }).fill('Help desk')
-  await starter.selectOption('support')
-  await expect(inspector(p).getByRole('status')).toHaveText('Customer support → Engineering')
+  await button(p, 'Continue').click()
+  await button(p, /^Support/).click()
   await button(p, 'Create workspace').click()
   await expect(p).toHaveURL(/#workspace=help-desk&factory=support$/)
   await expect(button(p, 'New task in Support inbox')).toBeVisible()
@@ -476,10 +476,10 @@ test('content starter keeps custom identity, multiline task titles and workspace
   await button(p, 'Workspace Studio').click()
   await button(p, 'New workspace').click()
   await p.getByRole('textbox', { name: 'Name' }).fill('Weekly show')
-  await p.getByRole('textbox', { name: /^ID/ }).fill('podcast')
-  const starter = p.getByRole('combobox', { name: 'Start with' })
-  await starter.selectOption('content')
-  await expect(inspector(p).getByRole('status')).toHaveText('Research → Script')
+  await p.getByRole('textbox', { name: 'Workspace ID' }).fill('podcast')
+  await button(p, 'Film').click()
+  await button(p, 'Continue').click()
+  await button(p, /^Content/).click()
   await button(p, 'Create workspace').click()
   await expect(p).toHaveURL(/#workspace=podcast&factory=research$/)
   await p.reload()
@@ -502,6 +502,7 @@ test('content starter keeps custom identity, multiline task titles and workspace
 test('Factory header uses the full wordmark and a compact Gate mark on phones', async ({ studio: p }) => {
   const logo = p.getByRole('img', { name: 'Factory', exact: true })
   await expect(p).toHaveTitle('Customer support · Factory')
+  await expect(p.locator('.react-flow__attribution')).toHaveCount(0)
   for (const [width, file] of [
     [1440, 'factory-dark.svg'],
     [390, 'mark-dark.svg'],

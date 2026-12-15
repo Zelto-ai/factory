@@ -10,7 +10,7 @@ Use Node.js 22.18+ and stable Rust. From the repository root, launch a disposabl
 cargo build --locked
 demo=$(mktemp -d)
 target/debug/factory --config "$demo/factory.yaml" init
-target/debug/factory --config "$demo/factory.yaml" serve
+target/debug/factory --config "$demo/factory.yaml" serve --local-no-auth
 ```
 
 In a second terminal, run these commands from the repository root.
@@ -23,7 +23,48 @@ npm run example
 
 The example creates a new workspace in the server's configuration, runs two mock agents, approves an edited sample spec and prints the engineering result. Each invocation adds a workspace. To select another local server, pass its URL after `--` as in `npm run example -- http://127.0.0.1:4242`.
 
-For a separate ESM project, run `npm pack` inside `sdk/` and install the resulting tarball with `npm install /path/to/zelto-factory-0.1.0.tgz`. The default server is `http://127.0.0.1:4141`. Only connect to a trusted local server. A client can edit every workspace served by that process.
+To run the example against an authenticated server, first create the owner account in the UI. Inject the owner's `FACTORY_EMAIL` and `FACTORY_PASSWORD` from private storage into the example process and run the same command. The example signs in, creates the workspace and signs out on exit. Use a trusted loopback server. Avoid putting credentials in arguments, shell history or project files.
+
+For a separate ESM project, run `npm pack` inside `sdk/` and install the resulting tarball with `npm install /path/to/zelto-factory-0.1.0.tgz`. The default server is `http://127.0.0.1:4141`. Use `--local-no-auth` only for a disposable, trusted local project. It gives every local caller owner access. A project with existing accounts rejects this flag.
+
+## Sign in and manage access
+
+A normal `factory serve` requires an account. Use a trusted local server. For first-time setup, open Factory in a browser or call `client.setup({ name, email, password })` when `(await client.session()).initialized` is false. The first account owns the instance. New passwords must be 12–128 characters.
+
+For subsequent Node sessions, provide credentials from private storage and keep the same client instance for related requests.
+
+```ts
+import { Factory } from "@zelto/factory";
+
+const client = new Factory();
+const email = process.env.FACTORY_EMAIL;
+const password = process.env.FACTORY_PASSWORD;
+if (!email || !password) throw Error("Supply local account credentials");
+await client.login({ email, password });
+try {
+  const studio = client.workspace("studio");
+  const { members, invites } = await studio.members();
+  console.log(members.length, invites.length);
+} finally {
+  await client.logout();
+}
+```
+
+Node keeps the seven-day session token in memory on that client and uses it as a bearer credential. A same-origin browser uses Factory's HttpOnly cookie. Do not share a client between accounts. Use `session()` to read the current user and workspace roles. HTTP 401 means sign-in is required. HTTP 403 indicates the current account lacks permission.
+
+The owner and workspace admins manage access. The following calls assume authenticated clients. Pass the invitation through a private channel and keep it out of logs, URLs and version control. Factory does not send email.
+
+```ts
+// On the administrator's client
+const studio = client.workspace("studio");
+const { token } = await studio.invite("alex@example.org", "editor");
+
+// On the recipient's separate client
+const recipient = new Factory();
+await recipient.accept({ token, email: "alex@example.org", name: "Alex", password: recipientPassword });
+```
+
+Invitations are email-bound, single-use and expire after 48 hours. Inviting the same address again replaces the previous token for that workspace. Existing users supply their current password and can omit `name`. Use `studio.revoke(inviteId)` for a pending invitation, `studio.setRole(memberId, "viewer")` to change access and `studio.removeMember(memberId)` to remove it. Get IDs from `studio.members()`. Assignable roles are `admin`, `editor` and `viewer`. The owner cannot be removed or reassigned. Membership and credentials stay outside the portable workspace definition.
 
 ## Build a factory
 
@@ -33,7 +74,7 @@ Start with an unused workspace ID. The server rejects duplicate IDs. A workspace
 import { Factory } from "@zelto/factory";
 
 const client = new Factory();
-await client.createWorkspace({ id: "pilot", name: "Pilot" });
+await client.createWorkspace({ id: "pilot", name: "Pilot", logo: "gate" });
 const pilot = client.workspace("pilot");
 await pilot.createBoard({ id: "inbox", name: "Support inbox" });
 await pilot.createBoard({ id: "specs", name: "Approved specs" });
@@ -66,6 +107,16 @@ await client.edit((draft) => {
 
 If another editor saves first, Factory rejects the stale edit. Reload the definition and reconcile the change. The SDK never replays a write automatically.
 
+## Change workspace branding
+
+```ts
+const updated = await pilot.update({ name: "Support pilot", logo: "orbit" });
+console.log(updated.id, updated.name);
+await pilot.update({ logo: null });
+```
+
+Choose `gate`, `orbit`, `layers`, `spark`, `film` or `wave`, or supply a PNG data URL beginning with `data:image/png;base64,`. PNGs must fit within 256 × 256 pixels and 96 KiB. The image becomes part of the versioned definition. Omitting `logo` preserves it. Passing `null` removes it. Updates preserve workspace IDs, boards, factories and canvas layout.
+
 ## Submit, inspect and review
 
 ```ts
@@ -95,7 +146,7 @@ npm test
 npm run test:live
 ```
 
-The live test launches `../target/debug/factory` on a random loopback port with its own temporary definition, runs the example and exercises every operator action. Override the binary path with `FACTORY_BIN`.
+The live suite launches `../target/debug/factory` on a random loopback port with its own temporary definition, runs the example and exercises workspace branding, authentication, invitations and access changes on loopback. Override the binary path with `FACTORY_BIN`.
 
 ## Check a workspace before sending work
 

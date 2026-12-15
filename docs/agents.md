@@ -13,9 +13,11 @@ Run `cargo build --locked` and initialize a project with `factory init` if it ha
 }
 ```
 
-The read-only tool set includes `factory_state`, `factory_schema`, `factory_template`, `factory_validate`, `factory_preview`, `factory_doctor` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
+The read-only tool set includes `factory_state`, `factory_schema`, `factory_template`, `factory_validate`, `factory_preview`, `factory_doctor`, `factory_members` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
 
-Remove `--read-only` to expose save, enqueue, run, pause, resume, approve, reject, changes, answer and retry. All tool names start with `factory_`. This grants control of all workspaces in the file, including approval gates and live agent configuration. Keep the read-only profile for agents that must not be able to approve work. Use an independent project with mock providers for experiments.
+Remove `--read-only` to expose save, enqueue, run, pause, resume, approve, reject, changes, answer, retry, invite, revoke, set_role and remove_member. All tool names start with `factory_`. This grants control of all workspaces in the file, including approval gates and live agent configuration. Keep the read-only profile for agents that must not be able to approve work. Use an independent project with mock providers for experiments.
+
+The local MCP process has trusted filesystem access. Use an authenticated SDK session for a user restricted to specific workspaces. See [accounts](accounts.md).
 
 ## Build a factory without opening the editor
 

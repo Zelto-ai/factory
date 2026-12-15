@@ -51,11 +51,28 @@ export interface FactoryDefinition extends FactoryInput {
   layout: unknown;
 }
 
+/** PNG data URLs are validated by the server (up to 256 × 256 pixels and 96 KiB). */
+export type WorkspaceLogo =
+  | "gate"
+  | "orbit"
+  | "layers"
+  | "spark"
+  | "film"
+  | "wave"
+  | `data:image/png;base64,${string}`;
+
 export interface WorkspaceInput {
   id: string;
   name: string;
+  logo?: WorkspaceLogo;
   boards?: Board[];
   factories?: FactoryInput[];
+}
+
+export interface WorkspaceUpdate {
+  name?: string;
+  /** Omit to keep the logo, or pass null to remove it. */
+  logo?: WorkspaceLogo | null;
 }
 
 export interface Workspace extends WorkspaceInput {
@@ -126,7 +143,45 @@ export interface WorkspaceReport {
 
 export type Template = "content" | "support";
 
+export type WorkspaceRole = "admin" | "editor" | "viewer";
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  owner: boolean;
+  roles: Record<string, WorkspaceRole>;
+}
+
+export interface Session {
+  initialized: boolean;
+  local: boolean;
+  user: User | null;
+}
+
+export interface Credentials {
+  email: string;
+  password: string;
+}
+
+export interface WorkspaceMembers {
+  members: (Pick<User, "id" | "name" | "email"> & {
+    role: WorkspaceRole | "owner";
+  })[];
+  invites: {
+    id: string;
+    email: string;
+    role: WorkspaceRole;
+    /** Unix seconds. */
+    expires: number;
+  }[];
+}
+
 export type Command =
+  | { action: "members"; workspace: string }
+  | { action: "invite"; workspace: string; email: string; role: WorkspaceRole }
+  | { action: "revoke" | "remove_member"; workspace: string; id: string }
+  | { action: "set_role"; workspace: string; id: string; role: WorkspaceRole }
   | { action: "template"; template: Template }
   | { action: "doctor"; workspace: string }
   | { action: "state" }
@@ -155,22 +210,24 @@ export type Command =
       | { action: "changes" | "answer"; text: string }
     ));
 
-export type ResultFor<C extends Command> = C extends { action: "state" }
-  ? State
-  : C extends { action: "schema" }
-    ? Record<string, unknown>
-    : C extends { action: "validate" }
-      ? { valid: true }
-      : C extends { action: "save" }
-        ? { config: Config }
-        : C extends { action: "preview" }
-          ? { times: string[] }
-          : C extends { action: "simulate" }
-            ? { output: string }
-            : C extends { action: "pause" | "resume" }
-              ? { paused: boolean }
-              : C extends { action: "doctor" }
-                ? WorkspaceReport
-                : C extends { action: "template" }
-                  ? { workspace: Workspace }
-                  : Task;
+interface Results {
+  state: State;
+  schema: Record<string, unknown>;
+  validate: { valid: true };
+  save: { config: Config };
+  preview: { times: string[] };
+  simulate: { output: string };
+  pause: { paused: boolean };
+  resume: { paused: boolean };
+  doctor: WorkspaceReport;
+  template: { workspace: Workspace };
+  members: WorkspaceMembers;
+  invite: { token: string };
+  revoke: { ok: true };
+  set_role: { ok: true };
+  remove_member: { ok: true };
+}
+
+export type ResultFor<C extends Command> = C extends { action: keyof Results }
+  ? Results[C["action"]]
+  : Task;

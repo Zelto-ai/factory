@@ -1,3 +1,4 @@
+import { useViewer } from './Auth'
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, ChevronUp, Hash, Plus } from 'lucide-react'
 import { useEditor } from './editor'
@@ -8,6 +9,7 @@ import { needsAttention, Robot } from './Stations'
 // This companion list follows the graph order without changing saved positions.
 export function MobileOverview({ inert }: { inert: boolean }) {
   const { graph, open, tasks, workspace } = useEditor()
+  const viewer = useViewer(workspace.id)
   const [expanded, setExpanded] = useState(true)
   const entries = [...graph.nodes]
     .filter(([, s]) => s.type !== 'annotation')
@@ -51,7 +53,7 @@ export function MobileOverview({ inert }: { inert: boolean }) {
                   </span>
                   <ChevronRight />
                 </button>
-                {s.type === 'board' && (
+                {!viewer && s.type === 'board' && (
                   <Icon
                     label={'Add task to ' + item.name}
                     onClick={() => open({ kind: 'run', board: item.id })}

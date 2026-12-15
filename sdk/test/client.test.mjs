@@ -189,7 +189,156 @@ test("doctor scopes checks to the requested workspace", async () => {
   const report = { workspace: "demo", checks: [] };
   const { client, calls } = fixture(() => report);
   assert.deepEqual(await client.workspace("demo").doctor(), report);
-  assert.deepEqual(calls.map((call) => call.body), [
-    { action: "doctor", workspace: "demo" },
+  assert.deepEqual(
+    calls.map((call) => call.body),
+    [{ action: "doctor", workspace: "demo" }],
+  );
+});
+
+test("workspace edits keep IDs, unknown layout and other workspaces intact", async () => {
+  const original = {
+    version: 1,
+    workspaces: [
+      { id: "other", name: "Other", logo: "film", factories: [], boards: [] },
+      {
+        id: "demo",
+        name: "Demo",
+        logo: "gate",
+        boards: [{ id: "inbox", name: "Inbox" }],
+        factories: [
+          {
+            id: "support",
+            name: "Support",
+            layout: { future: { text: "preserve me" } },
+            agents: [{ id: "worker", name: "Worker", watches: ["inbox"] }],
+          },
+        ],
+      },
+    ],
+  };
+  let config = original;
+  const { client, calls } = fixture((command) => {
+    if (!command) return { config };
+    assert.equal(command.action, "save");
+    assert.deepEqual(command.base, config);
+    config = command.config;
+    return { config };
+  });
+
+  const demo = client.workspace("demo");
+  // Untyped JS callers can pass extra fields. Only apply supported edits.
+  const renamed = await demo.update({
+    name: "Pilot",
+    id: "other",
+    users: [{ email: "private@example.com" }],
+    boards: [],
+    factories: [],
+  });
+  assert.deepEqual(renamed, { ...original.workspaces[1], name: "Pilot" });
+  assert.deepEqual(await demo.update({ logo: "wave" }), {
+    ...renamed,
+    logo: "wave",
+  });
+  const cleared = await demo.update({ logo: null });
+  assert.equal("logo" in cleared, false);
+  assert.equal("logo" in calls.at(-1).body.config.workspaces[1], false);
+  assert.equal(cleared.name, "Pilot");
+  assert.deepEqual(config.workspaces[0], original.workspaces[0]);
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    ["GET", "POST", "GET", "POST", "GET", "POST"],
+  );
+  await assert.rejects(
+    client.workspace("missing").update({ name: "Oops" }),
+    /Unknown workspace/,
+  );
+  assert.equal(calls.at(-1).method, "GET");
+});
+
+test("createWorkspace includes the logo and a stale workspace update fails once", async () => {
+  const workspace = { id: "demo", name: "Demo", logo: "spark" };
+  const { client, calls } = fixture((command, n) => {
+    if (!command)
+      return { config: { version: 1, workspaces: n === 1 ? [] : [workspace] } };
+    if (n === 2) return { config: command.config };
+    return Response.json({ error: "Factory changed on disk" }, { status: 400 });
+  });
+  assert.deepEqual(await client.createWorkspace(workspace), workspace);
+  await assert.rejects(
+    client.workspace("demo").update({ logo: "layers", name: "Support" }),
+    /changed on disk/,
+  );
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls.at(-1).body.config.workspaces, [
+    { ...workspace, logo: "layers", name: "Support" },
   ]);
+});
+
+test("session credentials stay in memory and state validators never cross logins", async () => {
+  const key = "b".repeat(64);
+  const hits = [];
+  const client = new Factory({
+    fetch: async (url, options) => {
+      const path = new URL(url).pathname;
+      const request = options.body && JSON.parse(options.body);
+      const headers = new Headers(options.headers);
+      hits.push({
+        path,
+        action: request?.action,
+        authenticated: headers.get("authorization") === "Bearer " + key,
+        conditional: headers.has("if-none-match"),
+      });
+      if (path === "/api/v1/session") {
+        if (request?.action === "logout") return Response.json({ user: null });
+        return Response.json(
+          { user: { name: "Ada" } },
+          {
+            headers: {
+              "Set-Cookie":
+                "factory_session_4141=" +
+                key +
+                "; HttpOnly; SameSite=Strict; Path=/api/v1",
+            },
+          },
+        );
+      }
+      return Response.json({ tasks: [] }, { headers: { ETag: 'W/"state"' } });
+    },
+  });
+  await client.state();
+  await client.login({
+    email: "ada@example.org",
+    password: crypto.randomUUID(),
+  });
+  assert.ok(!JSON.stringify(client).includes(key));
+  await client.state();
+  await client.state();
+  await client.logout();
+  await client.state();
+  assert.deepEqual(
+    hits.map((h) => h.authenticated),
+    [false, false, true, true, true, false],
+  );
+  assert.deepEqual(
+    hits.map((h) => h.conditional),
+    [false, false, false, true, false, false],
+  );
+  assert.deepEqual(
+    hits.filter((h) => h.path === "/api/v1/session").map((h) => h.action),
+    ["login", "logout"],
+  );
+});
+
+test("non-JSON error pages cannot echo submitted sign-in or invite data", async () => {
+  const client = new Factory({
+    fetch: async () => new Response("private details", { status: 400 }),
+  });
+  await assert.rejects(
+    client.login({ email: "x@example.org", password: crypto.randomUUID() }),
+    /invalid JSON/,
+  );
+  await assert.rejects(
+    client.workspace("test").invite("x@example.org", "viewer"),
+    /invalid JSON/,
+  );
 });

@@ -20,3 +20,7 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 A schedule has an ID, `kind: schedule`, a five-field `cron`, IANA `timezone` (UTC by default) and optional `task`. A `webhook` or `slack` trigger references a secret by environment variable name beginning with `FACTORY_HOOK_`. Slack also requires a channel ID. Each trigger can be disabled independently with `enabled: false`.
 
 Automatic cycles, duplicate wires, missing boards and unknown fields are errors. A reviewer can request another revision without adding a cycle. Multiple output boards create independent tasks. A board without a watcher holds work until a consumer is available.
+
+## Workspace identity
+
+An optional `logo` is a preset name (gate, orbit, layers, spark, film or wave) or a base64 PNG data URL up to 96 KiB decoded and 256 × 256 pixels. Omit it for initials. Existing files need no migration. Membership and credentials stay in the private instance database. Copying a workspace to another instance never copies access grants.

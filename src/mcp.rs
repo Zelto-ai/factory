@@ -26,10 +26,19 @@ fn description(name: &str) -> &'static str {
         "template" => {
             "Read a standalone starter workspace without saving. Choose a unique workspace ID before adding it to your config with factory_save."
         }
+        "members" => {
+            "List workspace members and outstanding invitations. Keep personal information private."
+        }
+        "invite" => {
+            "Create a one-time invitation token for an email and role (admin, editor or viewer). Keep the returned token private."
+        }
+        "revoke" => "Cancel a pending invitation by invitation ID.",
+        "set_role" => "Change a workspace member's role to admin, editor or viewer by user ID.",
+        "remove_member" => "Remove a user from this workspace by user ID.",
         "schema" => "Read the portable Factory JSON Schema.",
         "validate" => "Check a proposed definition without saving or running it.",
         "save" => {
-            "Replace the project definition. Supply the complete config from factory_state as base and preserve other workspaces and layout. Changes affect live workers."
+            "Replace the project definition. Supply the complete config from factory_state as base and preserve other workspaces and layout. Set workspace logo to a built-in symbol or inline PNG. Omit logo to clear it. Changes affect live workers."
         }
         "preview" => "Preview the next five cron occurrences in an IANA timezone.",
         "simulate" => "Render a single agent offline with mock output. Does not enqueue work.",
@@ -67,6 +76,7 @@ fn tools(read_only: bool) -> Vec<Tool> {
                 && !matches!(
                     name,
                     "state"
+                        | "members"
                         | "doctor"
                         | "template"
                         | "schema"
@@ -150,8 +160,8 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 17);
-    assert_eq!(tools(true).len(), 7);
+    assert_eq!(all.len(), 22);
+    assert_eq!(tools(true).len(), 8);
     for tool in all {
         assert_eq!(tool.input_schema["type"], "object");
         assert!(tool.input_schema["properties"].get("action").is_none());

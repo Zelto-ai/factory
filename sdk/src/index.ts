@@ -21,6 +21,21 @@ import type {
   WorkspaceUpdate,
 } from "./types.js";
 
+import {
+  agentIcons,
+  record,
+  suggestAgentAvatar,
+  validColor,
+  type AgentAvatar,
+} from "./avatars.js";
+export {
+  agentAvatar,
+  agentColors,
+  agentIcons,
+  suggestAgentAvatar,
+  type AgentAvatar,
+} from "./avatars.js";
+
 export type * from "./types.js";
 
 type AuthRequest =
@@ -68,6 +83,34 @@ function find<T extends { id: string }>(
   const item = items.find((entry) => entry.id === id);
   if (!item) throw new FactoryError(`Unknown ${kind} '${id}'.`);
   return item;
+}
+
+function writeAvatar(
+  factory: FactoryInput,
+  id: string,
+  avatar: AgentAvatar | null,
+) {
+  const layout = (factory.layout ??= {});
+  if (!record(layout)) throw new FactoryError("Expected a layout object.");
+  const map = layout.agentAvatars === undefined ? {} : layout.agentAvatars;
+  if (!record(map)) throw new FactoryError("Expected an agentAvatars object.");
+  const old = Object.hasOwn(map, id) ? map[id] : {};
+  if (!record(old)) throw new FactoryError("Expected an agent avatar object.");
+  const entry = { ...old };
+  if (avatar === null) {
+    delete entry.icon;
+    delete entry.color;
+  } else {
+    if (!agentIcons.includes(avatar.icon) || !validColor(avatar.color))
+      throw new FactoryError(
+        "Expected an agent icon and a six-digit hex color.",
+      );
+    entry.icon = avatar.icon;
+    entry.color = avatar.color.toLowerCase();
+  }
+  const next = { ...map, [id]: entry };
+  if (!Object.keys(entry).length) delete next[id];
+  layout.agentAvatars = next;
 }
 
 function deadline(ms: number, signal?: AbortSignal): AbortSignal {
@@ -522,9 +565,31 @@ export class WorkspaceClient {
     });
   }
 
-  async createAgent(factoryId: string, agent: AgentInput) {
+  /** Update one agent's appearance. Pass null to restore mint Gable. */
+  setAgentAvatar(
+    factoryId: string,
+    agentId: string,
+    avatar: AgentAvatar | null,
+  ) {
+    return this.#edit((w) => {
+      const factory = find(w.factories ?? [], factoryId, "factory");
+      find(factory.agents ?? [], agentId, "agent");
+      writeAvatar(factory, agentId, avatar);
+    });
+  }
+
+  async createAgent(
+    factoryId: string,
+    agent: AgentInput,
+    avatar?: AgentAvatar,
+  ) {
     const workspace = await this.#edit((w) => {
       const factory = find(w.factories ?? [], factoryId, "factory");
+      writeAvatar(
+        factory,
+        agent.id,
+        avatar ?? suggestAgentAvatar(w.id, factory, agent.id),
+      );
       (factory.agents ??= []).push(agent);
     });
     const factory = find(workspace.factories, factoryId, "factory");

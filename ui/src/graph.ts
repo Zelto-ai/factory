@@ -6,6 +6,7 @@ export type Annotation = Point & { id: string } & (
     CanvasImage | { type: 'pen'; points: [number, number][] } | { type: 'note' | 'text'; text: string }
   )
 export type Layout = {
+  agentAvatars?: Record<string, unknown>
   positions?: Record<string, Point>
   annotations?: Annotation[]
 }
@@ -54,7 +55,7 @@ function annotation(a: unknown): a is Annotation {
 
 // Factories can be authored outside the editor. Treat layout as optional and
 // ignore foreign metadata when rendering. Preserve it when saving edits.
-export function readLayout(factory: Factory): Required<Layout> {
+export function readLayout(factory: Factory): Required<Pick<Layout, 'positions' | 'annotations'>> {
   const raw = factory.layout
   return {
     positions: Object.fromEntries(Object.entries(raw?.positions ?? {}).filter(([, p]) => point(p))),
@@ -142,7 +143,12 @@ export function editWire(factory: Factory, { from, to }: Wire, connect: boolean)
 }
 
 export function removeStation(factory: Factory, key: string) {
-  if (key.startsWith('agent:')) factory.agents = factory.agents.filter((a) => agentKey(a.id) !== key)
+  if (key.startsWith('agent:')) {
+    factory.agents = factory.agents.filter((a) => agentKey(a.id) !== key)
+    const avatars = factory.layout?.agentAvatars
+    if (avatars && typeof avatars === 'object' && !Array.isArray(avatars))
+      delete avatars[key.slice('agent:'.length)]
+  }
   if (key.startsWith('board:')) {
     for (const a of factory.agents) {
       a.watches = a.watches.filter((b) => boardKey(b) !== key)

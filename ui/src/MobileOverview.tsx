@@ -1,14 +1,16 @@
+import { readAvatar } from './avatars'
+import { AgentIcon } from './AgentIcon'
 import { useViewer } from './Auth'
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, ChevronUp, Hash, Plus } from 'lucide-react'
 import { useEditor } from './editor'
 import { Icon } from './controls'
-import { needsAttention, Robot } from './Stations'
+import { needsAttention } from './Stations'
 
 // At phone widths, a fitted graph can be smaller than comfortable tap targets.
 // This companion list follows the graph order without changing saved positions.
 export function MobileOverview({ inert }: { inert: boolean }) {
-  const { graph, open, tasks, workspace } = useEditor()
+  const { factory, graph, open, tasks, workspace } = useEditor()
   const viewer = useViewer(workspace.id)
   const [expanded, setExpanded] = useState(true)
   const entries = [...graph.nodes]
@@ -42,7 +44,7 @@ export function MobileOverview({ inert }: { inert: boolean }) {
             return (
               <div key={id} className="overview-item">
                 <button onClick={() => open({ kind: s.type, id: item.id })}>
-                  {s.type === 'agent' ? <Robot seed={item.id} /> : <Hash />}
+                  {s.type === 'agent' ? <AgentIcon {...readAvatar(factory, item.id)} /> : <Hash />}
                   <span>
                     {item.name}
                     <small>

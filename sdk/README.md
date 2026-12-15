@@ -196,3 +196,22 @@ await studio.setImage("support", "flow", {
 });
 await studio.setImage("support", "flow", null);
 ```
+
+### Agent appearance
+
+`createAgent` saves a preset alongside the new agent. It uses the same deterministic choice as chat and avoids existing combinations in the factory until all 56 have been used. Pass a third argument to choose the appearance yourself.
+
+```ts
+import { agentAvatar, agentColors, suggestAgentAvatar } from "@zelto/factory";
+
+const studio = client.workspace("studio");
+const support = (await client.state()).config.workspaces
+  .find(w => w.id === "studio")!.factories.find(f => f.id === "support")!;
+console.log(suggestAgentAvatar("studio", support, "archivist"));
+await studio.createAgent("support", { id: "archivist", name: "Archivist", instructions: "Archive {{input}}" });
+const saved = await studio.setAgentAvatar("support", "archivist", { icon: "scout", color: agentColors.Lilac });
+console.log(agentAvatar(saved.factories.find(f => f.id === "support")!, "archivist"));
+await studio.setAgentAvatar("support", "archivist", null); // Reset to mint Gable
+```
+
+The exported `agentIcons` and `agentColors` list the presets. Custom colors accept six-digit hex values such as `#33cc99`. Appearance lives under the factory's `layout.agentAvatars`. Reset preserves unrelated metadata.

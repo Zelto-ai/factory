@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { Factory, FactoryError } from "@zelto/factory";
+import { Factory, FactoryError, agentAvatar, agentIcons, agentColors, suggestAgentAvatar } from "@zelto/factory";
 
 const draft = {
   workspace: "demo",
@@ -145,7 +145,9 @@ test("optimistic edits preserve layout and never replay a stale save", async () 
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].body.base, config);
   const created = calls[1].body.config.workspaces[0].factories[0];
-  assert.deepEqual(created.layout, layout);
+  assert.deepEqual(created.layout, {
+    ...layout, agentAvatars: { rep: { icon: "shift", color: "#c4ee85" } },
+  });
   assert.deepEqual(created.agents, [{ id: "rep", name: "Rep" }]);
   await assert.rejects(
     client.workspace("missing").createBoard({ id: "x", name: "Y" }),
@@ -368,4 +370,102 @@ test("non-JSON error pages cannot echo submitted sign-in or invite data", async 
     client.workspace("test").invite("x@example.org", "viewer"),
     /invalid JSON/,
   );
+});
+
+test("new avatar choices match chat and use all 56 presets before repeating", () => {
+  const factory = {
+    id: "sales",
+    name: "Sales",
+    agents: [],
+    layout: { agentAvatars: {} },
+  };
+  assert.equal(agentIcons.length, 8);
+  assert.equal(Object.keys(agentColors).length, 7);
+  assert.deepEqual(suggestAgentAvatar("demo", factory, "rep"), {
+    icon: "shift",
+    color: agentColors.Lime,
+  });
+  const used = new Set();
+  for (let n = 0; n < 57; n++) {
+    const id = n ? "rep-" + n : "rep";
+    const avatar = suggestAgentAvatar("demo", factory, id);
+    assert.deepEqual(avatar, suggestAgentAvatar("demo", factory, id));
+    const key = avatar.icon + avatar.color;
+    assert.equal(used.has(key), n === 56);
+    used.add(key);
+    factory.agents.push({ id, name: id });
+    factory.layout.agentAvatars[id] = avatar;
+  }
+});
+
+test("avatar edits keep foreign layout fields and validate before saving", async () => {
+  const factory = {
+    id: "sales",
+    name: "Sales",
+    agents: [{ id: "rep", name: "Rep" }],
+    layout: {
+      future: 1,
+      agentAvatars: { rep: { extra: 23 }, other: { icon: "future" } },
+    },
+  };
+  let config = {
+    version: 1,
+    workspaces: [{ id: "demo", name: "Demo", factories: [factory] }],
+  };
+  const { client, calls } = fixture((body) => {
+    if (body) config = body.config;
+    return { config };
+  });
+  const workspace = client.workspace("demo");
+  assert.deepEqual(agentAvatar(factory, "rep"), {
+    icon: "gable",
+    color: agentColors.Mint,
+  });
+  await workspace.createAgent(
+    "sales",
+    { id: "ops", name: "Ops" },
+    { icon: "pip", color: "#123456" },
+  );
+  const saved = await workspace.setAgentAvatar("sales", "rep", {
+    icon: "bud",
+    color: "#ABC123",
+  });
+  assert.deepEqual(saved.factories[0].layout, {
+    future: 1,
+    agentAvatars: {
+      rep: { extra: 23, icon: "bud", color: "#abc123" },
+      other: { icon: "future" },
+      ops: { icon: "pip", color: "#123456" },
+    },
+  });
+  const reset = await workspace.setAgentAvatar("sales", "rep", null);
+  assert.deepEqual(reset.factories[0].layout.agentAvatars.rep, { extra: 23 });
+  assert.deepEqual(agentAvatar(reset.factories[0], "rep"), {
+    icon: "gable",
+    color: agentColors.Mint,
+  });
+  await assert.rejects(
+    workspace.setAgentAvatar("sales", "missing", null),
+    /Unknown agent/,
+  );
+  await assert.rejects(
+    workspace.setAgentAvatar("sales", "rep", {
+      icon: "constructor",
+      color: "#abcdef",
+    }),
+    FactoryError,
+  );
+  await assert.rejects(
+    workspace.setAgentAvatar("sales", "rep", {
+      icon: "bud",
+      color: "url(bad)",
+    }),
+    FactoryError,
+  );
+  config.workspaces[0].factories[0].layout.agentAvatars = [];
+  await assert.rejects(
+    workspace.setAgentAvatar("sales", "rep", null),
+    /agentAvatars/,
+  );
+  assert.equal(calls.filter((c) => c.body).length, 3);
 });

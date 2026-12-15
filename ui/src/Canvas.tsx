@@ -1,3 +1,4 @@
+import { Shift } from './AgentIcon'
 import { useImageImport } from './CanvasImage'
 import { useViewer } from './Auth'
 import { useState, type KeyboardEvent, type PointerEvent } from 'react'
@@ -14,7 +15,6 @@ import {
   type XYPosition,
 } from '@xyflow/react'
 import {
-  Bot,
   Hand,
   Hash,
   ImagePlus,
@@ -29,7 +29,6 @@ import {
   Type,
   Undo2,
   X,
-  type LucideIcon,
 } from 'lucide-react'
 import { Icon } from './controls'
 import { useEditor, type Tool } from './editor'
@@ -37,11 +36,11 @@ import { editWire, position, type Point } from './graph'
 import { StationNode, stationName, type FlowStation } from './Stations'
 
 const nodeTypes = { station: StationNode }
-const tools: [Tool, LucideIcon, string, string][] = [
+const tools: [Tool, React.ComponentType, string, string][] = [
   ['select', MousePointer2, 'Select', 'V'],
   ['pan', Hand, 'Pan', 'H'],
   ['board', Hash, 'Add board', 'B'],
-  ['agent', Bot, 'Add agent', 'A'],
+  ['agent', Shift, 'Add agent', 'A'],
   ['note', StickyNote, 'Sticky note', 'N'],
   ['text', Type, 'Text', 'T'],
   ['pen', Pencil, 'Draw', 'P'],
@@ -396,7 +395,7 @@ export function Canvas({ inert, preview = false }: { inert: boolean; preview?: b
                 <Hash /> Add board
               </button>
               <button className="secondary" onClick={() => open({ kind: 'create', item: 'agent' })}>
-                <Bot /> Add agent
+                <Shift /> Add agent
               </button>
             </>
           )}

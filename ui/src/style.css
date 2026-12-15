@@ -488,7 +488,7 @@ button.search {
 .nav-item > svg {
   color: var(--muted);
 }
-.nav-item > svg.robot {
+.nav-item > svg.agent-icon {
   width: 19px;
   height: 19px;
   margin-left: -1px;
@@ -922,7 +922,7 @@ button.search {
   color: #86f8cf;
   box-shadow: inset 0 2px 5px #dffbff23;
 }
-.orb .robot {
+.orb .agent-icon {
   width: 56px;
   height: 56px;
   filter: drop-shadow(0 3px #0b2f5a);
@@ -955,11 +955,16 @@ button.search {
 }
 .agent-name small span {
   font-family: Inter, sans-serif;
+  color: #ffe2a4;
+  font-weight: 540;
+}
+.agent-name small b {
+  font-weight: inherit;
+}
+.agent-name small b + span {
   margin-left: 4px;
   padding-left: 9px;
   border-left: 1px solid #aad2ff54;
-  color: #ffe2a4;
-  font-weight: 540;
 }
 .agent-name small svg {
   width: 13px;
@@ -997,13 +1002,29 @@ button.search {
   width: 9px;
   height: 9px;
 }
+.agent-provider {
+  position: absolute;
+  bottom: 1px;
+  left: calc(50% + 10px);
+  max-width: 96px;
+  padding: 3px 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #d8ebff;
+  font: 500 11px/16px var(--mono);
+  background: var(--nav);
+  border: 1px solid #7194bc;
+  border-radius: 12px;
+  box-shadow: 0 2px 5px #03183d44;
+}
 button.play-agent {
   color: #0b3553;
   background: #9cf3d3;
   box-shadow: 0 2px 5px #03183d44;
   position: absolute;
   right: -2px;
-  bottom: -1px;
+  top: -1px;
   border: 3px solid #0c3369;
   border-radius: 50%;
   min-height: 31px;
@@ -1822,7 +1843,7 @@ pre {
   .overview-item svg {
     color: var(--soft);
   }
-  .overview-item svg.robot {
+  .overview-item svg.agent-icon {
     width: 21px;
     height: 21px;
     margin-left: -2px;
@@ -2086,4 +2107,66 @@ pre {
 }
 .review-controls:disabled {
   opacity: 0.65;
+}
+
+.avatar-picker {
+  display: grid;
+  gap: 5px;
+}
+.avatar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 550;
+}
+.avatar-heading button {
+  color: var(--accent);
+  font-size: 12px;
+  padding: 0 5px;
+  min-height: 26px;
+}
+.avatar-picker [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+}
+.avatar-picker [role='group'] button,
+.avatar-picker label {
+  padding: 0;
+  min-height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+}
+.avatar-picker button[aria-pressed='true'],
+.avatar-picker label:focus-within {
+  background: var(--active);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.avatar-picker .agent-icon {
+  width: 25px;
+  height: 25px;
+}
+.avatar-picker span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--field);
+}
+.avatar-picker label {
+  position: relative;
+  background: var(--raised);
+  color: var(--ink);
+}
+.avatar-picker label svg {
+  filter: drop-shadow(0 0 2px #081933);
+}
+.avatar-picker input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }

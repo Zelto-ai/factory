@@ -304,6 +304,64 @@ fn attach_trigger(
     Ok(summary)
 }
 
+// Same order as the editor and SDK. Hash only stable IDs so reconstructing
+// the same proposal always yields the exact layout that was previewed.
+const FACES: [&str; 8] = [
+    "gable", "shift", "ridge", "pip", "forge", "bud", "scout", "tuck",
+];
+const COLORS: [&str; 7] = [
+    "#86f8cf", "#8ccaff", "#c0acff", "#ffa6d8", "#ff9c88", "#ffd378", "#c4ee85",
+];
+
+fn assign_avatar(workspace: &str, factory: &mut Factory, agent: &str) -> Result<(), String> {
+    const INVALID: &str = "Expected an object for agent appearance. Check the factory layout.";
+    if factory.layout.is_null() {
+        factory.layout = json!({});
+    }
+    let avatars = factory
+        .layout
+        .as_object_mut()
+        .ok_or(INVALID)?
+        .entry("agentAvatars")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or(INVALID)?;
+    let mut available = [true; FACES.len() * COLORS.len()];
+    for existing in &factory.agents {
+        let entry = avatars.get(&existing.id).unwrap_or(&Value::Null);
+        let face = FACES.iter().position(|f| entry["icon"] == *f).unwrap_or(0);
+        let color = entry["color"].as_str().unwrap_or_default();
+        if let Some(index) = COLORS.iter().position(|c| color.eq_ignore_ascii_case(c)) {
+            available[face * COLORS.len() + index] = false;
+        } else if color.len() != 7
+            || !color.starts_with('#')
+            || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+        {
+            // A valid custom color consumes no preset. Malformed colors render mint.
+            available[face * COLORS.len()] = false;
+        }
+    }
+    let hash = format!("{workspace}\0{}\0{agent}", factory.id)
+        .bytes()
+        .fold(0x811c9dc5_u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(0x01000193)
+        });
+    let choices: Vec<_> = (0..available.len()).filter(|&i| available[i]).collect();
+    let i = if choices.is_empty() {
+        hash as usize % available.len()
+    } else {
+        choices[hash as usize % choices.len()]
+    };
+    let entry = avatars
+        .entry(agent)
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or(INVALID)?;
+    entry.insert("icon".into(), json!(FACES[i / COLORS.len()]));
+    entry.insert("color".into(), json!(COLORS[i % COLORS.len()]));
+    Ok(())
+}
+
 impl Change {
     fn apply(self, ws: &mut Workspace, protected: &HashSet<&str>) -> Result<String, String> {
         match self {
@@ -397,6 +455,7 @@ impl Change {
                     links(&a.outputs),
                     legacy
                 );
+                assign_avatar(&ws.id, f, &a.id)?;
                 f.agents.push(a);
                 Ok(message)
             }
@@ -600,6 +659,73 @@ mod tests {
 
     fn reply(changes: Value) -> String {
         json!({"answer":"Review the proposal.","changes":changes}).to_string()
+    }
+
+    #[test]
+    fn avatar_choices_match_sdk_and_survive_rebuilding_a_proposal() {
+        let ws = Workspace {
+            id: "demo".into(),
+            name: "Demo".into(),
+            factories: vec![Factory {
+                id: "sales".into(),
+                name: "Sales".into(),
+                layout: json!({"future":true, "agentAvatars":{"rep":{"extra":23}}}),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let changes = (0..57).map(|n| {
+            let id = if n == 0 { "rep".to_string() } else {format!("rep-{n}")};
+            json!({"op":"add_agent","factory":"sales","id":id,"name":"Rep","instructions":"Draft"})
+        }).collect();
+        let request = reply(Value::Array(changes));
+        let (_, _, preview) = propose(&ws, &request).unwrap();
+        let (_, _, applied) = propose(&ws, &request).unwrap();
+        assert_eq!(json!(preview), json!(applied));
+        let f = &preview.factories[0];
+        let avatars = &f.layout["agentAvatars"];
+        assert_eq!(
+            avatars["rep"],
+            json!({"icon":"shift","color":"#c4ee85","extra":23})
+        );
+        assert_eq!(f.layout["future"], true);
+        let mut used = HashSet::new();
+        for (i, a) in f.agents.iter().enumerate() {
+            let avatar = &avatars[&a.id];
+            assert_eq!(used.insert((&avatar["icon"], &avatar["color"])), i < 56);
+        }
+        assert_eq!(used.len(), 56);
+        assert!(ws.factories[0].agents.is_empty());
+    }
+
+    #[test]
+    fn existing_appearance_is_preserved_and_fallbacks_match_the_editor() {
+        let mut factory = Factory {
+            id: "sales".into(),
+            name: "Sales".into(),
+            agents: vec![Agent {
+                id: "old".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assign_avatar("demo", &mut factory, "rep").unwrap();
+        assert_eq!(
+            factory.layout["agentAvatars"]["rep"],
+            json!({"icon":"ridge","color":"#c4ee85"})
+        );
+        assert!(factory.layout["agentAvatars"].get("old").is_none());
+        let old = json!({"icon":"shift","color":"#C4EE85","future":1});
+        factory.layout = json!({"agentAvatars":{"old":old}});
+        assign_avatar("demo", &mut factory, "rep").unwrap();
+        assert_eq!(factory.layout["agentAvatars"]["old"], old);
+        assert_ne!(
+            factory.layout["agentAvatars"]["rep"],
+            json!({"icon":"shift","color":"#c4ee85"})
+        );
+        factory.layout = json!({"agentAvatars":["unsupported"]});
+        assert!(assign_avatar("demo", &mut factory, "rep").is_err());
+        assert_eq!(factory.layout, json!({"agentAvatars":["unsupported"]}));
     }
 
     #[test]

@@ -12,6 +12,7 @@ pub mod listener;
 pub mod listener_ipc;
 mod reviews;
 pub mod t3;
+pub mod update;
 use crate::{
     engine::Sessions,
     model::{Config, MAX_BYTES, Workspace, render},
@@ -144,6 +145,10 @@ pub enum Action {
     BoardSync {
         request: Box<board_sync::Request>,
     },
+    /// Check for a signed Factory release or install it on the running server.
+    Update {
+        request: update::Request,
+    },
     InstallAgent {
         client: agent_install::Client,
         #[serde(default)]
@@ -238,6 +243,7 @@ pub enum StateRead {
 }
 
 pub struct Service {
+    pub updates: update::Updater,
     pub listeners: std::sync::Arc<listener::Registry>,
     pub runtime: Runtime,
     pub sessions: Sessions,
@@ -250,6 +256,15 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
+}
+
+/// Private state lives beside the definition, outside Git.
+fn data_directory(config: &Path) -> Result<PathBuf, String> {
+    let mut directory = config.with_file_name(".factory");
+    if config.file_name() != Some("factory.yaml".as_ref()) {
+        directory.push(config.file_name().ok_or("Invalid project path.")?);
+    }
+    Ok(directory)
 }
 
 impl Service {
@@ -265,6 +280,9 @@ impl Service {
         if let Action::Listener { request } = action {
             return listener_ipc::forward(path, &request);
         }
+        if let Action::Update { request } = action {
+            return update::request(path, request);
+        }
         if let Action::BoardSync { request } = action {
             return Self::open(path)?.board_sync_once(*request);
         }
@@ -274,10 +292,7 @@ impl Service {
     fn open_mode(path: &Path, inspect: bool) -> Result<Self, String> {
         Config::load(path)?;
         let path = path.canonicalize().map_err(err)?;
-        let mut directory = path.with_file_name(".factory");
-        if path.file_name() != Some("factory.yaml".as_ref()) {
-            directory.push(path.file_name().unwrap());
-        }
+        let directory = data_directory(&path)?;
         let db = directory.join("tasks.sqlite3");
         let runtime = if inspect {
             Runtime::inspect(&db)?
@@ -302,12 +317,16 @@ impl Service {
             return Err("The session name 'mock' is reserved.".into());
         }
         Ok(Self {
+            updates: Default::default(),
             listeners: Default::default(),
             runtime: runtime.for_project(path.clone()),
             sessions,
             path,
             directory,
         })
+    }
+    pub fn config_path(&self) -> &Path {
+        &self.path
     }
     pub fn config(&self) -> Result<Config, String> {
         Config::load(&self.path)
@@ -408,7 +427,7 @@ impl Service {
         tasks.retain(|task| cfg.workspace(&task.workspace).is_ok());
         let mut paused = self.runtime.paused()?;
         paused.retain(|id| cfg.workspace(id).is_ok());
-        let mut body = json!({"config":cfg,"providers":providers,"schedules":schedules,"tasks":tasks,"paused":paused});
+        let mut body = json!({"config":cfg,"providers":providers,"schedules":schedules,"tasks":tasks,"paused":paused,"version":update::VERSION});
         for (row, task) in body["tasks"].as_array_mut().unwrap().iter_mut().zip(&tasks) {
             if let Some(target) = t3::thread_target(&self.path, task) {
                 row["t3Thread"] = target;
@@ -453,6 +472,7 @@ impl Service {
             InstallAgent { client, write } => self.install_agent(client, write),
             Listener { request } => self.forward_listener(&request),
             BoardSync { request } => self.board_sync(*request),
+            Update { request } => update::request(&self.path, request),
             Chat { workspace, request } => self.chat(&workspace, *request, false),
             T3 {
                 workspace,
@@ -474,7 +494,11 @@ impl Service {
             } => self.grant_agent(&workspace, &agent, &fingerprint, confirm),
             RevokeAgent { workspace, agent } => self.revoke_agent(&workspace, &agent),
             Connection => {
-                let executable = std::env::current_exe().map_err(err)?;
+                // Keep a symlink, which can outlive the version behind it.
+                let executable = std::env::current_exe()
+                    .ok()
+                    .filter(|path| path.is_file())
+                    .map_or_else(update::executable, Ok)?;
                 let safe_path = |p: &Path| {
                     p.to_str()
                         .filter(|s| !s.chars().any(char::is_control))

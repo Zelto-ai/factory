@@ -182,7 +182,7 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  13 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 42
+            assert len(tools) == 43
             assert "factory_send_back" in {tool["name"] for tool in tools}
             disconnected = call("t3", workspace="studio", operation="status")
             assert not disconnected["connected"] and disconnected["environments"] == []
@@ -197,6 +197,8 @@ def check(exe, cwd, env, read_only):
                 listener_contract(exe, cwd, call)
             assert call("chat", workspace="studio",request={"operation":"list"})["threads"] == []
             assert call("board_sync", request={"operation":"status"})["operation"] == "status"
+            update = call("update", request={"operation": "mode", "mode": "off"})
+            assert update["mode"] == "off" and update["version"] == call("state")["version"]
             attempted = rpc("tools/call", {"name": "factory_invite", "arguments": {
                 "workspace": "studio", "email": "qa@example.org", "role": "viewer"}})
             assert attempted["result"]["isError"]  # owner setup is required first

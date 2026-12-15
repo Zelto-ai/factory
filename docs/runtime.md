@@ -38,7 +38,7 @@ While the task panel is open, the editor keeps unsent text in memory when a new 
 
 ## Continuous operation
 
-`factory serve` binds to 127.0.0.1:4141. Use `--port` for another port and `--workers` to adjust the default of two independent workers. Run one active server per project. It reloads the file between claims, checks [triggers](triggers.md) and runs tasks while the process is alive. Keep it on an always-on host for unattended operation.
+`factory serve` binds to 127.0.0.1:4141. Use `--port` for another port and `--workers` to adjust the default of two independent workers. Run one active server per project. It reloads the file between claims, checks [triggers](triggers.md) and runs tasks while the process is alive. Keep it on an always-on host for unattended operation. Release builds [update themselves](updates.md) between tasks.
 
 - `factory run -w studio writer "Check open tickets"` queues a directed task. It bypasses board competition. Use `--key` on run or enqueue for retries. Reusing a key for the same target and workspace returns the first result even if the body changes.
 - `factory pause -w studio` stops new claims and scheduled starts. Existing work finishes and incoming events can still queue. Use `factory resume -w studio` to continue.

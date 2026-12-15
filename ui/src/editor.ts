@@ -26,7 +26,17 @@ export type Selection = {
   workspace: string
   factory?: string
   status?: ActivityFilter
-  page?: ReportPage | 'new' | 'settings' | 'members' | 'definition' | 't3' | 'team' | 'chat' | 'channels'
+  page?:
+    | ReportPage
+    | 'new'
+    | 'settings'
+    | 'members'
+    | 'definition'
+    | 't3'
+    | 'updates'
+    | 'team'
+    | 'chat'
+    | 'channels'
   channel?: string
   thread?: string
 }
@@ -45,8 +55,8 @@ export type Editor = ReturnType<typeof useFactory> & {
   open: (next?: Panel) => void
   caption?: string
   currentChannel?: string
-  settings?: 'settings' | 'members' | 'definition' | 't3'
-  openSettings: (page?: 'settings' | 'members' | 'definition' | 't3', ws?: string) => void
+  settings?: 'settings' | 'members' | 'definition' | 't3' | 'updates'
+  openSettings: (page?: 'settings' | 'members' | 'definition' | 't3' | 'updates', ws?: string) => void
   report?: ReportPage
   activityStatus?: ActivityFilter
   openReport: (page: ReportPage, ws?: string, status?: ActivityFilter) => void

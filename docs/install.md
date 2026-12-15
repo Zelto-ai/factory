@@ -2,6 +2,26 @@
 
 Factory runs as one native executable with the browser editor, CLI, MCP server, SQLite and starter projects embedded. The optional integrations and SDK are separate packages.
 
+## Install a release
+
+Releases support Apple Silicon Macs and x86-64 Linux. They include the editor and [update themselves](https://github.com/Zelto-ai/factory/blob/main/docs/updates.md). Use the [GitHub CLI](https://cli.github.com) to download the latest one into a new directory.
+
+```sh
+case "$(uname -sm)" in
+  "Darwin arm64") target=aarch64-apple-darwin ;;
+  "Linux x86_64") target=x86_64-unknown-linux-gnu ;;
+  *) target=unsupported ;;
+esac
+mkdir factory-download && cd factory-download
+gh release download --repo Zelto-ai/factory --pattern "factory-*-$target.tar.gz"
+tar -xzf factory-*.tar.gz
+mkdir -p "$HOME/.local/bin"
+install -m 755 factory-v*/factory "$HOME/.local/bin/factory"
+"$HOME/.local/bin/factory" --version
+```
+
+Keep the executable in a directory your user can write to, so Factory can replace it. Add that directory to PATH, then [start a project](#start-a-project). Releases are not notarized by Apple. If you download the archive with a browser instead, macOS may block it.
+
 Already have a verified archive? Skip to [unpacking the binary](#use-a-ci-archive).
 
 ## Build from GitHub on macOS or Linux
@@ -74,7 +94,9 @@ Stop with Ctrl+C. To restart from inside `my-content`, run `"$binary" serve` in 
 
 ## Update or remove
 
-Stop the server and back up your project directory, including `.factory/`. In the source checkout, run `git pull --ff-only` and then `./scripts/install.sh --force`, passing the same `--bin-dir` if you chose one. Check the destination before replacing an existing command. Restart from your project directory. To uninstall, remove the installed executable. The project and its local data remain in place.
+Servers installed from a published release [update themselves](https://github.com/Zelto-ai/factory/blob/main/docs/updates.md). Source builds and CI artifacts do not.
+
+To update a source build, stop the server and back up your project directory, including `.factory/`. In the source checkout, run `git pull --ff-only` and then `./scripts/install.sh --force`, passing the same `--bin-dir` if you chose one. Check the destination before replacing an existing command. Restart from your project directory. To uninstall, remove the installed executable. The project and its local data remain in place.
 
 ## Verify a build
 

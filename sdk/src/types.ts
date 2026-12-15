@@ -285,6 +285,28 @@ export interface State {
   providers: string[];
   schedules: { workspace: string; trigger: string; next: string }[];
   paused: string[];
+  /** Version of the running server. Absent on servers without updates. */
+  version?: string;
+}
+
+export type UpdateMode = "auto" | "notify" | "off";
+export type UpdateRequest =
+  | { operation: "status" | "check" | "install" }
+  | { operation: "mode"; mode: UpdateMode };
+export interface UpdateStatus {
+  version: string;
+  latest?: string;
+  /** Release notes URL. */
+  notes?: string;
+  available: boolean;
+  /** False for builds without a release key, such as a source checkout. */
+  supported: boolean;
+  mode: UpdateMode;
+  state: "idle" | "downloading" | "waiting" | "restarting" | "failed";
+  message: string;
+  checkedAt?: number;
+  /** The last attempt in this project. `ok: false` means the server went back. */
+  last?: { from: string; to: string; at: number; ok: boolean; error?: string };
 }
 
 export interface WorkspaceReport {
@@ -473,6 +495,7 @@ export type Command =
   | {action:"chat";workspace:string;request:ChatRequest}
   | { action: "listener"; request: ListenerRequest }
   | {action:"board_sync";request:BoardRequest}
+  | { action: "update"; request: UpdateRequest }
   | ({ action: "messages"; workspace: string; board: string } & MessageQuery)
   | { action: "discussion"; workspace: string; request: DiscussionRequest }
   | { action: "channels"; workspace: string }
@@ -522,6 +545,7 @@ interface Results {
   t3: T3Status;
   chat: ChatState;
   board_sync: BoardResult;
+  update: UpdateStatus;
   listener: ListenerResult;
   install_agent: { name: string; skill: string; verified: boolean; registered: boolean; server: { command: string; args: string[] } };
   connection: { mcpServers: Record<string, { command: string; args: string[] }> };

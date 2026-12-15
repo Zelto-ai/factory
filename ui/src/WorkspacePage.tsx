@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
+  ArrowUpCircle,
   ArrowRight,
   Check,
   CirclePlus,
@@ -18,11 +19,12 @@ import { uniqueId } from './graph'
 import { describe } from './store'
 import { LogoPicker, WorkspaceLogo } from './WorkspaceLogo'
 import { T3Settings } from './T3Settings'
+import { Updates } from './Updates'
 import { DefinitionPanel } from './DefinitionPanel'
 import { WorkspaceTeam } from './WorkspaceTeam'
 import './workspace-page.css'
 
-export type WorkspacePageMode = 'new' | 'settings' | 'members' | 'team' | 'definition' | 't3'
+export type WorkspacePageMode = 'new' | 'settings' | 'members' | 'team' | 'definition' | 't3' | 'updates'
 const starters = [
   ['blank', 'Blank', 'An empty canvas for your own boards and agents.', CirclePlus],
   ['content', 'Content', 'Turn a topic into a brief and a script ready to record.', Clapperboard],
@@ -55,7 +57,8 @@ export function WorkspacePage({
   const creating = mode === 'new'
   const definition = mode === 'definition'
   const t3 = mode === 't3'
-  const settings = t3 || mode === 'settings' || mode === 'members' || definition
+  const updates = mode === 'updates'
+  const settings = t3 || updates || mode === 'settings' || mode === 'members' || definition
   const [base, setBase] = useState(snapshot.config)
   const original = base.workspaces.find((w) => w.id === workspace.id) ?? workspace
   const [name, setName] = useState(creating ? initialName : workspace.name)
@@ -85,10 +88,10 @@ export function WorkspacePage({
           ? 'Name your workspace'
           : 'Workspace settings'
   useEffect(() => {
-    if (definition || t3) return
+    if (definition || t3 || updates) return
     dirty(changed)
     return () => dirty(false)
-  }, [changed, dirty, definition, t3])
+  }, [changed, dirty, definition, t3, updates])
   useEffect(() => {
     if (!settings) document.title = title + ' · Factory'
     document.querySelector<HTMLElement>('.setup-content h1')?.focus()
@@ -138,10 +141,10 @@ export function WorkspacePage({
       setPending(false)
     }
   }
-  if ((!allowed && !definition) || (t3 && !user.owner))
+  if ((!allowed && !definition) || ((t3 || updates) && !user.owner))
     return (
       <div className="loading">
-        <h1>{t3 ? 'Owner access required' : 'Administrator access required'}</h1>
+        <h1>{t3 || updates ? 'Owner access required' : 'Administrator access required'}</h1>
         <button className="secondary" onClick={close}>
           Return to workspace
         </button>
@@ -187,6 +190,11 @@ export function WorkspacePage({
                   <img width="16" height="16" alt="" src="/assets/client-t3.png" /> T3 Code
                 </button>
               )}
+              {user.owner && (
+                <button aria-current={updates ? 'page' : undefined} onClick={() => openSettings('updates')}>
+                  <ArrowUpCircle /> Updates
+                </button>
+              )}
               <button
                 aria-current={definition ? 'page' : undefined}
                 onClick={() => openSettings('definition')}
@@ -216,6 +224,8 @@ export function WorkspacePage({
         </button>
         {t3 ? (
           <T3Settings />
+        ) : updates ? (
+          <Updates />
         ) : definition ? (
           <DefinitionPanel />
         ) : (

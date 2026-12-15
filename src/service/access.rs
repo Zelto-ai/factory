@@ -267,6 +267,9 @@ impl Service {
             if let Listener { request } = action {
                 return self.listener(*request);
             }
+            if let Update { request } = action {
+                return self.update(request);
+            }
             if let Chat { workspace, request } = action {
                 return self.chat(&workspace, *request, true);
             }
@@ -285,6 +288,7 @@ impl Service {
             | RevokeAgent { .. }
             | Chat { .. }
             | BoardSync { .. }
+            | Update { .. }
             | Listener { .. }
             | InstallAgent { .. } => {
                 return Err(FORBIDDEN.into());

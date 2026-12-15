@@ -1,6 +1,7 @@
 import { ConnectAgent } from './ConnectAgent'
 import { ImagePanel } from './CanvasImage'
-import { useViewer } from './Auth'
+import { BoardSync } from './BoardSync'
+import { useAuth, useViewer } from './Auth'
 import type { Agent, Trigger } from './api'
 import { useEffect, useState } from 'react'
 import {
@@ -230,7 +231,8 @@ function AgentSummary({ agent, trigger }: { agent: Agent; trigger?: string }) {
   )
 }
 
-function BoardPanel({ board, trigger }: { board: Board; trigger?: string }) {
+function BoardPanel({ board, trigger, sync }: { board: Board; trigger?: string; sync?: boolean }) {
+  const owner = useAuth().user.owner
   const { workspace, factory, open, graph, change, nextPosition, switchFactory, panTo } = useEditor()
   const viewer = useViewer(workspace.id)
   const key = boardKey(board.id)
@@ -267,7 +269,7 @@ function BoardPanel({ board, trigger }: { board: Board; trigger?: string }) {
       <div className="tabs">
         <button
           type="button"
-          aria-pressed={trigger === undefined}
+          aria-pressed={!sync && trigger === undefined}
           onClick={() => open({ kind: 'board', id: board.id })}
         >
           Tasks
@@ -280,8 +282,15 @@ function BoardPanel({ board, trigger }: { board: Board; trigger?: string }) {
           Triggers
           {!!board.triggers?.length && <span>{board.triggers.length}</span>}
         </button>
+        {owner && (
+          <button aria-pressed={!!sync} onClick={() => open({ kind: 'board', id: board.id, sync: true })}>
+            Sync
+          </button>
+        )}
       </div>
-      {trigger !== undefined ? (
+      {sync && owner ? (
+        <BoardSync board={board} />
+      ) : trigger !== undefined ? (
         viewer ? (
           <TriggerSummary triggers={board.triggers} selected={trigger} />
         ) : (
@@ -568,7 +577,7 @@ export function Panels({ panel }: { panel: Panel }) {
     }
     case 'board': {
       const board = workspace.boards.find((b) => b.id === panel.id)
-      if (board) return <BoardPanel board={board} trigger={panel.trigger} />
+      if (board) return <BoardPanel board={board} trigger={panel.trigger} sync={panel.sync} />
       break
     }
   }

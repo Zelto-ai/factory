@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { board } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
-import { factoryApi, inspect, options, processNext } from "./bridge.mjs";
+import { factoryApi, factoryCli, inspect, options, processNext, watchSource } from "./bridge.mjs";
 
 function setup() {
   const team = board({ backend: local({ memory: true }) });
@@ -242,4 +242,138 @@ test("denied enqueue releases a claim without retrying or disclosing the session
   assert.equal(await status(id), "ready");
   await api.logout();
   assert.deepEqual(actions, ["login", "state", "enqueue", "logout"]);
+});
+
+test("automatic intake needs an exact source and an explicitly scoped remote board", () => {
+  const base = ["--workspace", "studio", "--board", "inbox", "--channel", "support"];
+  assert.equal(options(base).source, undefined);
+  const source = ["--sync-source", "board-sync/slack-T0ACME"];
+  const remote = ["--remote", "General"];
+  const scoped = [...base, ...remote, "--scope", "team_example"];
+  assert.equal(options([...scoped, ...source]).source, source[1]);
+  assert.equal(options([...scoped, ...source]).scope, "team_example");
+  assert.throws(() => options([...base, ...remote, ...source]), /--scope/);
+  assert.throws(() => options([...base, ...source, "--once"]), /--once/);
+  assert.throws(() => options([...base, "--scope", "example"]), /Usage/);
+  for (const key of ["", "board", "*", "slack/", "abc/../xyz", "slack other"])
+    assert.throws(() => options([...base, "--sync-source", key]), /exact sync key/);
+});
+
+// Exercise the SDK's actual sync import, task promotion, claim and completion
+// without connecting to a platform or registering anything outside memory.
+async function synced() {
+  const context = setup();
+  const { team } = context;
+  await team.register({
+    watch: {},
+    sync: ["linear", "slack"].map((key) => ({ key, platform: key })),
+  });
+  const send = async (id, { from = "linear", re, text = "ticket", channel = "support" } = {}) => {
+    const { message } = await team.syncImport({
+      op: "post",
+      id: "test-event-" + id,
+      author: { id: from + ":user:U01", handle: "test", name: "Alex", avatar: null, isBot: false },
+      from,
+      ...(re ? { re } : { channel }),
+      text,
+      origin: {
+        channel: from + ":ENG",
+        thread: from + ":ENG:" + (re ? "issue" : id),
+        subthread: null,
+        message: id,
+        context: null,
+      },
+    });
+    return message;
+  };
+  const watch = (signal = AbortSignal.timeout(5000)) =>
+    watchSource({ ...context, signal, source: "linear" });
+  return { ...context, send, watch };
+}
+
+test("only future imported roots become tasks, survive a restart, and deliver once", async () => {
+  const { team, watch, send, finish, run, status, calls } = await synced();
+  await send("historical");
+  const poll = await watch();
+  await send("other", { from: "slack" });
+  await send("elsewhere", { channel: "other" });
+  await team.post("support", { text: "Factory output", noSync: true });
+  await team.post("support", "Not synced");
+  const root = await send("issue");
+  await send("comment", { re: root, text: "Update" });
+  assert.equal(await run(), "idle");
+  assert.match(await poll(), /Promoted 1 /);
+  assert.equal(await status(root), "ready");
+  assert.equal((await team.tasks.list({})).tasks.length, 1);
+  await send("while-stopped");
+  const restart = await watch();
+  assert.equal(await restart(), "idle");
+  finish();
+  assert.equal(await run(), "completed");
+  assert.equal(await status(root), "completed");
+  assert.equal((await team.thread(root)).replies.length, 1);
+  assert.equal(await send("issue"), root);
+  assert.equal(await restart(), "idle");
+  assert.equal(await run(), "idle");
+  assert.equal(calls.length, 1);
+});
+
+test("pausing and a lost promotion response keep the cursor retryable", async () => {
+  const { team, watch, send, state } = await synced();
+  const poll = await watch();
+  state.paused.push("studio");
+  await send("first");
+  await send("second");
+  assert.equal(await poll(), "paused");
+  assert.equal((await team.tasks.list({})).tasks.length, 0);
+  state.paused.length = 0;
+  const create = team.tasks.create.bind(team.tasks);
+  team.tasks.create = async (...args) => {
+    await create(...args);
+    throw Error("response lost");
+  };
+  await assert.rejects(poll(), /response lost/);
+  team.tasks.create = create;
+  assert.match(await poll(), /Promoted 1 /);
+  assert.equal((await team.tasks.list({})).tasks.length, 2);
+  assert.equal(await poll(), "idle");
+});
+
+test("competing consumers cannot duplicate a root and shutdown stops promotion", async () => {
+  const { team, watch, send } = await synced();
+  const stop = new AbortController();
+  const first = await watch(stop.signal);
+  const second = await watch();
+  await send("race");
+  await Promise.all([first(), second()]);
+  await send("unseen");
+  stop.abort();
+  await assert.rejects(first(), { name: "AbortError" });
+  assert.equal((await team.tasks.list({})).tasks.length, 1);
+});
+
+test("local operator mode is explicit and excludes HTTP credentials", () => {
+  const args = ["--workspace", "studio", "--board", "inbox", "--channel", "support"];
+  const bin = ["--factory-bin", "factory"];
+  const config = ["--config", "/tmp/work space/factory.yaml"];
+  const all = [...args, ...bin, ...config];
+  assert.equal(options(all, {}).binary, "factory");
+  assert.equal(options(args, {}).port, "4141");
+  assert.throws(() => options([...args, ...bin], {}), /together/);
+  assert.throws(() => options([...args, ...config], {}), /together/);
+  assert.throws(() => options([...args, ...bin, "--config", "file.yaml"], {}), /absolute/);
+  assert.throws(() => options([...all, "--port", "4141"], {}), /Remove/);
+  assert.throws(() => options(all, { FACTORY_EMAIL: "worker@example.org" }), /Remove/);
+  assert.throws(() => options(all, { FACTORY_PASSWORD: "secret" }), /Remove/);
+});
+
+test("operator failures never return task text, paths, or unbounded output", async () => {
+  const signal = AbortSignal.timeout(5000);
+  const missing = factoryCli("/nonexistent-example/path", "/private.yaml", signal);
+  await assert.rejects(missing.state(), /^Error: Cannot launch Factory/);
+  const api = factoryCli(process.execPath, "/private.yaml", signal);
+  await assert.rejects(api.enqueue({ input: "secret" }), (e) =>
+    e.message.includes("enqueue failed") && !/secret|private.yaml/.test(e.message),
+  );
+  await assert.rejects(api.enqueue({ input: "x".repeat(1024 * 1024) }), /exceeds 1 MiB/);
 });

@@ -197,6 +197,9 @@ test(
     };
     const initial = await owner.setup(ownerAccount);
     assert.ok(initial.user.owner);
+    const preview = await owner.boardSync({operation:"create",scope:"acme",remote:"General",channel:"issues",provider:"linear",connector:"linear/acme"});
+    assert.equal(preview.result,"preview");
+    assert.equal(preview.plan.connect.connector,"linear/acme");
     const [profile] = Object.values((await owner.connection()).mcpServers);
     assert.equal(profile.args.at(-1), "--read-only");
     const ws = owner.workspace("test");
@@ -218,6 +221,7 @@ test(
     });
     assert.equal(joined.user.roles.test, "viewer");
     assert.ok(!joined.user.owner);
+    await assert.rejects(member.boardSync({operation:"status"}), {status:403});
     await assert.rejects(member.connection(), { status: 403 });
     assert.deepEqual(
       (await member.state()).config.workspaces.map((w) => w.id),

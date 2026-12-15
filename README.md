@@ -87,7 +87,7 @@ Open **Check workspace** in the sidebar or command palette to [diagnose a stalle
 | Let a coding agent build and validate a factory | [MCP tools](docs/agents.md) and [agent skill](skills/build-factory/SKILL.md) |
 | Write a typed client | [TypeScript SDK and runnable example](sdk/README.md) |
 | Schedule an agent or receive webhook and Slack events | [Trigger setup and local signing example](docs/triggers.md) |
-| Connect Vercel Board text tasks and publish results | [Optional Board bridge](integrations/vercel-board/README.md) |
+| Sync Linear, Slack, Jira and GitHub | [Vercel Board setup](docs/board-sync.md) · [Optional deployed adapters](integrations/vercel-board/deploy/README.md) |
 | Start one T3 thread per task in an approved worktree | [Opt-in T3 host adapter](integrations/t3/README.md) |
 | Reopen an earlier factory.json pipeline | [Original editor](docs/legacy.md) via `factory legacy` |
 

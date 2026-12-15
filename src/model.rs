@@ -121,6 +121,13 @@ pub struct Agent {
     pub watches: Vec<String>,
     #[serde(default)]
     pub outputs: Vec<String>,
+    /// Let the agent choose individual tasks for its connected output boards.
+    #[serde(
+        rename = "agentRouting",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub agent_routing: bool,
     // Read legacy YAML and already-bound task snapshots. Portable agents
     // no longer expose approval, and saves reject an unmigrated true value.
     #[schemars(skip)]
@@ -152,6 +159,7 @@ impl Default for Agent {
             runtime_mode: RuntimeMode::default(),
             watches: vec![],
             outputs: vec![],
+            agent_routing: false,
             approval: false,
             enabled: true,
             triggers: vec![],

@@ -39,7 +39,8 @@ pub async fn invoke_agent(
     task: &Task,
     agent: &Agent,
 ) -> Result<String, String> {
-    invoke_with(argv, &agent.instructions, input, Some((task, agent))).await
+    let instructions = format!("{}{}", agent.instructions, task.routing_prompt());
+    invoke_with(argv, &instructions, input, Some((task, agent))).await
 }
 
 fn timeout_seconds() -> Result<u64, String> {

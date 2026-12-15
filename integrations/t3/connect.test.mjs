@@ -54,6 +54,7 @@ test(
     let signingIn, interrupt;
     const catalogRequests = [];
     let chatting = false;
+    let routedReply;
     const ids = { threadId: "thread", runId: "run" };
     const tools = {
       t3_thread_launch: (args, account) => {
@@ -83,7 +84,7 @@ test(
                     { op: "add_factory", id: "podcast", name: "Podcast" },
                   ],
                 })
-              : "Draft from " + account,
+              : routedReply ?? "Draft from " + account,
             position: 2,
           },
         ],
@@ -541,6 +542,23 @@ test(
     assert.deepEqual(await grants(), []);
     await worker(laptop, "laptop", true);
     assert.equal(modes.at(-1), "auto");
+    agent.agentRouting = true;
+    agent.outputs = ["reports", "help"];
+    workspace.boards.push({ id: "reports", name: "Reports" }, { id: "help", name: "Human help", review: true });
+    saveAgent(laptop);
+    routedReply = JSON.stringify({ summary: "Article checked", tasks: [
+      {board:"reports",text:"Title updated"},
+      {board:"help",text:"Can you confirm the author?"}
+    ]});
+    const routed = JSON.parse(await cli("run", "-w", "content", "writer", "Article", "--json"));
+    await cli("work", "-w", "content", "--limit", "1");
+    assert.match(prompts.at(-1), /"help":"Human help"/);
+    const report = JSON.parse(await cli("tasks", "-w", "content", routed.id, "--json"));
+    assert.equal(report.output, "Article checked");
+    assert.deepEqual(report.deliveries, JSON.parse(routedReply).tasks);
+    workspace.boards.splice(-2);
+    delete agent.outputs;
+    delete agent.agentRouting;
     delete agent.watches;
     workspace.boards.pop();
     agent.instructions = "Draft the article.";

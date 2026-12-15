@@ -721,13 +721,22 @@ export function TaskPanel({ task }: { task: Task }) {
         )}
         {task.output && (viewer || task.status !== 'review') && (
           <div>
-            <h3>{task.status === 'review' ? 'Review draft' : 'Output'}</h3>
+            <h3>
+              {task.status === 'review'
+                ? 'Review draft'
+                : task.snapshot?.agentRouting
+                  ? 'Run summary'
+                  : 'Output'}
+            </h3>
             <pre>{task.output}</pre>
           </div>
         )}
         {!viewer && producer?.status === 'completed' && <SendBack run={producer} />}
         <TaskAssignment task={task} />
         {!viewer && !blockedRevision && <Decision current={task} />}
+        {task.snapshot?.agentRouting && task.status === 'completed' && !task.deliveries?.length && (
+          <small>The agent chose not to send any tasks.</small>
+        )}
         {children.length > 0 && (
           <div>
             <h3>Handoffs</h3>
@@ -744,6 +753,12 @@ export function TaskPanel({ task }: { task: Task }) {
                 >
                   <span>
                     {destination?.name || t.board}
+                    {task.snapshot?.agentRouting && (
+                      <small>
+                        {t.input.slice(0, 120)}
+                        {t.input.length > 120 ? '…' : ''}
+                      </small>
+                    )}
                     <small>
                       {[nextFactory?.name, statusText[displayStatus(t, workspace)]]
                         .filter(Boolean)

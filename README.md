@@ -11,6 +11,8 @@ Build teams of agents and people that pick up work from shared boards. You can d
 
 [Watch a topic become a script](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run.mp4) · [Read the content starter](examples/content/factory.yaml) · [Build a factory with an agent](docs/agents.md)
 
+For separate reports and requests for help, enable [selective delivery](SPEC.md#selective-delivery) on the agent’s **Boards** tab.
+
 ## Install the preview
 
 Use [the install guide](docs/install.md) for requirements, platform archives and upgrades. On macOS or Linux with stable Rust, a C compiler and Node 24, start from this checkout.

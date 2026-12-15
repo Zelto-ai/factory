@@ -1006,3 +1006,96 @@ async fn revision_uses_completed_producer_and_preserves_delivery() {
         .is_err()
     );
 }
+
+#[tokio::test]
+async fn selective_handoffs_validate_before_delivery_and_survive_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("routing.sqlite");
+    let mut cfg = fixture();
+    let ws = &mut cfg.workspaces[0];
+    ws.boards[1].review = true;
+    let writer = &mut ws.factories[0].agents[0];
+    writer.instructions = "{{input}}".into();
+    writer.agent_routing = true;
+    let rt = Runtime::open(&path).unwrap();
+    let both = r#"{"summary":"Report and questions","tasks":[{"board":"archive","text":"Report"},{"board":"specs","text":"Confirm URL?"},{"board":"specs","text":"Confirm author?"}]}"#;
+    let original = rt.run(ws, "writer", both, Some("event")).unwrap();
+    assert_eq!(
+        rt.run(ws, "writer", both, Some("event")).unwrap().id,
+        original.id
+    );
+    let mut claim = rt.boards.claim(&cfg).unwrap().unwrap();
+    claim.finish(both.into()).unwrap();
+    rt.boards.settle(claim.clone()).unwrap();
+    assert!(rt.boards.settle(claim).is_err());
+    drop(rt);
+    let rt = Runtime::open(&path).unwrap();
+    let children: Vec<_> = rt
+        .tasks()
+        .unwrap()
+        .into_iter()
+        .filter(|t| t.parent == original.id)
+        .collect();
+    assert_eq!(children.len(), 3);
+    assert_eq!(children[0].output, "Confirm author?");
+    assert_eq!(children[1].status, Status::Review);
+    assert_eq!(children[2].input, "Report");
+    assert_eq!(children[2].status, Status::Queued);
+    let item = &children[1];
+    rt.decide("one", &item.id, "approve", "", item.version)
+        .unwrap();
+    assert!(
+        rt.decide("one", &item.id, "approve", "", item.version)
+            .is_err()
+    );
+    assert_eq!(
+        rt.task("one", &children[0].id).unwrap().status,
+        Status::Review
+    );
+}
+
+#[tokio::test]
+async fn agent_can_skip_outputs_and_never_broadcasts_on_malformed_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = Runtime::open(dir.path().join("routing.sqlite")).unwrap();
+    let mut cfg = fixture();
+    let writer = &mut cfg.workspaces[0].factories[0].agents[0];
+    writer.agent_routing = true;
+    writer.instructions = "{{input}}".into();
+    let ws = &cfg.workspaces[0];
+    for (input, status, count) in [
+        (
+            r#"{"summary":"OK","tasks":[{"board":"archive","text":"Report"}]}"#,
+            Status::Completed,
+            1,
+        ),
+        (
+            r#"{"summary":"No action","tasks":[]}"#,
+            Status::Completed,
+            0,
+        ),
+        ("Plain text", Status::Failed, 0),
+        (
+            r#"{"summary":"Bad","tasks":[{"board":"archive","text":"Report"},{"board":"inbox","text":"No"}]}"#,
+            Status::Failed,
+            0,
+        ),
+        (
+            r#"{"summary":"Duplicate","tasks":[{"board":"archive","text":"A"},{"board":"archive","text":"A"}]}"#,
+            Status::Failed,
+            0,
+        ),
+    ] {
+        let id = rt.run(ws, "writer", input, None).unwrap().id;
+        assert!(tick(&rt, &cfg).await);
+        assert_eq!(rt.task("one", &id).unwrap().status, status);
+        assert_eq!(
+            rt.tasks()
+                .unwrap()
+                .iter()
+                .filter(|t| t.parent == id)
+                .count(),
+            count
+        );
+    }
+}

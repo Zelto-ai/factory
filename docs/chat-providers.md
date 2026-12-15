@@ -45,6 +45,8 @@ Chat is the owner's home page. Choose the provider and model under the composer.
 
 Review the suggested changes and expand **Review details** for the exact operations. A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and mock or manual agents, rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, ask for a new proposal. Review pending tasks before changing which agents consume a board.
 
+To run a new agent with a model after applying a proposal, [choose its provider and review host access](local-agents.md). Chat sign-in alone cannot run it.
+
 History is local to the project in `.factory/chat.sqlite3`. The owner and trusted local operators share access. The definition contains no chat transcript. Deleting a conversation does not undo applied changes or remove a provider’s own records. Stopping a request interrupts the local process. Provider usage may already have occurred.
 
 ## CLI, SDK and MCP

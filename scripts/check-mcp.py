@@ -47,19 +47,20 @@ def check(exe, cwd, env, read_only):
             assert content["id"] == "content"
             assert call("validate", config={"version": 1, "workspaces": [content]})["valid"]
             assert call("state")["config"] == base
+            assert call("agent_grants", workspace="studio")["agents"] == []
             report = call("doctor", workspace="studio")
             assert report["workspace"] == "studio" and report["checks"]
             assert all(check["level"] == "ok" for check in report["checks"])
             assert not call("members", workspace="studio")["invites"]
             if read_only:
-                assert len(tools) == 9
+                assert len(tools) == 10
                 attack = {"name": "factory_state", "arguments": {"action": "pause", "workspace": "studio"}}
                 rpc("tools/call", attack)
                 assert "error" in rpc("tools/call", {"name": "factory_pause", "arguments": {"workspace": "studio"}})
                 assert not call("state")["paused"]
-                print("Read-only MCP  →  9 tools, writes blocked", flush=True)
+                print("Read-only MCP  →  10 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 26
+            assert len(tools) == 29
             assert call("chat", workspace="studio",request={"operation":"list"})["threads"] == []
             assert call("board_sync", request={"operation":"status"})["operation"] == "status"
             attempted = rpc("tools/call", {"name": "factory_invite", "arguments": {

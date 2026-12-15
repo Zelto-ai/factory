@@ -44,6 +44,13 @@ fn description(name: &str) -> &'static str {
         "chat" => {
             "List and read private builder chats, discover providers, send a request, apply an exact proposal, cancel or delete. Sending uses the local operator subscription or Ollama. Obtain explicit approval before sending, applying or deleting."
         }
+        "agent_grants" => {
+            "Read the local model permission status and saved fingerprints for a workspace."
+        }
+        "grant_agent" => {
+            "Allow new work to consume the local subscription or model. Requires the current agent fingerprint and explicit owner confirmation including automated triggers."
+        }
+        "revoke_agent" => "Revoke future local model calls for the named workspace agent.",
         "connection" => {
             "Read the local read-only MCP client profile. It contains private host paths."
         }
@@ -91,6 +98,7 @@ fn tools(read_only: bool) -> Vec<Tool> {
                         | "members"
                         | "doctor"
                         | "template"
+                        | "agent_grants"
                         | "connection"
                         | "schema"
                         | "validate"
@@ -173,8 +181,8 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 26);
-    assert_eq!(tools(true).len(), 9);
+    assert_eq!(all.len(), 29);
+    assert_eq!(tools(true).len(), 10);
     for tool in all {
         assert_eq!(tool.input_schema["type"], "object");
         assert!(tool.input_schema["properties"].get("action").is_none());

@@ -38,6 +38,11 @@ impl Service {
         }];
 
         let providers = self.providers();
+        let grants = ws
+            .agents()
+            .any(|a| super::grants::is_local(&a.provider))
+            .then(|| self.agent_grants(&ws.id).ok())
+            .flatten();
         for agent in ws.agents() {
             let target = format!("agent/{}", agent.id);
             checks.push(if !agent.enabled {
@@ -47,6 +52,10 @@ impl Service {
                     &target,
                     "Agent is disabled. Enable it to process tasks and triggers.",
                 )
+            } else if super::grants::is_local(&agent.provider) {
+                let granted=grants.as_ref().and_then(|v|v["agents"].as_array()).is_some_and(|entries|entries.iter().any(|a|a["agent"]==agent.id&&a["granted"]==true));
+                if granted {check(Level::Ok,"agent_authorized",&target,"Model authorization matches. Sign-in and usage limits are checked at run time.")}
+                else {check(Level::Error,"agent_unauthorized",&target,"Open agent settings to authorize this model on the worker host.")}
             } else if !providers.contains(&agent.provider.as_str()) {
                 check(
                     Level::Error,

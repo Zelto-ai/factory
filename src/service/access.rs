@@ -193,7 +193,13 @@ impl Service {
                 Self::filter_state(user, &mut body);
                 return Ok(body);
             }
-            Connection | Chat { .. } | BoardSync { .. } | InstallAgent { .. } => {
+            Connection
+            | AgentGrants { .. }
+            | GrantAgent { .. }
+            | RevokeAgent { .. }
+            | Chat { .. }
+            | BoardSync { .. }
+            | InstallAgent { .. } => {
                 return Err(FORBIDDEN.into());
             }
             Save { base, config } => return self.save_visible(user, base, config),

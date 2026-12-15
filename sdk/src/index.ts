@@ -238,6 +238,18 @@ export class Factory {
     return this.command({ action: "install_agent", client, write });
   }
 
+  agentGrants(workspace:string,base?:Config["workspaces"][number]) {
+    return this.command({action:"agent_grants",workspace,base});
+  }
+
+  grantAgent(workspace:string,agent:string,fingerprint:string,confirm:true) {
+    return this.command({action:"grant_agent",workspace,agent,fingerprint,confirm});
+  }
+
+  revokeAgent(workspace:string,agent:string) {
+    return this.command({action:"revoke_agent",workspace,agent});
+  }
+
   chat(workspace: string, request: ChatRequest) {
     return this.command({action:"chat",workspace,request});
   }

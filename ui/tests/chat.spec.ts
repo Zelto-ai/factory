@@ -17,6 +17,11 @@ const test = base.extend<{ home: { page: Page; cwd: string; url: string } }>({
       `#!${process.execPath}
     if(process.argv[2]==='login'){console.error('Logged in using ChatGPT');process.exit(0)}
     const prompt=process.getBuiltinModule('fs').readFileSync(0,'utf8')
+    if(prompt.startsWith('You are one workflow step.')){
+      console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Episode outline for review'}}))
+      console.log(JSON.stringify({type:'turn.completed'}))
+      process.exit(0)
+    }
     const {request,history}=JSON.parse(prompt.trim().split('\\n').at(-1))
     if(request==='Wait')setTimeout(()=>{},30000)
     else {
@@ -119,4 +124,47 @@ test('stale proposal, wrong workspace and duplicate apply cannot write', async (
   expect(results.filter((r) => r.ok())).toHaveLength(1)
   expect((await chat('studio', { operation: 'delete', thread })).ok()).toBe(true)
   expect((await chat('studio', { operation: 'read', thread })).ok()).toBe(false)
+})
+
+test('an owner can authorize a saved agent, review its text and revoke the model', async ({
+  home: { page: p, url },
+}) => {
+  await send(p, 'Build a podcast')
+  await button(p, 'Apply changes').click()
+  await button(p, 'Open canvas').click()
+  const producer = p.getByTestId('rf__node-agent:producer')
+  await producer.click()
+  await p.getByLabel('Provider').selectOption('factory-codex')
+  await expect(button(p, 'Authorize Codex for new tasks')).toHaveCount(0)
+  await button(p, 'Save agent').click()
+  await expect(button(p, 'Run once')).toBeDisabled()
+  const grants = async () =>
+    (
+      await (
+        await p.request.post(url + '/api/v1/command', {
+          data: { action: 'agent_grants', workspace: 'studio' },
+        })
+      ).json()
+    ).agents[0]
+  expect((await grants()).granted).toBe(false)
+  await button(p, 'Authorize Codex for new tasks').click()
+  await button(p, 'Run once').click()
+  await p.getByPlaceholder('What needs to happen?').fill('Plan an episode about tides')
+  await button(p, 'Run once').click()
+  await expect(p.getByLabel('Review draft')).toHaveValue('Episode outline for review', { timeout: 12000 })
+  await producer.click()
+  await button(p, 'Revoke access').click()
+  await expect(button(p, 'Run once')).toBeDisabled()
+  expect((await grants()).granted).toBe(false)
+  await button(p, 'Authorize Codex for new tasks').click()
+  await expect(button(p, 'Run once')).toBeEnabled()
+  const instructions = p.getByLabel('Instructions')
+  const original = await instructions.inputValue()
+  await instructions.fill('Different instructions')
+  await button(p, 'Save agent').click()
+  await expect(button(p, 'Authorize Codex for new tasks')).toBeEnabled()
+  await instructions.fill(original)
+  await button(p, 'Save agent').click()
+  await expect(button(p, 'Authorize Codex for new tasks')).toBeEnabled()
+  expect((await grants()).granted).toBe(false)
 })

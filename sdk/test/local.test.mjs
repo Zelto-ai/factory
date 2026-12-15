@@ -224,6 +224,9 @@ test(
     assert.ok(!joined.user.owner);
     await assert.rejects(member.chat("test",{operation:"list"}), {status:403});
     await assert.rejects(member.chat("test",{operation:"send",text:"should be denied",provider:"codex",model:"default"}), {status:403});
+    await assert.rejects(member.agentGrants("test"), {status:403});
+    await assert.rejects(member.grantAgent("test","writer","bad",true), {status:403});
+    await assert.rejects(member.revokeAgent("test","writer"), {status:403});
     await assert.rejects(member.boardSync({operation:"status"}), {status:403});
     await assert.rejects(member.connection(), { status: 403 });
     assert.deepEqual(

@@ -4,8 +4,9 @@ pub mod agent_install;
 pub mod board_sync;
 pub mod chat;
 mod chat_plan;
-mod chat_provider;
+pub(crate) mod chat_provider;
 mod doctor;
+pub mod grants;
 use crate::{
     engine::Sessions,
     model::{Config, MAX_BYTES, Workspace, render},
@@ -54,6 +55,20 @@ impl Template {
 pub enum Action {
     State,
     Connection,
+    AgentGrants {
+        workspace: String,
+        base: Option<Box<Workspace>>,
+    },
+    GrantAgent {
+        workspace: String,
+        agent: String,
+        fingerprint: String,
+        confirm: bool,
+    },
+    RevokeAgent {
+        workspace: String,
+        agent: String,
+    },
     Chat {
         workspace: String,
         request: Box<chat::Request>,
@@ -202,11 +217,16 @@ impl Service {
             Runtime::open(db)?
         };
         let sessions = session::load().map_err(err)?;
+        if sessions.keys().any(|s| grants::is_local(s)) {
+            return Err(
+                "factory-codex and factory-ollama are reserved local model providers.".into(),
+            );
+        }
         if sessions.contains_key("mock") {
             return Err("The session name 'mock' is reserved.".into());
         }
         Ok(Self {
-            runtime,
+            runtime: runtime.for_project(path.clone()),
             sessions,
             path,
             directory,
@@ -248,6 +268,8 @@ impl Service {
             .set_permissions(fs::metadata(&self.path).map_err(err)?.permissions())
             .map_err(err)?;
         file.as_file().sync_all().map_err(err)?;
+        // Never let undo or restoring an earlier route resurrect access to a host model.
+        grants::invalidate_changed(&self.path, &base, &config)?;
         file.persist(&self.path).map_err(err)?;
         Ok(json!({"config":config}))
     }
@@ -319,6 +341,16 @@ impl Service {
             InstallAgent { client, write } => self.install_agent(client, write),
             BoardSync { request } => self.board_sync(*request),
             Chat { workspace, request } => self.chat(&workspace, *request, false),
+            AgentGrants { workspace, base } => {
+                self.review_agent_grants(&workspace, base.as_deref())
+            }
+            GrantAgent {
+                workspace,
+                agent,
+                fingerprint,
+                confirm,
+            } => self.grant_agent(&workspace, &agent, &fingerprint, confirm),
+            RevokeAgent { workspace, agent } => self.revoke_agent(&workspace, &agent),
             Connection => {
                 let executable = std::env::current_exe().map_err(err)?;
                 let safe_path = |p: &Path| {

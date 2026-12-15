@@ -58,7 +58,7 @@ The binary embeds the Vite assets at compile time. Rebuild the UI and then Cargo
 
 ## Share reviews with your team
 
-Open **Channels** to pick up available work, see tasks assigned to you or check team assignments. Choose a channel under **Workspace channels** to require approval and subscribe teammates. [Set up a review channel](docs/channels.md).
+Open **Channels** to post messages, share images, reply in threads, pick up available work, see tasks assigned to you or check team assignments. Choose a channel under **Workspace channels** to require approval and subscribe teammates. [Set up a review channel](docs/channels.md) or [open Vercel Board](docs/board-inspector.md).
 
 ## Set up your workspace
 

@@ -115,6 +115,7 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
     notify,
     chatting,
     channels,
+    currentChannel,
     navigate,
   } = useEditor()
   const viewer = useViewer(workspace.id)
@@ -198,7 +199,9 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
               <button
                 className="primary"
                 disabled={!!offline || !canRun}
-                onClick={() => open({ kind: 'run' })}
+                onClick={() =>
+                  open({ kind: 'run', board: workspace.boards.find((b) => b.id === currentChannel)?.id })
+                }
               >
                 <Plus /> New task
               </button>
@@ -208,6 +211,45 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
         <AccountMenu />
       </div>
     </header>
+  )
+}
+
+export function SectionRail({ expanded, reveal }: { expanded: boolean; reveal: () => void }) {
+  const { workspace, factory, chatting, channels, openChat, navigate, panel, open } = useEditor()
+  const { user } = useAuth()
+  return (
+    <nav
+      className="section-rail"
+      aria-label="Sections"
+      onClickCapture={() => {
+        if (!expanded) reveal()
+      }}
+    >
+      {user.owner && (
+        <button aria-current={chatting ? 'page' : undefined} onClick={() => openChat()}>
+          <MessageSquare />
+          <span>Chat</span>
+        </button>
+      )}
+      <button
+        aria-current={!chatting && !channels ? 'page' : undefined}
+        onClick={() => navigate(workspace.id, factory.id)}
+      >
+        <Workflow />
+        <span>Factories</span>
+      </button>
+      <ChannelsLink />
+      <button
+        className="rail-check"
+        aria-label="Check workspace"
+        title="Check workspace"
+        aria-pressed={panel?.kind === 'doctor'}
+        onClick={() => open({ kind: 'doctor' })}
+      >
+        <Stethoscope />
+        <span>Doctor</span>
+      </button>
+    </nav>
   )
 }
 
@@ -224,51 +266,20 @@ export function Sidebar({ hide }: { hide: () => void }) {
     panTo,
     chatting,
     channels,
-    openChat,
   } = useEditor()
-  const { user } = useAuth()
   const viewer = useViewer(workspace.id)
   const reviews = tasks.filter(needsAttention)
   return (
     <nav className="sidebar" aria-label="Workspace">
-      <div className={chatting ? 'top-links chat-links' : 'top-links'}>
-        {chatting ? (
-          <button className="nav-item" aria-current="page" onClick={() => openChat()}>
-            <MessageSquare />
-            <span>Chat</span>
-          </button>
-        ) : (
-          <button onClick={palette} className="search" aria-keyshortcuts="Control+K Meta+K">
-            <Search />
-            Commands<kbd>{shortcut} K</kbd>
-          </button>
-        )}
+      <div className="top-links">
+        <button onClick={palette} className="search" aria-keyshortcuts="Control+K Meta+K">
+          <Search />
+          Commands<kbd>{shortcut} K</kbd>
+        </button>
         <Icon label="Hide sidebar" onClick={hide}>
           <X />
         </Icon>
       </div>
-      {user.owner && !chatting && (
-        <button className="nav-item" onClick={() => openChat()}>
-          <MessageSquare />
-          <span>Chat</span>
-        </button>
-      )}
-      <ChannelsLink />
-      <button
-        className={'nav-item' + (panel?.kind === 'activity' ? ' current' : '')}
-        onClick={() => open({ kind: 'activity' })}
-      >
-        <Activity />
-        <span>Activity</span>
-        {reviews.length > 0 && <b className="count">{reviews.length}</b>}
-      </button>
-      <button
-        className={'nav-item' + (panel?.kind === 'doctor' ? ' current' : '')}
-        onClick={() => open({ kind: 'doctor' })}
-      >
-        <Stethoscope />
-        <span>Check workspace</span>
-      </button>
       <div className="sidebar-scroll">
         <div className="group-title">
           <h2>Factories</h2>
@@ -425,7 +436,7 @@ export function Palette({ close }: { close: () => void }) {
       () => open({ kind: 'definition' }),
     ],
     ['Check workspace', Stethoscope, () => open({ kind: 'doctor' })],
-    ['Activity', Activity, () => open({ kind: 'activity' })],
+    ['Task history', Activity, () => open({ kind: 'activity' })],
     ['Connect your agent', PlugZap, () => open({ kind: 'help' })],
   )
   for (const f of workspace.factories) {

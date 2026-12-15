@@ -61,7 +61,7 @@ export function ActivityPanel() {
       ),
   )
   return (
-    <Inspector title="Workspace activity" icon={<Activity />}>
+    <Inspector title="Task history" icon={<Activity />}>
       <section>
         <input
           type="search"

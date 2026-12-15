@@ -47,8 +47,20 @@ const items = { board: Hash, factory: FactoryIcon, agent: Shift, workspace: Laye
 const newFactory = (id: string, name: string): Factory => ({ name, id, agents: [], layout: {} })
 
 function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename' }> }) {
-  const { workspace, graph, factory, change, navigate, open, nextPosition, snapshot, panTo, dirty } =
-    useEditor()
+  const {
+    workspace,
+    graph,
+    factory,
+    change,
+    navigate,
+    open,
+    nextPosition,
+    snapshot,
+    panTo,
+    dirty,
+    channels,
+    openChannels,
+  } = useEditor()
   const [base] = useState(snapshot.config)
   const Symbol = items[panel.item]
   const list = {
@@ -61,7 +73,8 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   const [name, setName] = useState(panel.kind === 'create' ? (panel.name ?? '') : initial)
   const [newId, setNewId] = useState<string>()
   const id = panel.kind === 'rename' ? panel.id : (newId ?? uniqueId(name, list, panel.item))
-  const title = (panel.kind === 'create' ? 'New ' : 'Rename ') + panel.item
+  const noun = channels && panel.item === 'board' ? 'channel' : panel.item
+  const title = (panel.kind === 'create' ? 'New ' : 'Rename ') + noun
   const available = workspace.boards.filter((b) => !graph.nodes.has(boardKey(b.id)))
   const [initialAvatar] = useState(() =>
     panel.kind === 'create' && panel.item === 'agent' ? randomAvatar(factory) : defaultAvatar,
@@ -114,6 +127,10 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
     else if (item === 'factory') navigate(workspace.id, id)
     else {
       const key = existing?.id || id
+      if (channels && item === 'board') {
+        openChannels(workspace.id, key)
+        return
+      }
       open({ kind: item, id: key })
       if (!panel.at) panTo(item + ':' + key)
     }
@@ -150,7 +167,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
             <AvatarPicker value={avatar} onChange={setAvatar} />
           )}
           <Submit disabled={!name.trim() || name === initial}>
-            {panel.kind === 'create' ? 'Create ' + panel.item : 'Save name'}
+            {panel.kind === 'create' ? 'Create ' + noun : 'Save name'}
           </Submit>
         </section>
       </form>
@@ -498,8 +515,8 @@ export function HelpPanel({ close }: { close: () => void }) {
             instructions and connections.
           </p>
           <p>
-            Open Activity to search across factories. Follow Handoffs in a task to see where the work went
-            next.
+            Open Task history from Commands to search across factories. Follow Handoffs in a task to see
+            where the work went next.
           </p>
           <p>Use {shortcut} K to search commands, F to fit the canvas, and Escape to close a panel.</p>
         </section>

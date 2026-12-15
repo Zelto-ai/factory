@@ -72,6 +72,9 @@ async fn command(
         Action::InstallAgent { .. }
             | Action::Listener { .. }
             | Action::BoardSync { .. }
+            | Action::Messages { .. }
+            | Action::Discussion { .. }
+            | Action::Channels { .. }
             | Action::Chat { .. }
     ) {
         tokio::task::spawn_blocking(move || app.execute_as(&user, action))

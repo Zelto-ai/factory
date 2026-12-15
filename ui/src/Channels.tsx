@@ -18,10 +18,10 @@ import { InboxContext } from './Reviews'
 import { taskTitle } from './Stations'
 import './channels.css'
 
-const actionable = (task: Task) =>
+export const actionable = (task: Task) =>
   Boolean(task.board) && (task.status === 'review' || task.status === 'answer')
 
-function useAssignment() {
+export function useAssignment() {
   const { workspace, busy, command, notify } = useEditor()
   const { user, local } = useAuth()
   const viewer = useViewer(workspace.id)
@@ -66,9 +66,10 @@ export function ChannelsLink() {
     <button
       className={'nav-item' + (channels ? ' current' : '')}
       aria-current={channels ? 'page' : undefined}
+      aria-label="Channels"
       onClick={() => openChannels()}
     >
-      <Inbox />
+      <Hash />
       <span>Channels</span>
       {count > 0 && <b className="count">{count}</b>}
     </button>
@@ -128,11 +129,18 @@ export function TaskAssignment({ task }: { task: Task }) {
 }
 
 const filters = ['Available', 'Assigned to me', 'Team'] as const
-export function ChannelsPage({ inert }: { inert: boolean }) {
+export function ChannelsPage({
+  inert,
+  tab,
+  select,
+}: {
+  inert: boolean
+  tab: number
+  select: (tab: number) => void
+}) {
   const { workspace, tasks, open, panel } = useEditor()
   const { subscriptions, error, refresh } = useContext(InboxContext)
   const { user, viewer, local, ownerOnly, name, busy, move } = useAssignment()
-  const [tab, select] = useState<number>(0)
   const [scope, filter] = useState('')
   const [query, search] = useState('')
   const boards = new Map(workspace.boards.map((b) => [b.id, b]))
@@ -155,7 +163,7 @@ export function ChannelsPage({ inert }: { inert: boolean }) {
       <div className="channels-content">
         <div className="channel-heading">
           <div>
-            <h2>Channels</h2>
+            <h2>Tasks</h2>
             <p>Pick up a review or answer a question from any factory in {workspace.name}.</p>
           </div>
         </div>

@@ -159,9 +159,15 @@ def check(exe, cwd, env, read_only):
             assert all(check["level"] == "ok" for check in report["checks"])
             assert not call("members", workspace="studio")["invites"]
             if read_only:
-                assert len(tools) == 12
+                assert len(tools) == 13
                 names = {tool["name"] for tool in tools}
-                assert {"factory_reviews", "factory_channels"} <= names
+                assert {"factory_reviews", "factory_channels", "factory_messages"} <= names
+                assert "factory_discussion" not in names
+                assert call("messages", workspace="studio", board="inbox")["messages"] == []
+                mutation = {"name": "factory_discussion", "arguments": {"workspace": "studio",
+                            "request": {"operation": "post", "board": "inbox", "text": "No write"}}}
+                assert "error" in rpc("tools/call", mutation)
+                assert call("messages", workspace="studio", board="inbox")["messages"] == []
                 assert names.isdisjoint({"factory_subscribe", "factory_unsubscribe",
                                          "factory_pick", "factory_release", "factory_assign"})
                 assert call("channels", workspace="studio")["available"] == []
@@ -170,9 +176,9 @@ def check(exe, cwd, env, read_only):
                 rpc("tools/call", attack)
                 assert "error" in rpc("tools/call", {"name": "factory_pause", "arguments": {"workspace": "studio"}})
                 assert not call("state")["paused"]
-                print("Read-only MCP  →  12 tools, writes blocked", flush=True)
+                print("Read-only MCP  →  13 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 37
+            assert len(tools) == 39
             if os.name == "posix":
                 listener_contract(exe, cwd, call)
             assert call("chat", workspace="studio",request={"operation":"list"})["threads"] == []
@@ -208,6 +214,45 @@ def check(exe, cwd, env, read_only):
             assert cli("subscribe", "issues")["user"] == owner
             assert call("subscribe", workspace="qa", board="issues", user=owner)["subscribed"]
             submitted = call("enqueue", workspace="qa", board="issues", input="the blank CSV")
+            def discuss(operation, **fields):
+                request = {"operation": operation, "board": "issues", **fields}
+                return call("discussion", workspace="qa", request=request)
+
+            post = cli("discussion", "post", "issues", "Review the export", "--key", "report-42",
+                       "--task", submitted["id"])["message"]
+            assert post["author"] == owner and post["task"] == submitted["id"]
+            msg_id = str(post["id"])
+            retry = discuss("post", text=post["text"], task=submitted["id"], key="report-42")
+            assert retry["message"]["id"] == post["id"]
+            assert cli("messages", "issues") == call("messages", workspace="qa", board="issues")
+            updated = discuss("edit", id=post["id"], version=post["version"],
+                              text="Updated export")["message"]
+            assert updated["version"] > post["version"]
+            assert cli("messages", "issues", "--search", "Updated")["messages"] == [updated]
+            cli("discussion", "pin", "issues", msg_id, "--active", "true")
+            cli("discussion", "follow", "issues", msg_id, "--active", "true")
+            cli("discussion", "label", "issues", msg_id, "triage", "--active", "true")
+            discuss("react", id=post["id"], emoji="👍", active=True)
+            for flag in (["--pinned"], ["--following"], ["--label", "triage"]):
+                current, = cli("messages", "issues", *flag)["messages"]
+                assert current["id"] == post["id"]
+                assert current["pinned"] and current["following"] and current["labels"] == ["triage"]
+                assert current["reactions"] == [{"emoji": "👍", "count": 1, "mine": True}]
+            reply = discuss("post", text="Tested on Safari", thread=post["id"])["message"]
+            thread = cli("messages", "issues", "--thread", msg_id)
+            assert thread["root"]["id"] == post["id"] and thread["messages"] == [reply]
+            assert call("messages", workspace="qa", board="findings")["messages"] == []
+            summary = subprocess.check_output([exe, "-w", "qa", "messages", "issues", "--thread", msg_id],
+                                              text=True, cwd=cwd, env=env, timeout=10)
+            assert "Updated export" in summary and "Tested on Safari" in summary
+            read = cli("discussion", "read", "issues", "--through", str(reply["id"]))
+            assert read["read"] == reply["id"]
+            removed = cli("discussion", "delete", "issues", str(reply["id"]),
+                          "--version", str(reply["version"]))["message"]
+            assert removed["deleted"] and not removed["text"]
+            assert call("state")["tasks"] == [submitted]
+            print("Discussion     →  CLI and MCP shared a local thread without enqueuing work", flush=True)
+
             inbox = call("reviews", workspace="qa")
             assert inbox["subscriptions"] == ["issues"] and inbox["reviews"] == [submitted]
             assert submitted["status"] == "review" and not submitted["agent"]

@@ -18,6 +18,7 @@ export type Selection = {
   workspace: string
   factory?: string
   page?: 'new' | 'settings' | 'team' | 'chat' | 'channels'
+  channel?: string
   thread?: string
 }
 export type Mutation = (factory: Factory, workspace: Workspace, config: Config) => void
@@ -33,8 +34,9 @@ export type Editor = ReturnType<typeof useFactory> & {
   setTool: (next: Tool) => void
   panel?: Panel
   open: (next?: Panel) => void
+  currentChannel?: string
   channels: boolean
-  openChannels: (ws?: string) => void
+  openChannels: (ws?: string, channel?: string, thread?: string) => void
   chatting: boolean
   openChat: (ws?: string) => void
   navigate: (ws: string, factory?: string, panel?: Panel) => void

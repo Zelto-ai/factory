@@ -124,6 +124,37 @@ enum Command {
     /// List task previews or inspect one task. Add --json for full history and snapshot
     #[command(alias = "status")]
     Tasks { task: Option<String> },
+    /// Browse local channel conversations without marking them read
+    Messages {
+        /// Workspace board ID
+        board: String,
+        /// Show a root message and its replies
+        #[arg(long)]
+        thread: Option<i64>,
+        /// Load the page before this message cursor
+        #[arg(long)]
+        before: Option<i64>,
+        /// Messages per page (1–100, default 50)
+        #[arg(long, value_parser = clap::value_parser!(u16).range(1..=100))]
+        limit: Option<u16>,
+        /// Search message text
+        #[arg(long)]
+        search: Option<String>,
+        /// Only pinned messages
+        #[arg(long)]
+        pinned: bool,
+        /// Only conversations you follow
+        #[arg(long)]
+        following: bool,
+        /// Filter by a label
+        #[arg(long)]
+        label: Option<String>,
+    },
+    /// Post, reply or manage messages on a local workspace channel
+    Discussion {
+        #[command(subcommand)]
+        request: factory::service::discussion::Request,
+    },
     /// Show available work, your assignments and work picked by others
     Channels,
     /// Take an available review or manual answer at the displayed revision
@@ -388,15 +419,34 @@ async fn execute(cli: &Cli) -> Output {
         Command::Board {
             command: BoardCommand::Managed(request),
         } => {
-            return Ok((
-                Service::execute_at(
-                    &cli.config,
-                    Action::BoardSync {
-                        request: Box::new(request.clone()),
-                    },
-                )?,
-                String::new(),
-            ));
+            let value = Service::execute_at(
+                &cli.config,
+                Action::BoardSync {
+                    request: Box::new(request.clone()),
+                },
+            )?;
+            let summary = match value["running"].as_bool() {
+                Some(true) => {
+                    let url = display_text(value["url"].as_str().unwrap_or_default());
+                    let mut text = format!("Board inspector · {url}");
+                    if let Some(expiry) = value["expiresAt"]
+                        .as_i64()
+                        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+                    {
+                        text.push_str(&format!(
+                            "\nExpires {} UTC",
+                            expiry.format("%Y-%m-%d %H:%M")
+                        ));
+                    }
+                    text.push_str(
+                        "\nKeep this URL private. Close with factory board inspector-stop.",
+                    );
+                    text
+                }
+                Some(false) => "Board inspector is stopped.".to_owned(),
+                None => String::new(),
+            };
+            return Ok((value, summary));
         }
         Command::Board {
             command: BoardCommand::Listener { operation },
@@ -734,6 +784,30 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
             input: input.clone(),
             key: key.clone(),
         },
+        Messages {
+            board,
+            thread,
+            before,
+            limit,
+            search,
+            pinned,
+            following,
+            label,
+        } => Action::Messages {
+            workspace,
+            board: board.clone(),
+            thread: *thread,
+            before: *before,
+            limit: *limit,
+            search: search.clone(),
+            pinned: pinned.then_some(true),
+            following: following.then_some(true),
+            label: label.clone(),
+        },
+        Discussion { request } => Action::Discussion {
+            workspace,
+            request: Box::new(request.clone()),
+        },
         Channels => Action::Channels { workspace },
         Pick(r) => Action::Pick {
             workspace,
@@ -819,6 +893,8 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
     let value = app.execute(action)?;
     let plain = if cli.json {
         String::new()
+    } else if matches!(cli.command, Messages { .. } | Discussion { .. }) {
+        discussion_summary(&value)
     } else if matches!(cli.command, Channels) {
         channel_summary(cli, ws, &value)?
     } else if matches!(cli.command, Pick(_) | Release(_) | Assign { .. }) {
@@ -933,6 +1009,101 @@ fn status(status: Status) -> &'static str {
         Status::Rejected => "Rejected",
         Status::Failed => "Failed",
     }
+}
+
+fn discussion_summary(value: &Value) -> String {
+    let workspace = value["workspace"].as_str().unwrap_or_default();
+    let board = value["board"].as_str().unwrap_or_default();
+    let mut lines = vec![format!("{workspace} · #{board}")];
+    if let Some(page) = value["messages"].as_array() {
+        if value["root"].is_object() {
+            lines.push(message_line(&value["root"]));
+        }
+        if page.is_empty() {
+            lines.push(
+                if value["root"].is_object() {
+                    "No replies."
+                } else {
+                    "No messages found."
+                }
+                .into(),
+            );
+        }
+        lines.extend(page.iter().map(message_line));
+        if let Some(before) = value["before"].as_i64() {
+            lines.push(format!("For older messages, repeat with --before {before}"));
+        }
+        if let Some(unread) = value["unread"][board].as_u64().filter(|n| *n > 0) {
+            lines.push(format!(
+                "{unread} unread · latest message {}",
+                value["latest"]
+            ));
+        }
+    } else if value["message"].is_object() {
+        lines.push(message_line(&value["message"]));
+    } else {
+        lines.push(format!("Read through message {}", value["read"]));
+    }
+    lines.join("\n")
+}
+
+fn message_line(message: &Value) -> String {
+    let field = |v: &Value| display_text(v.as_str().unwrap_or_default()).replace('\n', " ");
+    let mut meta = vec![
+        format!("{} · v{}", message["id"], message["version"]),
+        field(&message["name"]),
+    ];
+    if let Some(time) = message["created"]
+        .as_i64()
+        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+    {
+        meta.push(time.format("%Y-%m-%d %H:%M UTC").to_string());
+    }
+    if let Some(thread) = message["thread"].as_i64() {
+        meta.push(format!("reply to {thread}"));
+    }
+    if message["task"].is_string() {
+        meta.push(format!("task {}", field(&message["task"])));
+    }
+    if message["deleted"] == true {
+        return format!("{}\n  [deleted]", meta.join(" · "));
+    }
+    for (key, flag) in [("pinned", "pinned"), ("following", "following")] {
+        if message[key] == true {
+            meta.push(flag.into());
+        }
+    }
+    if message["edited"].is_number() {
+        meta.push("edited".into());
+    }
+    if let Some(labels) = message["labels"].as_array() {
+        meta.extend(labels.iter().map(|v| format!("#{}", field(v))));
+    }
+    if let Some(count) = message["replies"].as_u64().filter(|n| *n > 0) {
+        meta.push(format!(
+            "{count} {}",
+            if count == 1 { "reply" } else { "replies" }
+        ));
+    }
+    if let Some(unread) = message["unread"].as_u64().filter(|n| *n > 0) {
+        meta.push(format!("{unread} unread"));
+    }
+    if let Some(reactions) = message["reactions"].as_array() {
+        for reaction in reactions {
+            let mine = if reaction["mine"] == true {
+                " (you)"
+            } else {
+                ""
+            };
+            meta.push(format!(
+                "{} {}{mine}",
+                field(&reaction["emoji"]),
+                reaction["count"]
+            ));
+        }
+    }
+    let text = display_text(message["text"].as_str().unwrap_or_default()).replace('\n', "\n  ");
+    format!("{}\n  {text}", meta.join(" · "))
 }
 
 fn channel_summary(cli: &Cli, ws: &Workspace, value: &Value) -> Result<String, String> {

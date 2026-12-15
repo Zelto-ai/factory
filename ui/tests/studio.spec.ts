@@ -722,3 +722,49 @@ test('viewers can inspect existing images without import or edit controls', asyn
   await expect(button(p, 'Delete image')).toHaveCount(0)
   await expect(p.getByLabel('Alt text')).toHaveCount(0)
 })
+
+test('connect modal offers real project commands, scoped prompts and local logos', async ({
+  studio: page,
+}) => {
+  const launch = page.getByRole('button', { name: 'Connect your agent', exact: true })
+  const modal = page.getByRole('dialog', { name: 'Connect your agent' })
+  await launch.click()
+  await expect(modal).toBeVisible()
+  await expect(modal.locator('img')).toHaveCount(3)
+  await expect
+    .poll(() =>
+      modal
+        .locator('img')
+        .evaluateAll((nodes) => nodes.every((node) => (node as HTMLImageElement).naturalWidth > 0)),
+    )
+    .toBe(true)
+  const setup = modal.locator('pre').first()
+  await expect(setup).toContainText('codex mcp add factory-')
+  await expect(setup).toContainText('--read-only')
+  await expect(modal.locator('pre').last()).toContainText('workspace "studio"')
+  await modal.getByRole('switch').check()
+  await expect(setup).not.toContainText('--read-only')
+  await modal.getByRole('button', { name: 'Claude Code' }).click()
+  await expect(setup).toContainText('claude mcp add --scope local')
+  await expect(setup).toContainText('--read-only')
+  await modal.getByRole('button', { name: 'T3 Code' }).click()
+  await expect(setup).toContainText('t3_mcp_server_update')
+  await modal.getByRole('button', { name: 'Other MCP' }).click()
+  const { mcpServers } = JSON.parse(await setup.innerText())
+  expect(Object.values(mcpServers)).toEqual([
+    {
+      command: binary,
+      args: ['mcp', '--config', expect.stringMatching(/studio\/factory.yaml$/), '--read-only'],
+    },
+  ])
+  await page.keyboard.press('Escape')
+  await expect(modal).toHaveCount(0)
+  await expect(launch).toBeFocused()
+  await page.setViewportSize({ width: 390, height: 740 })
+  await page.keyboard.press('?')
+  await expect(modal).toBeVisible()
+  await expect(modal.getByRole('switch')).not.toBeChecked()
+  expect(await modal.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  await modal.getByRole('button', { name: 'Close setup' }).click()
+  await expect(modal).toHaveCount(0)
+})

@@ -13,11 +13,19 @@ Run `cargo build --locked` and initialize a project with `factory init` if it ha
 }
 ```
 
-The read-only tool set includes `factory_state`, `factory_schema`, `factory_template`, `factory_validate`, `factory_preview`, `factory_doctor`, `factory_members` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
+The read-only tool set includes `factory_connection`, `factory_state`, `factory_schema`, `factory_template`, `factory_validate`, `factory_preview`, `factory_doctor`, `factory_members` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
 
 Remove `--read-only` to expose save, enqueue, run, pause, resume, approve, reject, changes, answer, retry, invite, revoke, set_role and remove_member. All tool names start with `factory_`. This grants control of all workspaces in the file, including approval gates and live agent configuration. Keep the read-only profile for agents that must not be able to approve work. Use an independent project with mock providers for experiments.
 
 The local MCP process has trusted filesystem access. Use an authenticated SDK session for a user restricted to specific workspaces. See [accounts](accounts.md).
+
+## Connect from the canvas
+
+As project owner, open **Connect your agent** or press `?`. Choose Codex, Claude Code, T3 Code or Other MCP. Factory generates an entry using the installed binary and the current definition. Codex registers it for your user. Run the Claude Code command from the project you want to use. Paste the T3 Code setup request into a thread in the target project on the same machine. Review the requested change before granting access.
+
+Read-only is the default. The **Allow changes** switch changes only the instructions. To change an existing connection, remove the previous entry, add the replacement and restart the client. Start a new chat and use the provided prompt to verify the current workspace and factory. MCP tool permissions do not restrict an agent that also has independent shell access.
+
+For the equivalent JSON, run `factory connect --config path/to/factory.yaml`, call `factory_connection` over MCP or use `await client.connection()` in the SDK. The profile contains absolute paths. Keep them private. The server name is derived from the canonical project path, so regenerate it after moving the project.
 
 ## Build a factory without opening the editor
 

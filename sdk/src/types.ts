@@ -195,6 +195,7 @@ export type Command =
   | { action: "template"; template: Template }
   | { action: "doctor"; workspace: string }
   | { action: "state" }
+  | { action: "connection" }
   | { action: "schema" }
   | { action: "validate"; config: ConfigInput }
   | { action: "save"; base: Config; config: ConfigInput }
@@ -222,6 +223,7 @@ export type Command =
 
 interface Results {
   state: State;
+  connection: { mcpServers: Record<string, { command: string; args: string[] }> };
   schema: Record<string, unknown>;
   validate: { valid: true };
   save: { config: Config };

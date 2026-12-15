@@ -226,6 +226,11 @@ export class Factory {
     );
   }
 
+  /** Owner only. Contains absolute host paths and no credentials. */
+  connection() {
+    return this.command({ action: "connection" });
+  }
+
   schema() {
     return this.command({ action: "schema" });
   }

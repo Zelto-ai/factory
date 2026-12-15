@@ -131,6 +131,8 @@ enum Command {
     Validate,
     /// Describe each agent and the boards it reads and writes
     Plan,
+    /// Print a read-only MCP configuration for this project
+    Connect,
     /// Generate JSON Schema for editors and coding agents
     Schema,
     /// Forecast five runs of a five-field cron expression
@@ -201,6 +203,12 @@ async fn execute(cli: &Cli) -> Output {
             crate::server::serve(Service::open(&cli.config)?, *port, *workers, *local_no_auth)
                 .await?;
             return Ok((json!({"stopped":true}), "Stopped.".into()));
+        }
+        Command::Connect => {
+            return Ok((
+                Service::execute_at(&cli.config, Action::Connection)?,
+                String::new(),
+            ));
         }
         Command::Dispatch => {
             let action: Action =

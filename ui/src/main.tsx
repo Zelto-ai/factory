@@ -11,7 +11,7 @@ import { selectionFromHash, selectionHash } from './location'
 import { position, stations } from './graph'
 import { Header, Palette, Sidebar } from './Nav'
 import { MobileOverview } from './MobileOverview'
-import { Panels } from './Panels'
+import { HelpPanel, Panels } from './Panels'
 import { describe, useFactory } from './store'
 import { WorkspacePage } from './WorkspacePage'
 import { AuthGate, AccountMenu, useViewer } from './Auth'
@@ -49,6 +49,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const [phone, setPhone] = useState(() => matchMedia('(max-width: 690px)').matches)
   const [tool, setTool] = useState<Tool>('select')
   const [panel, setPanel] = useState<Panel>()
+  const [connecting, setConnecting] = useState(false)
   const [palette, setPalette] = useState(false)
   const [sidebar, setSidebar] = useState(() => !narrow())
   const edits = useRef(false)
@@ -96,6 +97,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     if (narrow()) setSidebar(false)
   }
   function open(next?: Panel) {
+    if (next?.kind === 'help') return setConnecting(true)
     if (next && JSON.stringify(next) === JSON.stringify(panel)) return
     if (!canLeave()) return
     if ((next?.kind === 'create' || next?.kind === 'rename') && next.item === 'workspace') {
@@ -111,6 +113,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     if (target.workspace !== workspace.id) store.clearHistory()
     setSelection(target)
     setPalette(false)
+    setConnecting(false)
     setTool('select')
     display(next)
   }
@@ -132,6 +135,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     } else {
       setPanel(undefined)
       setPalette(false)
+      setConnecting(false)
     }
   }, [selection, unavailable])
   useEffect(() => {
@@ -238,7 +242,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (selection.page || unavailable || palette || e.defaultPrevented) return
+      if (selection.page || unavailable || connecting || palette || e.defaultPrevented) return
       if (e.key === 'Escape') {
         if (narrow() && sidebar) setSidebar(false)
         else if (tool !== 'select') setTool('select')
@@ -366,6 +370,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
           {phone && <MobileOverview inert={!!panel || sidebar} />}
           {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
         </main>
+        {connecting && <HelpPanel close={() => setConnecting(false)} />}
         {palette && <Palette close={() => setPalette(false)} />}
         {store.offline ? (
           <div role="alert" className="toast error">

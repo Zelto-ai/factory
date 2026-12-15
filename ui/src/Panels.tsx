@@ -1,3 +1,4 @@
+import { ConnectAgent } from './ConnectAgent'
 import { ImagePanel } from './CanvasImage'
 import { useViewer } from './Auth'
 import type { Agent, Trigger } from './api'
@@ -443,11 +444,11 @@ function WirePanel({ wire }: { wire: Wire }) {
   )
 }
 
-function HelpPanel() {
+export function HelpPanel({ close }: { close: () => void }) {
   const { workspace } = useEditor()
   if (useViewer(workspace.id))
     return (
-      <Inspector title="Quick start" icon={<CircleHelp />}>
+      <ConnectAgent close={close}>
         <section>
           <h3>Explore this workspace</h3>
           <p>
@@ -460,10 +461,10 @@ function HelpPanel() {
           </p>
           <p>Use {shortcut} K to search commands, F to fit the canvas, and Escape to close a panel.</p>
         </section>
-      </Inspector>
+      </ConnectAgent>
     )
   return (
-    <Inspector title="Quick start" icon={<CircleHelp />}>
+    <ConnectAgent close={close}>
       <section className="help">
         <h3>Send a task through a factory</h3>
         <ol>
@@ -520,15 +521,14 @@ function HelpPanel() {
           </div>
         ))}
       </section>
-    </Inspector>
+    </ConnectAgent>
   )
 }
 
 export function Panels({ panel }: { panel: Panel }) {
   const { factory, workspace, tasks } = useEditor()
   const viewer = useViewer(workspace.id)
-  if (viewer && (panel.kind === 'run' || panel.kind === 'rename' || panel.kind === 'create'))
-    return <HelpPanel />
+  if (viewer && (panel.kind === 'run' || panel.kind === 'rename' || panel.kind === 'create')) return null
   switch (panel.kind) {
     case 'create':
     case 'rename':
@@ -554,7 +554,7 @@ export function Panels({ panel }: { panel: Panel }) {
     case 'run':
       return <RunPanel panel={panel} />
     case 'help':
-      return <HelpPanel />
+      return null
     case 'task': {
       const task = tasks.find((t) => t.id === panel.id)
       if (task) return <TaskPanel task={task} />

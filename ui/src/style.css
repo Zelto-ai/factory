@@ -1873,3 +1873,111 @@ pre {
   margin-top: 4px;
   color: var(--muted);
 }
+
+.agent-snippet {
+  display: flex;
+  align-items: flex-start;
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--field);
+  gap: 6px;
+}
+.agent-snippet pre {
+  flex: 1;
+  min-width: 0;
+  font: 12px/1.6 var(--mono);
+  padding: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.connect-agent .panel-body summary {
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.connect-agent .panel-body details[open] > * + * {
+  margin-top: 10px;
+}
+.connect-agent {
+  margin: auto;
+  padding: 0;
+  width: min(610px, 94vw);
+  max-height: 92dvh;
+  color: var(--ink);
+  background: var(--nav);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.connect-agent[open] {
+  display: flex;
+  flex-direction: column;
+}
+.connect-agent::backdrop {
+  background: #040f24ad;
+  backdrop-filter: blur(4px);
+}
+.connect-agent .inspector-head {
+  padding: 16px 22px;
+}
+.connect-agent .inspector-head h2 {
+  font-size: 17px;
+}
+.agent-clients {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 18px 20px 0;
+}
+.agent-clients button {
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 12px 0;
+}
+.agent-clients button[aria-pressed='true'] {
+  background: var(--active);
+  border-color: var(--accent);
+}
+.agent-clients img,
+.agent-clients button svg {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.agent-snippet {
+  position: relative;
+}
+.agent-snippet [role='status'] {
+  position: absolute;
+  top: -14px;
+  right: 6px;
+  background: var(--active);
+  border-radius: 5px;
+  font-size: 11px;
+  padding: 4px 7px;
+}
+.connect-agent .panel-body section {
+  gap: 12px;
+  padding: 16px 20px;
+}
+.connect-agent .panel-body section h3 + p {
+  margin-top: 4px;
+}
+@media (max-width: 480px) {
+  .agent-clients {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .agent-clients button {
+    flex-direction: row;
+  }
+}
+
+.agent-clients img {
+  border-radius: 6px;
+}

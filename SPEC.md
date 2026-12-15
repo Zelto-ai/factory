@@ -69,7 +69,7 @@ An optional `logo` is a preset name (gate, orbit, layers, spark, film or wave) o
 
 ## Canvas placement
 
-In **Factories**, select a factory. Drag a workspace board onto the canvas or choose **+** beside its name to put it in a free spot. Drag a listed agent or board to move it. Use the target icon to center it without editing, or click its name to inspect it. The **+** in a section heading starts a new board or agent. Drag that button to choose the position before naming the item. On phones, open the sidebar and tap the same buttons.
+In **Factories**, select a factory. Drag a workspace board onto the canvas or choose **+** beside its name to put it in a free spot. Drag a node on the canvas or an existing agent from the sidebar to move it. Use the target icon to center an item without editing, or click its name to inspect it. The **+** in a section heading starts a new board or agent. Drag that button to choose the position before naming the item. On phones, open the sidebar and tap the same buttons.
 
 An unused board has a **−** button. It removes the board from this canvas only. The shared queue, messages, tasks and other factories remain intact. Connected boards stay visible. To intentionally remove a connected board, open its inspector and confirm **Disconnect and remove from canvas**. This removes the selected factory’s watches and outputs for that board. Use **Undo** to restore the previous definition.
 
@@ -98,6 +98,14 @@ await client.edit((draft) => {
   positions["board:resolved"] = { ...positions["board:resolved"], x: 720, y: -250 };
 });
 ```
+
+## Clone an agent
+
+Select an agent and choose **Clone agent** in the inspector. The clone keeps the original’s instructions, provider settings and appearance. It starts disabled with no board connections, run history or copied grants. Changes to either agent are independent. Review the clone’s settings, connect the desired boards and enable the agent when ready. Each trigger needs separate activation.
+
+A clone is a new entry in the same factory’s `agents` list. Deep-copy the source settings, assign a fresh workspace-wide agent ID and name, and set `enabled: false`, `watches: []` and `outputs: []`. Give every copied trigger an unused ID across all agent and board triggers in the workspace and set each to `enabled: false`. Copy the source’s `layout.agentAvatars` entry if present and set a separate `agent:<newId>` position. Existing definitions need no migration.
+
+See [cloning from the CLI, MCP and SDK](docs/agents.md#clone-an-agent).
 
 ## Canvas images
 

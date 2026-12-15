@@ -44,6 +44,14 @@ export interface Agent {
 export type AgentInput = Pick<Agent, "id" | "name"> &
   Partial<Omit<Agent, "triggers">> & { triggers?: TriggerInput[] };
 
+/** A new disconnected worker with a workspace-unique ID and its own canvas position. */
+export interface AgentCloneInput {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+}
+
 export interface CanvasCommentReply {
   id: string;
   text: string;
@@ -302,6 +310,9 @@ export interface State {
   config: Config;
   tasks: Task[];
   providers: string[];
+  /** Owner only. Saved workspace connections and configured host sessions.
+   * No live probes. Use t3 status for the workspace's T3 target catalog. */
+  workspaceProviders?: { workspace: string; provider: string; connected: boolean }[];
   schedules: { workspace: string; trigger: string; next: string }[];
   paused: string[];
   /** Version of the running server. Absent on servers without updates. */

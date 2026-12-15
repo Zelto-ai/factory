@@ -637,7 +637,7 @@ export function Panels({ panel }: { panel: Panel }) {
     case 'agent': {
       const agent = factory.agents.find((a) => a.id === panel.id)
       if (agent && viewer) return <AgentSummary agent={agent} trigger={panel.trigger} />
-      if (agent) return <AgentPanel agent={agent} trigger={panel.trigger} />
+      if (agent) return <AgentPanel key={agent.id} agent={agent} trigger={panel.trigger} />
       break
     }
     case 'board': {

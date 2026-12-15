@@ -471,7 +471,8 @@ test('a retired manual agent stays paused until a provider is chosen and enabled
   await expect(provider.locator('option[value="manual"]')).toHaveCount(0)
   const enabled = p.getByRole('switch', { name: 'Agent enabled' })
   await expect(enabled).toBeDisabled()
-  await provider.selectOption('mock')
+  await provider.selectOption({ label: '＋ Add provider' })
+  await button(p, 'Local template').click()
   await expect(enabled).not.toBeChecked()
   await enabled.click()
   await button(p, 'Save agent').click()
@@ -1482,12 +1483,15 @@ test('T3 choices use the current workspace, clear stale selections and never acc
   await node.getByRole('button', { name: 'Spec writer', exact: true }).click()
   const select = (name: string) => p.getByRole('combobox', { name, exact: true })
   const save = button(p, 'Save agent')
+  await expect(select('Provider').locator('option[value="t3-connect"]')).toHaveCount(0)
+  await select('Provider').selectOption({ label: '＋ Add provider' })
+  await expect(button(p, 'T3 Code')).toBeVisible()
+  connected = true
+  await button(p, 'Refresh providers').click()
   await select('Provider').selectOption('t3-connect')
   await expect(button(p, 'T3 connection settings')).toBeVisible()
   await expect(save).toBeDisabled()
   await expect(p.getByRole('textbox', { name: 'Repository' })).toHaveCount(0)
-  connected = true
-  await button(p, 'Refresh choices').click()
   await select('Environment').selectOption('local')
   await select('Repository').selectOption('local-project')
   await select('T3 provider').selectOption('codex')
@@ -1502,7 +1506,7 @@ test('T3 choices use the current workspace, clear stale selections and never acc
   await expect(select('T3 provider')).toHaveValue('')
   await expect(select('Model')).toBeDisabled()
   await expect(save).toBeDisabled()
-  expect(seen).toEqual(['studio/status', 'studio/status'])
+  expect(seen).toEqual(['studio/status', 'studio/status', 'studio/status'])
   p.once('dialog', (d) => d.accept())
   await button(p, 'T3 connection settings').click()
   await expect(p).toHaveURL(/workspace=studio&page=t3$/)
@@ -1580,13 +1584,13 @@ test('workspace T3 settings approve, refresh, disconnect and scope the Chat pick
   await expect(p.getByLabel('MCP URL')).toBeVisible()
 })
 
-test('Runs opens only this agent’s tasks and the guide links to its boards', async ({ studio: p }) => {
+test('Runs opens only this agent’s tasks', async ({ studio: p }) => {
   const writer = p
     .getByTestId('rf__node-agent:writer')
     .getByRole('button', { name: 'Spec writer', exact: true })
   await writer.click()
-  await p.getByText('How this agent works').click()
-  await button(p, /Start Support inbox/).click()
+  await expect(p.getByText('How this agent works')).toHaveCount(0)
+  await button(p, 'Boards').click()
   await expect(button(p, 'Boards')).toHaveAttribute('aria-pressed', 'true')
   await button(p, 'Runs').click()
   await expect(p.getByText('No runs yet')).toBeVisible()
@@ -2072,6 +2076,38 @@ test('GitHub PR badge opens separately from the delivered report', async ({ stud
     'href',
     url,
   )
+})
+
+test('cloning an agent keeps its settings without connecting any boards', async ({ studio: p }) => {
+  const source = p.getByTestId('rf__node-agent:writer')
+  const before = (await currentWorkspace(p)).factories[0].agents[0]
+  expect(before.watches.length).toBeGreaterThan(0)
+  expect(before.outputs.length).toBeGreaterThan(0)
+  const editName = () => inspector(p).getByRole('textbox', { name: 'Agent name' })
+  await source.getByRole('button', { name: 'Spec writer', exact: true }).click()
+  await expect(button(p, 'Add synced copy')).toHaveCount(0)
+  await button(p, 'Clone agent').click()
+  await expect(editName()).toHaveValue('Spec writer copy')
+  await expect(p.getByRole('switch', { name: 'Agent enabled' })).not.toBeChecked()
+  const [original, clone] = (await currentWorkspace(p)).factories[0].agents
+  expect(original).toEqual(before)
+  expect(clone.id).not.toBe(original.id)
+  expect(clone.instructions).toEqual(original.instructions)
+  expect(clone.provider).toEqual(original.provider)
+  expect(clone.watches).toEqual([])
+  expect(clone.outputs).toEqual([])
+  expect(clone.triggers).toHaveLength(2)
+  expect(clone.triggers.every((t: { enabled: boolean }) => !t.enabled)).toBe(true)
+  expect(new Set([...clone.triggers, ...original.triggers].map((t) => t.id)).size).toBe(4)
+  await editName().fill('Independent')
+  await button(p, 'Save agent').click()
+  const node = p.getByTestId('rf__node-agent:' + clone.id)
+  await expect(node).toContainText('Independent')
+  await p.reload()
+  await expect(node).toContainText('Independent')
+  await expect(source).toContainText('Spec writer')
+  await expect(p.locator('.react-flow__edge[data-id*="agent:' + clone.id + '"]')).toHaveCount(0)
+  expect((await currentWorkspace(p)).factories[0].agents[0]).toEqual(before)
 })
 
 test('restart pending T3 approval after reload and reconnect an expired server', async ({

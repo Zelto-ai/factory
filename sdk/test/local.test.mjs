@@ -799,3 +799,36 @@ test("pictures belong to the authenticated account and update existing messages"
   await member.logout();
   await assert.rejects(member.setProfilePicture(data), { status: 401 });
 });
+
+test("a cloned worker starts disconnected and leaves the original routing intact", { timeout: 15_000 }, async (t) => {
+  const client = await server(t);
+  const workspace = client.workspace("test");
+  await workspace.createBoard({ id: "news", name: "News" });
+  await workspace.createBoard({ id: "reports", name: "Reports" });
+  await workspace.createFactory({ id: "desk", name: "Desk" });
+  await workspace.createAgent("desk", {
+    id: "writer", name: "Writer", provider: "mock", instructions: "Report {{input}}",
+    watches: ["news"], outputs: ["reports"],
+    triggers: [{ id: "daily", kind: "schedule", cron: "0 12 * * *", enabled: false }],
+  });
+  const clone = await workspace.cloneAgent("desk", "writer", {
+    id: "backup", name: "Backup", x: -220, y: 10,
+  });
+  assert.equal(clone.enabled, false);
+  assert.deepEqual(clone.watches, []);
+  assert.deepEqual(clone.outputs, []);
+  assert.equal(clone.triggers[0].enabled, false);
+  assert.notEqual(clone.triggers[0].id, "daily");
+  const completed = await client.waitFor(await workspace.enqueue("news", "sample"));
+  assert.equal(completed.agent, "writer");
+  assert.equal(completed.output, "Report sample");
+  const reports = await workspace.tasks("reports");
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].parent, completed.id);
+  const { config } = await client.state();
+  const factory = config.workspaces[0].factories[0];
+  assert.equal(factory.agents.length, 2);
+  assert.deepEqual(factory.agents[0].watches, ["news"]);
+  assert.deepEqual(factory.agents[0].outputs, ["reports"]);
+  assert.deepEqual(factory.layout.positions["agent:backup"], { x: -220, y: 10 });
+});

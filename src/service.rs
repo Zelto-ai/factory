@@ -266,6 +266,13 @@ pub struct Service {
     pub sessions: Sessions,
     path: PathBuf,
     directory: PathBuf,
+    // Polling needs the workspace IDs even if no tasks or YAML changed.
+    poll_config: std::sync::Mutex<Option<PollConfig>>,
+}
+
+struct PollConfig {
+    digest: [u8; 32],
+    config: std::sync::Arc<Config>,
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -338,6 +345,7 @@ impl Service {
             sessions,
             path,
             directory,
+            poll_config: Default::default(),
         })
     }
     pub fn config_path(&self) -> &Path {
@@ -388,7 +396,8 @@ impl Service {
     }
 
     pub fn state(&self) -> Result<Value, String> {
-        self.snapshot(self.config()?, now())
+        let config = self.config()?;
+        self.snapshot(&config, now(), self.workspace_providers(&config))
     }
 
     /// A repeat poll can skip YAML parsing and task history entirely. Use the
@@ -399,6 +408,21 @@ impl Service {
         matches: impl FnOnce(&str) -> bool,
     ) -> Result<StateRead, String> {
         let definition = fs::read(&self.path).map_err(err)?;
+        let digest: [u8; 32] = Sha256::digest(&definition).into();
+        let config = {
+            let mut cache = self.poll_config.lock().map_err(err)?;
+            if let Some(last) = cache.as_ref().filter(|last| last.digest == digest) {
+                last.config.clone()
+            } else {
+                let config = std::sync::Arc::new(Config::parse(&definition)?);
+                *cache = Some(PollConfig {
+                    digest,
+                    config: config.clone(),
+                });
+                config
+            }
+        };
+        let workspace_providers = self.workspace_providers(&config);
         let before = self.runtime.revision()?;
         let mut revision = before.as_ref().map(|version| {
             let mut hash = Sha256::new();
@@ -406,7 +430,8 @@ impl Service {
             hash.update([0]);
             // Five-field schedules can advance even when nobody writes.
             hash.update(current.div_euclid(60).to_be_bytes());
-            hash.update(&definition);
+            hash.update(digest);
+            hash.update(workspace_providers.to_string());
             hex::encode(hash.finalize())
         });
         if let Some(tag) = revision.as_ref()
@@ -414,7 +439,7 @@ impl Service {
         {
             return Ok(StateRead::Unchanged(tag.clone()));
         }
-        let body = self.snapshot(Config::parse(&definition)?, current)?;
+        let body = self.snapshot(&config, current, workspace_providers)?;
         // An update during the read may span multiple SQLite queries. The
         // client can display that snapshot but must revalidate from scratch.
         if before.is_some() && self.runtime.revision()? != before {
@@ -429,7 +454,36 @@ impl Service {
         providers
     }
 
-    fn snapshot(&self, cfg: Config, current: i64) -> Result<Value, String> {
+    // Read only saved connections. Never run host commands or contact a
+    // provider during polling. Live model discovery is a separate request.
+    fn workspace_providers(&self, config: &Config) -> Value {
+        let mut rows = vec![];
+        for ws in &config.workspaces {
+            let mut add = |provider: &str, connected: bool| {
+                rows.push(json!({"workspace":ws.id,"provider":provider,"connected":connected}));
+            };
+            add("t3-connect", t3::connected(&self.path, &ws.id));
+            for id in self.connected_agents(&ws.id) {
+                add(&format!("factory-{id}"), true);
+            }
+            for id in self.sessions.keys() {
+                if !matches!(
+                    id.as_str(),
+                    "mock" | "manual" | "unconfigured" | "t3" | "t3-connect"
+                ) {
+                    add(id, true);
+                }
+            }
+        }
+        Value::Array(rows)
+    }
+
+    fn snapshot(
+        &self,
+        cfg: &Config,
+        current: i64,
+        workspace_providers: Value,
+    ) -> Result<Value, String> {
         let mut schedules = vec![];
         let providers = self.providers();
         for ws in &cfg.workspaces {
@@ -443,6 +497,7 @@ impl Service {
         let mut paused = self.runtime.paused()?;
         paused.retain(|id| cfg.workspace(id).is_ok());
         let mut body = json!({"config":cfg,"providers":providers,"schedules":schedules,"tasks":tasks,"paused":paused,"version":update::VERSION});
+        body["workspaceProviders"] = workspace_providers;
         for (row, task) in body["tasks"].as_array_mut().unwrap().iter_mut().zip(&tasks) {
             if let Some(target) = t3::thread_target(&self.path, task) {
                 row["t3Thread"] = target;

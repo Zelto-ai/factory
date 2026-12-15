@@ -131,6 +131,11 @@ impl Service {
         if user.owner {
             return;
         }
+        // Host commands and connection catalogs are owner-only even for a
+        // workspace admin. Strip the entire hint, including aliases.
+        if let Some(state) = body.as_object_mut() {
+            state.remove("workspaceProviders");
+        }
         let visible = |id: &Value| id.as_str().is_some_and(|s| role(user, s).is_some());
         if let Some(rows) = body["config"]["workspaces"].as_array_mut() {
             rows.retain(|ws| visible(&ws["id"]));

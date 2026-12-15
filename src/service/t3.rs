@@ -142,7 +142,8 @@ fn status(path: &Path) -> Result<Value, String> {
     };
     let now = super::now();
     let pending = raw["pendingUntil"].as_i64().is_some_and(|v| v > now);
-    let connected = raw["token"].is_string() && raw["expires"].as_i64().is_some_and(|v| v > now);
+    let connected = raw["token"].as_str().is_some_and(|v| !v.is_empty())
+        && raw["expires"].as_i64().is_some_and(|v| v > now);
     let mut result = json!({"connected":connected,"pending":pending,"url":raw["url"],"environments":if connected{raw["environments"].clone()}else{json!([])}});
     if raw["error"].is_string() {
         result["error"] = raw["error"].clone();
@@ -150,6 +151,28 @@ fn status(path: &Path) -> Result<Value, String> {
         result["error"] = json!("T3 authorization expired. Connect again.");
     }
     Ok(result)
+}
+/// A workspace may have several connections. A broken or expired one must
+/// neither hide the others nor make a regular state read fail.
+pub(super) fn connected(project: &Path, workspace: &str) -> bool {
+    let Ok(base) = file(project, workspace) else {
+        return false;
+    };
+    // Skip deserializing potentially large environment catalogs on every poll.
+    #[derive(serde::Deserialize)]
+    struct Authorization {
+        token: String,
+        expires: i64,
+    }
+    let now = super::now();
+    names(&base).unwrap_or_default().into_iter().any(|name| {
+        named(&base, &name)
+            .ok()
+            .filter(|path| path.is_file())
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| serde_json::from_slice::<Authorization>(&bytes).ok())
+            .is_some_and(|record| !record.token.is_empty() && record.expires > now)
+    })
 }
 pub(super) fn connection_key(project: &Path, workspace: &str, agent: &Agent) -> Option<String> {
     let (target, _) = resolve(&file(project, workspace).ok()?, &agent.environment).ok()?;

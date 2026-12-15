@@ -7,6 +7,7 @@ import {
   type CommentChange,
 } from "./comments.js";
 import type {
+  AgentCloneInput,
   AgentInput,
   CanvasComment,
   CanvasCommentInput,
@@ -120,6 +121,31 @@ function find<T extends { id: string }>(
   const item = items.find((entry) => entry.id === id);
   if (!item) throw new FactoryError(`Unknown ${kind} '${id}'.`);
   return item;
+}
+
+function layoutMap(factory: FactoryInput, key: string) {
+  const layout = (factory.layout ??= {});
+  if (!record(layout)) throw new FactoryError("Expected a layout object.");
+  const entries = layout[key] === undefined ? {} : layout[key];
+  if (!record(entries)) throw new FactoryError(`Expected a ${key} object.`);
+  // The ID "__proto__" is valid, so use a dictionary without setters.
+  const map: Record<string, unknown> = Object.create(null);
+  return (layout[key] = Object.assign(map, entries));
+}
+
+function placeAgent(
+  factory: FactoryInput,
+  { id, x, y }: AgentCloneInput,
+) {
+  if (typeof id !== "string" || !/^[a-z0-9_-]{1,96}$/.test(id))
+    throw new FactoryError("Use 1–96 lowercase letters, digits, underscores or hyphens for the ID.");
+  if (!Number.isFinite(x) || !Number.isFinite(y))
+    throw new FactoryError("Choose finite canvas coordinates.");
+  const positions = layoutMap(factory, "positions");
+  const key = "agent:" + id;
+  if (Object.hasOwn(positions, key))
+    throw new FactoryError(`A position already exists for '${key}'.`);
+  positions[key] = { x, y };
 }
 
 function writeAvatar(
@@ -872,6 +898,49 @@ export class WorkspaceClient {
         else items[index] = next;
       }
     });
+  }
+
+  /** Clone settings and appearance. The worker and triggers start disabled with no board connections. */
+  async cloneAgent(factoryId: string, agentId: string, clone: AgentCloneInput) {
+    const saved = await this.#edit((workspace) => {
+      const factory = find(workspace.factories ?? [], factoryId, "factory");
+      const source = find(factory.agents ?? [], agentId, "agent");
+      const agents = (workspace.factories ?? []).flatMap((f) => f.agents ?? []);
+      if (agents.some((a) => a.id === clone.id))
+        throw new FactoryError("Choose an unused agent ID in this workspace.");
+      if (typeof clone.name !== "string" || !clone.name.trim())
+        throw new FactoryError("Choose a clone name.");
+      placeAgent(factory, clone);
+      const avatars = layoutMap(factory, "agentAvatars");
+      if (Object.hasOwn(avatars, clone.id))
+        throw new FactoryError("An avatar already exists for this agent ID.");
+      if (Object.hasOwn(avatars, agentId))
+        avatars[clone.id] = structuredClone(avatars[agentId]);
+      const used = new Set(
+        [...(workspace.boards ?? []), ...agents].flatMap((item) =>
+          (item.triggers ?? []).map((trigger) => trigger.id),
+        ),
+      );
+      const worker = structuredClone(source);
+      worker.id = clone.id;
+      worker.name = clone.name;
+      worker.enabled = false;
+      worker.watches = [];
+      worker.outputs = [];
+      for (const trigger of worker.triggers ?? []) {
+        const stem = clone.id + "-" + trigger.id;
+        let id = stem.slice(0, 96);
+        for (let n = 2; used.has(id); n++) {
+          const suffix = "-" + n;
+          id = stem.slice(0, 96 - suffix.length) + suffix;
+        }
+        trigger.id = id;
+        trigger.enabled = false;
+        used.add(id);
+      }
+      (factory.agents ??= []).push(worker);
+    });
+    return find(find(saved.factories, factoryId, "factory").agents, clone.id, "agent");
   }
 
   /** Update one agent's appearance. Pass null to restore mint Gable. */

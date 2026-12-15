@@ -79,6 +79,7 @@ export interface Task {
   history: { at: number; status: string; text: string }[]
 }
 export interface Snapshot {
+  workspaceProviders?: { workspace: string; provider: string; connected: boolean }[]
   config: Config
   tasks: Task[]
   providers: string[]

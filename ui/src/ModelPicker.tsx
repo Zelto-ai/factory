@@ -30,7 +30,18 @@ const effortNames: Record<string, string> = {
   max: 'Max',
 }
 function ProviderIcon({ id }: { id: string }) {
+  if (id === 'claude') return <img src="/assets/client-claude.png" alt="" />
   return id === 'codex' ? <img src="/assets/client-codex.png" alt="" /> : <Cpu aria-hidden="true" />
+}
+function providerRank(id: string) {
+  return id === 'codex' ? 0 : id === 'claude' ? 1 : 2
+}
+function providerLabel(provider?: ChatProvider) {
+  if (!provider?.available) return 'Unavailable'
+  if (provider.accountLabel) return provider.accountLabel
+  if (provider.id === 'codex') return 'ChatGPT'
+  if (provider.id === 'claude') return 'Claude login'
+  return 'On this host'
 }
 function readStars(key: string): string[] {
   try {
@@ -71,7 +82,8 @@ function PickerDialog({
   onDismiss,
   ...props
 }: Props & { anchor: HTMLButtonElement; onDismiss: () => void }) {
-  const { providers, provider, model, effort, locked, storageKey, choose, refresh } = props
+  const { provider, model, effort, locked, storageKey, choose, refresh } = props
+  const providers = [...props.providers].sort((a, b) => providerRank(a.id) - providerRank(b.id))
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const list = useId()
@@ -281,13 +293,7 @@ function PickerDialog({
                   Locked
                 </small>
               ) : (
-                <small>
-                  {!selected.available
-                    ? 'Unavailable'
-                    : selected.id === 'codex'
-                      ? 'ChatGPT'
-                      : 'On this host'}
-                </small>
+                <small>{providerLabel(selected)}</small>
               ))}
           </div>
           <div id={list} role="listbox" aria-label="Models" className="model-list">
@@ -384,13 +390,7 @@ function PickerDialog({
               <LockKeyhole /> {provider?.name} conversation
             </>
           ) : (
-            provider?.name +
-            ' · ' +
-            (!provider?.available
-              ? 'Unavailable'
-              : provider?.id === 'codex'
-                ? 'ChatGPT subscription'
-                : 'Local model')
+            [provider?.name, providerLabel(provider)].filter(Boolean).join(' · ')
           )}
         </span>
         <span>

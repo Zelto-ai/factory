@@ -1,5 +1,7 @@
 //! Owner-only chat uses pinned CLI operations, never commands from a factory definition.
 //! The caller supplies the conversation and owns cancellation. No CLI thread is resumed.
+mod claude;
+
 use crate::engine::LIMIT;
 use serde_json::{Value, json};
 use std::{
@@ -131,6 +133,7 @@ struct Host {
     home: Option<PathBuf>,
     codex_home: Option<PathBuf>,
     ollama: bool,
+    claude: bool,
 }
 
 impl Host {
@@ -146,6 +149,7 @@ impl Host {
                 .unwrap_or_default(),
             home: absolute("HOME"),
             codex_home: absolute("CODEX_HOME"),
+            claude: env::var_os("FACTORY_CLAUDE").is_some_and(|v| v == "1"),
             ollama: env::var_os("FACTORY_OLLAMA").is_some_and(|v| v == "1"),
         }
     }
@@ -169,6 +173,14 @@ impl Host {
             }
             if let Some(home) = &self.codex_home {
                 cmd.env("CODEX_HOME", home);
+            }
+        } else if program == "claude" {
+            cmd.env("HOME", self.home.as_ref().ok_or(FAILED)?)
+                .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false");
+            for key in ["USER", "LOGNAME", "SHELL", "LANG"] {
+                if let Some(value) = env::var_os(key) {
+                    cmd.env(key, value);
+                }
             }
         } else {
             cmd.env("OLLAMA_HOST", "http://127.0.0.1:11434")
@@ -285,8 +297,11 @@ impl Host {
 
     async fn discover(&self, cwd: &Path) -> Result<Value, String> {
         let cancel = AtomicBool::new(false);
-        let (codex, ollama) =
-            tokio::join!(self.chatgpt(cwd, &cancel), self.local_models(cwd, &cancel));
+        let (codex, ollama, claude) = tokio::join!(
+            self.chatgpt(cwd, &cancel),
+            self.local_models(cwd, &cancel),
+            self.claude_provider(cwd, &cancel)
+        );
         let catalog = if codex.is_ok() {
             self.models(cwd, &cancel).await
         } else {
@@ -298,7 +313,8 @@ impl Host {
              "detail":codex.err().unwrap_or_else(||"Signed in with ChatGPT. Model access depends on your plan.".into())},
             {"id":"ollama","name":"Ollama","available":ollama.is_ok(),
              "detail":ollama.as_ref().err().map(String::as_str).unwrap_or("Installed models on this host."),
-             "models":ollama.unwrap_or_default()}
+             "models":ollama.unwrap_or_default()},
+            claude
         ]))
     }
 
@@ -379,6 +395,10 @@ impl Host {
                     }
                 }
                 last.filter(|_| completed).ok_or(FAILED)?
+            }
+            "claude" => {
+                self.claude_reply(cwd, model, effort, prompt, cancel)
+                    .await?
             }
             "ollama" => {
                 if effort.is_some() {
@@ -558,6 +578,9 @@ pub(super) fn validate_selection(
         "codex" => blocking(|rt, cwd| {
             rt.block_on(Host::current().check_model(cwd, model, effort, &AtomicBool::new(false)))
         }),
+        "claude" => blocking(|rt, cwd| {
+            rt.block_on(Host::current().check_claude(cwd, model, effort, &AtomicBool::new(false)))
+        }),
         "ollama" if effort.is_some() => Err(INVALID_EFFORT.into()),
         "ollama" if !model.is_empty() && model.len() <= 160 => Ok(()),
         _ => Err("Choose a valid chat provider and model.".into()),
@@ -570,6 +593,10 @@ pub fn answer(
     prompt: &str,
     cancel: &AtomicBool,
 ) -> Result<String, String> {
+    // Canvas workers must never launch a personal Claude Code session.
+    if provider == "claude" {
+        return Err("Claude Code is available only in owner chat.".into());
+    }
     answer_with_effort(provider, model, None, prompt, cancel)
 }
 
@@ -598,7 +625,7 @@ mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt};
 
-    fn fake(dir: &Path, name: &str, script: &str) -> Host {
+    pub(super) fn fake(dir: &Path, name: &str, script: &str) -> Host {
         let exe = dir.join(name);
         fs::write(&exe, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
         fs::set_permissions(exe, fs::Permissions::from_mode(0o700)).unwrap();
@@ -607,6 +634,7 @@ mod tests {
             home: Some(dir.to_owned()),
             codex_home: None,
             ollama: true,
+            claude: false,
         }
     }
 

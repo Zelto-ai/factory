@@ -28,11 +28,12 @@ pub enum Request {
         text: String,
         #[arg(long)]
         thread: Option<String>,
+        /// Chat provider (codex, claude or ollama). Claude Code requires FACTORY_CLAUDE=1 on your personal machine
         #[arg(long, default_value = "codex")]
         provider: String,
         #[arg(long, default_value = "default")]
         model: String,
-        /// Optional reasoning effort supported by the selected Codex model
+        /// Optional reasoning effort listed for the selected Codex or Claude Code model
         #[arg(long)]
         effort: Option<String>,
         /// Apply validated, non-live edits directly for this turn only

@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/21-model-picker]
+    branches: [stack/22-chat-diagram]
 
 permissions:
   contents: read

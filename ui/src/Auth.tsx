@@ -29,6 +29,16 @@ export function useAuth() {
   return auth
 }
 
+// Preview UI can narrow a signed-in operator's capabilities, never elevate them.
+export function ReadOnlyPreview({ children }: { children: ReactNode }) {
+  const auth = useAuth()
+  return (
+    <Auth.Provider value={{ ...auth, user: { ...auth.user, owner: false, roles: {} } }}>
+      {children}
+    </Auth.Provider>
+  )
+}
+
 export function useViewer(workspaceId: string) {
   const { user } = useAuth()
   const role = user.roles[workspaceId]

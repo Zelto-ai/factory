@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   ArrowUpRight,
+  Network,
+  ShieldCheck,
+  Zap,
   Check,
   ChevronDown,
   Clapperboard,
@@ -22,6 +25,7 @@ import { Icon } from './controls'
 import { describe } from './store'
 import { chat, type ChatState, type ChatTurn, type ChatProvider } from './chat-api'
 import { ModelPicker } from './ModelPicker'
+import { WorkflowDiagram } from './WorkflowDiagram'
 import './chat.css'
 
 type Props = {
@@ -170,14 +174,20 @@ function Turn({
   busy,
   apply,
   retry,
-  openCanvas,
+  showDiagram,
+  verified,
+  rechecked,
+  previewError,
 }: {
   turn: ChatTurn
   actionable: boolean
   busy: boolean
   apply: () => void
   retry: () => void
-  openCanvas: Props['openCanvas']
+  showDiagram?: () => void
+  verified: boolean
+  rechecked?: boolean
+  previewError?: string
 }) {
   const applied = turn.status === 'applied'
   const pending = turn.status === 'pending'
@@ -225,38 +235,47 @@ function Turn({
                 'Review changes'
               )}
             </h3>
-            {!!turn.changes?.length && (
-              <ul>
-                {turn.changes.map((change, i) => (
-                  <li key={i}>{change}</li>
-                ))}
-              </ul>
-            )}
-            {turn.changes.some((c) => c.startsWith('Add mock')) && (
-              <p>
-                Mock agents render templates. Choose a live provider on the canvas for AI-generated work.
-              </p>
-            )}
             {turn.details && (
               <details>
-                <summary>Review details</summary>
-                <pre>{turn.details}</pre>
+                <summary>
+                  {turn.changes.length} {turn.changes.length === 1 ? 'change' : 'changes'} · Review details
+                </summary>
+                <ul>
+                  {turn.changes.map((change, i) => (
+                    <li key={i}>{change}</li>
+                  ))}
+                </ul>
+                <details>
+                  <summary>Exact operations</summary>
+                  <pre>{turn.details}</pre>
+                </details>
               </details>
             )}
-            {applied ? (
-              <button className="secondary" onClick={() => openCanvas(turn.factory)}>
-                Open canvas
-                <ArrowUpRight />
-              </button>
-            ) : (
-              actionable && (
-                <div className="chat-review-actions">
-                  <small>Apply this proposal or ask for a revision below.</small>
-                  <button className="primary" disabled={busy} onClick={apply}>
-                    Apply changes
+            {!applied && rechecked && (
+              <p>
+                The workspace changed. This new workflow still fits without modifying existing factories.
+              </p>
+            )}
+            {previewError && (
+              <p role="alert" className="error">
+                {previewError}
+              </p>
+            )}
+            {(showDiagram || actionable) && (
+              <div className="chat-review-actions">
+                {showDiagram && (
+                  <button className="secondary" type="button" onClick={showDiagram}>
+                    <Network />
+                    Show diagram
                   </button>
-                </div>
-              )
+                )}
+                {actionable && (
+                  <button className="primary" disabled={busy || !verified} onClick={apply}>
+                    <Check />
+                    Approve
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -272,6 +291,16 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
   const [reload, setReload] = useState(0)
   const [choice, choose] = useState(() => preference(storageKey))
   const [history, setHistory] = useState(false)
+  const [auto, setAuto] = useState(false)
+  const [preview, setPreview] = useState<{ turn: string; state?: ChatState; error?: string }>()
+  const [visible, show] = useState<{ id: string; open: boolean }>()
+  const [small, setSmall] = useState(() => matchMedia('(max-width: 1000px)').matches)
+  useEffect(() => {
+    const m = matchMedia('(max-width: 1000px)')
+    const update = () => setSmall(m.matches)
+    m.addEventListener('change', update)
+    return () => m.removeEventListener('change', update)
+  }, [])
   const [record, setRecord] = useState<ChatState>()
   const [error, setError] = useState('')
   const [draft, setDraft] = useState('')
@@ -283,6 +312,30 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
   const turns = active?.turns || []
   const pending = turns.find((t) => t.status === 'pending')
   const proposal = [...turns].reverse().find((t) => t.status === 'proposed')
+  const lastBuild = proposal ?? [...turns].reverse().find((t) => t.status === 'applied')
+  const reviewed = proposal && proposal.id === preview?.turn ? preview : undefined
+  const drawing = proposal ? reviewed?.state?.preview : lastBuild ? workspace : undefined
+  const showDiagram = lastBuild && drawing && (visible?.id === lastBuild.id ? visible.open : !small)
+  useEffect(() => {
+    let current = true
+    if (!thread || !proposal) return
+    const turn = proposal.id
+    setPreview(undefined)
+    chat(workspace.id, { operation: 'preview', thread, turn })
+      .then((state) => {
+        if (current) setPreview({ turn, state })
+      })
+      .catch((e) => {
+        if (current) setPreview({ turn, error: describe(e) })
+      })
+    return () => {
+      current = false
+    }
+  }, [workspace, thread, proposal?.id])
+  const savedId = lastBuild?.status === 'applied' ? lastBuild.id : undefined
+  useEffect(() => {
+    if (savedId) void refresh()
+  }, [savedId, refresh])
   const [threadChoice, setThreadChoice] = useState<{ id: string; model: string; effort?: string }>()
   const pinned = turns[0]?.provider
   const provider = pinned
@@ -420,9 +473,15 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
               provider: provider!.id,
               model,
               effort,
+              auto_apply: auto,
               text: draft.trim(),
             })
-          : await chat(workspace.id, { operation, thread: thread!, turn: turn!.id })
+          : await chat(workspace.id, {
+              operation,
+              thread: thread!,
+              turn: turn!.id,
+              ...(operation === 'apply' ? { revision: reviewed?.state?.revision } : {}),
+            })
       if (id !== generation.current) return
       setRecord(next)
       if (operation === 'send') {
@@ -470,181 +529,243 @@ function OwnerChat({ thread, selectThread, openCanvas, storageKey }: Props & { s
     },
   ]
   return (
-    <section className={'chat-workspace' + (!thread ? ' chat-fresh' : '')} aria-label="Factory chat">
-      <div className="chat-toolbar">
-        <button aria-label="Chat history" disabled={busy} onClick={() => setHistory(true)}>
-          <History />
-          <span>{active?.thread?.title || 'Chat history'}</span>
-          <ChevronDown />
-        </button>
-        <button className="secondary" disabled={busy} onClick={() => navigate()}>
-          <Plus />
-          New chat
-        </button>
-      </div>
-      {history && (
-        <HistoryDialog
-          thread={thread}
-          protectCurrent={Boolean(draft || pending || loading)}
-          selectThread={navigate}
-          close={() => setHistory(false)}
-        />
-      )}
-      {thread && (
-        <div ref={log} className="chat-log" role="log" aria-label="Conversation">
-          <div className="chat-width">
-            {loading && !error && <p role="status">Loading conversation…</p>}
-            {turns.map((t) => (
-              <Turn
-                key={t.id}
-                turn={t}
-                busy={busy}
-                actionable={!pending && t === proposal}
-                retry={() => {
-                  if (draft && !window.confirm('Replace your unsent message?')) return
-                  setDraft(t.text)
-                  input.current?.focus()
-                }}
-                apply={() => void action('apply', t)}
-                openCanvas={openCanvas}
-              />
-            ))}
+    <div className={'chat-studio' + (showDiagram ? ' with-workflow' : '')}>
+      <section className={'chat-workspace' + (!thread ? ' chat-fresh' : '')} aria-label="Factory chat">
+        <div className="chat-toolbar">
+          <button aria-label="Chat history" disabled={busy} onClick={() => setHistory(true)}>
+            <History />
+            <span>{active?.thread?.title || 'Chat history'}</span>
+            <ChevronDown />
+          </button>
+          <button className="secondary" disabled={busy} onClick={() => navigate()}>
+            <Plus />
+            New chat
+          </button>
+        </div>
+        {history && (
+          <HistoryDialog
+            thread={thread}
+            protectCurrent={Boolean(draft || pending || loading)}
+            selectThread={navigate}
+            close={() => setHistory(false)}
+          />
+        )}
+        {thread && (
+          <div ref={log} className="chat-log" role="log" aria-label="Conversation">
+            <div className="chat-width">
+              {loading && !error && <p role="status">Loading conversation…</p>}
+              {turns.map((t) => (
+                <Turn
+                  key={t.id}
+                  turn={t}
+                  busy={busy}
+                  actionable={!pending && t === proposal}
+                  retry={() => {
+                    if (draft && !window.confirm('Replace your unsent message?')) return
+                    setDraft(t.text)
+                    input.current?.focus()
+                  }}
+                  apply={() => void action('apply', t)}
+                  verified={!!reviewed?.state?.revision}
+                  previewError={t === proposal ? reviewed?.error : undefined}
+                  rechecked={t === proposal && reviewed?.state?.updated}
+                  showDiagram={
+                    t === lastBuild && drawing && !showDiagram
+                      ? () => show({ id: t.id, open: true })
+                      : undefined
+                  }
+                />
+              ))}
+            </div>
           </div>
+        )}
+        <div className="chat-dock chat-width">
+          {!thread && (
+            <div className="chat-welcome">
+              <div className="chat-logo" aria-hidden="true">
+                <img src="/assets/mark-dark.svg" alt="" />
+              </div>
+              <h2>What should we build?</h2>
+              <p>
+                {auto
+                  ? 'Validated changes are saved directly. Live connections still need approval.'
+                  : 'Describe a workflow. Preview the diagram before you approve it.'}
+              </p>
+            </div>
+          )}
+          {error && (
+            <div role="alert" className="chat-alert">
+              {error}
+              {loading ? (
+                <button className="link" onClick={() => setReload((n) => n + 1)}>
+                  Retry
+                </button>
+              ) : (
+                <Icon label="Dismiss error" onClick={() => setError('')}>
+                  <X />
+                </Icon>
+              )}
+            </div>
+          )}
+          <form
+            className="chat-compose"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void action('send')
+            }}
+          >
+            <textarea
+              ref={input}
+              aria-label="Message"
+              rows={2}
+              maxLength={8000}
+              value={draft}
+              readOnly={busy}
+              placeholder={thread ? 'Ask a follow-up…' : 'Describe what you want your factory to do…'}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  if (canSend) void action('send')
+                }
+              }}
+            />
+            <div className="chat-actions">
+              <label
+                className={'chat-mode' + (auto ? ' automatic' : '')}
+                title={
+                  auto
+                    ? 'Save validated edits directly. Provider access stays separate.'
+                    : 'Review and approve each change.'
+                }
+              >
+                {auto ? <Zap /> : <ShieldCheck />}
+                <span>{auto ? 'Auto-apply' : 'Ask first'}</span>
+                <ChevronDown />
+                <select
+                  aria-label="Edit permissions"
+                  value={auto ? 'auto' : 'ask'}
+                  disabled={busy || !!pending}
+                  onChange={(e) => setAuto(e.target.value === 'auto')}
+                >
+                  <option value="ask">Ask first</option>
+                  <option value="auto">Auto-apply</option>
+                </select>
+              </label>
+              <ModelPicker
+                providers={providers ?? []}
+                provider={provider}
+                model={model}
+                effort={effort}
+                choose={remember}
+                disabled={busy || loading || !!pending}
+                locked={!!thread}
+                storageKey={storageKey}
+                refresh={() => setReload((n) => n + 1)}
+              />
+              {draft.length > 7500 && <small>{8000 - draft.length}</small>}
+              {pending ? (
+                <button
+                  type="button"
+                  className="chat-send"
+                  aria-label="Stop"
+                  title="Stop"
+                  disabled={busy}
+                  onClick={() => void action('cancel', pending)}
+                >
+                  <Square fill="currentColor" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="chat-send"
+                  aria-label="Send message"
+                  title="Send message"
+                  disabled={!canSend}
+                >
+                  {busy ? <LoaderCircle className="spin" /> : <ArrowUp />}
+                </button>
+              )}
+            </div>
+          </form>
+          {(providerError || missing || (providers && !provider?.available)) && (
+            <div className="chat-setup">
+              <p>
+                {providerError ||
+                  (missing
+                    ? 'This model is no longer listed on the host. Choose another model to send your message.'
+                    : provider?.detail) ||
+                  'To get started, install Codex CLI and run codex login on the Factory host.'}
+              </p>
+              <button className="link" onClick={() => setReload((n) => n + 1)}>
+                Refresh providers
+              </button>
+              <button className="link" onClick={() => openCanvas(factory.id)}>
+                Open canvas
+              </button>
+            </div>
+          )}
+          {!thread && (
+            <div className="chat-ideas">
+              {ideas.map(({ icon: Idea, label, text }) => (
+                <button
+                  key={label}
+                  title={text}
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      draft.trim() &&
+                      draft !== text &&
+                      !window.confirm('Replace your unsent message with this example?')
+                    )
+                      return
+                    setDraft(text)
+                    input.current?.focus()
+                  }}
+                >
+                  <Idea />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="chat-foot">
+            <LockKeyhole size={12} />
+            {auto
+              ? 'Auto-apply saves validated edits directly. Live actions and removing review gates still require approval.'
+              : thread
+                ? 'Start a new chat to switch providers. Follow-ups include recent messages and workspace context.'
+                : 'Your model receives your message and workspace context. History stays on this host.'}
+          </p>
+        </div>
+      </section>
+      {showDiagram && drawing && lastBuild && (
+        <div className="chat-workflow">
+          <WorkflowDiagram
+            key={lastBuild.id}
+            workspace={drawing}
+            factory={lastBuild.factory}
+            draft={!!proposal}
+            onClose={() => show({ id: lastBuild.id, open: false })}
+            onOpen={openCanvas}
+          />
+          {small && proposal && (
+            <div className="diagram-save">
+              <button className="secondary" onClick={() => show({ id: lastBuild.id, open: false })}>
+                Back to chat
+              </button>
+              <button
+                className="primary"
+                disabled={busy || !!pending || !reviewed?.state?.revision}
+                onClick={() => void action('apply', proposal)}
+              >
+                Approve
+              </button>
+            </div>
+          )}
         </div>
       )}
-      <div className="chat-dock chat-width">
-        {!thread && (
-          <div className="chat-welcome">
-            <div className="chat-logo" aria-hidden="true">
-              <img src="/assets/mark-dark.svg" alt="" />
-            </div>
-            <h2>What should we build?</h2>
-            <p>Describe a workflow. Review the changes before they reach your canvas.</p>
-          </div>
-        )}
-        {error && (
-          <div role="alert" className="chat-alert">
-            {error}
-            {loading ? (
-              <button className="link" onClick={() => setReload((n) => n + 1)}>
-                Retry
-              </button>
-            ) : (
-              <Icon label="Dismiss error" onClick={() => setError('')}>
-                <X />
-              </Icon>
-            )}
-          </div>
-        )}
-        <form
-          className="chat-compose"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void action('send')
-          }}
-        >
-          <textarea
-            ref={input}
-            aria-label="Message"
-            rows={2}
-            maxLength={8000}
-            value={draft}
-            readOnly={busy}
-            placeholder={thread ? 'Ask a follow-up…' : 'Describe what you want your factory to do…'}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                if (canSend) void action('send')
-              }
-            }}
-          />
-          <div className="chat-actions">
-            <ModelPicker
-              providers={providers ?? []}
-              provider={provider}
-              model={model}
-              effort={effort}
-              choose={remember}
-              disabled={busy || loading || !!pending}
-              locked={!!thread}
-              storageKey={storageKey}
-              refresh={() => setReload((n) => n + 1)}
-            />
-            {draft.length > 7500 && <small>{8000 - draft.length}</small>}
-            {pending ? (
-              <button
-                type="button"
-                className="chat-send"
-                aria-label="Stop"
-                title="Stop"
-                disabled={busy}
-                onClick={() => void action('cancel', pending)}
-              >
-                <Square fill="currentColor" />
-              </button>
-            ) : (
-              <button
-                type="submit"
-                className="chat-send"
-                aria-label="Send message"
-                title="Send message"
-                disabled={!canSend}
-              >
-                {busy ? <LoaderCircle className="spin" /> : <ArrowUp />}
-              </button>
-            )}
-          </div>
-        </form>
-        {(providerError || missing || (providers && !provider?.available)) && (
-          <div className="chat-setup">
-            <p>
-              {providerError ||
-                (missing
-                  ? 'This model is no longer listed on the host. Choose another model to send your message.'
-                  : provider?.detail) ||
-                'To get started, install Codex CLI and run codex login on the Factory host.'}
-            </p>
-            <button className="link" onClick={() => setReload((n) => n + 1)}>
-              Refresh providers
-            </button>
-            <button className="link" onClick={() => openCanvas(factory.id)}>
-              Open canvas
-            </button>
-          </div>
-        )}
-        {!thread && (
-          <div className="chat-ideas">
-            {ideas.map(({ icon: Idea, label, text }) => (
-              <button
-                key={label}
-                title={text}
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    draft.trim() &&
-                    draft !== text &&
-                    !window.confirm('Replace your unsent message with this example?')
-                  )
-                    return
-                  setDraft(text)
-                  input.current?.focus()
-                }}
-              >
-                <Idea />
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        <p className="chat-foot">
-          <LockKeyhole size={12} />
-          {thread
-            ? 'Start a new chat to switch providers. Follow-ups include recent messages and workspace context.'
-            : 'Your model receives your message and workspace context. History stays on this host.'}
-        </p>
-      </div>
-    </section>
+    </div>
   )
 }
 

@@ -27,7 +27,7 @@ Open the loopback URL printed by Factory, then create your owner account. The ex
 
 ## Start in Chat
 
-Choose a provider and model in the composer. Use your existing Codex CLI sign-in with ChatGPT, or [set up a local Ollama model](docs/chat-providers.md). Try “Build a podcast factory with an episode ideas board, an outline writer and a human review step.” Review the proposed changes, request a revision, then choose **Apply changes** and **Open canvas**. No model is required to edit the canvas directly.
+Choose a provider and model in the composer. Use your existing Codex CLI sign-in with ChatGPT, or [set up a local Ollama model](docs/chat-providers.md). Try “Build a podcast factory with an episode ideas board, an outline writer and a human review step.” Review the proposed changes, request a revision, then choose **Approve** and **Open canvas**. No model is required to edit the canvas directly.
 
 [![Chat proposing a podcast factory](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat-proposal.png)](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat.mp4)
 

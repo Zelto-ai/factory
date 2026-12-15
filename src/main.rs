@@ -236,7 +236,25 @@ async fn legacy() -> Result<(), Box<dyn std::error::Error>> {
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "image/svg+xml")],
-                    include_str!("../assets/icon.svg"),
+                    include_str!("../ui/public/assets/app-blue.svg"),
+                )
+            }),
+        )
+        .route(
+            "/factory-light.svg",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml")],
+                    include_str!("../ui/public/assets/factory-light.svg"),
+                )
+            }),
+        )
+        .route(
+            "/factory-dark.svg",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml")],
+                    include_str!("../ui/public/assets/factory-dark.svg"),
                 )
             }),
         )

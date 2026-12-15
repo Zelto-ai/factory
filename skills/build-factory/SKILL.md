@@ -1,9 +1,9 @@
 ---
 name: build-factory
-description: Create, edit and test Zelto Factory workspaces, agents, triggers and board handoffs using factory.yaml, the Factory CLI, MCP or the TypeScript SDK. Use for workflow definitions and operator tasks in Zelto Factory.
+description: Create, edit and test Factory workspaces, agents, triggers and board handoffs using factory.yaml, the Factory CLI, MCP or the TypeScript SDK. Use for workflow definitions and operator tasks in Factory.
 ---
 
-# Build a Zelto Factory
+# Build a Factory
 
 Read the current definition and inspect `factory plan --json` and `factory schema` or the MCP tools `factory_state` and `factory_schema`. In a source checkout, use `cargo build --locked` and the built `target/debug/factory` executable. Select a specific file with `--config PATH`. In an empty project, `factory init` writes a sample without replacing an existing file.
 

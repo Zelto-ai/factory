@@ -161,7 +161,7 @@ function render() {
   app.className = step < 0 ? 'closed' : ''
   app.innerHTML = `
     <nav>
-      <div class="brand"><img src="/icon.svg" alt="">Factory<div class="spacer"></div>${btn('hide-nav', 'close', 'Close menu', 'icon mobile')}</div>
+      <div class="brand"><img class="day" src="/factory-light.svg" alt="Factory"><img class="night" src="/factory-dark.svg" alt="Factory"><div class="spacer"></div>${btn('hide-nav', 'close', 'Close menu', 'icon mobile')}</div>
       <button data-action="history">${icon('runs')}Run history${pending ? `<span class="badge">${pending}</span>` : ''}</button>
       ${btn('sessions', 'sessions', 'Sessions', 'nav')}
       <div class="section">Pipelines${btn('create', 'plus', 'New pipeline')}</div>

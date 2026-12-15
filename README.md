@@ -1,10 +1,15 @@
-# Zelto Factory
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="ui/public/assets/factory-dark.svg">
+    <img alt="Factory" src="ui/public/assets/factory-light.svg" width="218">
+  </picture>
+</h1>
 
 Build teams of agents and people that pick up work from shared boards. You can draw a factory, edit its YAML in Git, or give a coding agent the tools to build it for you. The same Rust engine runs all three.
 
-[![The support factory on the canvas, with a spec agent between the inbox and the engineering board](https://raw.githubusercontent.com/Zelto-ai/factory/c05b01c19e3cc1cdae00af2ba0784c8ce738d711/canvas-home.png)](https://raw.githubusercontent.com/Zelto-ai/factory/c05b01c19e3cc1cdae00af2ba0784c8ce738d711/canvas.mp4)
+[![The Research factory on the canvas, from Topics through the Researcher to Approved briefs](https://raw.githubusercontent.com/Zelto-ai/factory/fc2fdacf9011682908dbba227cdcf7dc3909537b/gate-desktop.png)](https://raw.githubusercontent.com/Zelto-ai/factory/fc2fdacf9011682908dbba227cdcf7dc3909537b/gate-content.mp4)
 
-[Watch a ticket go through review](https://raw.githubusercontent.com/Zelto-ai/factory/c05b01c19e3cc1cdae00af2ba0784c8ce738d711/canvas.mp4) · [Read the definition](factory.yaml) · [Build a factory with an agent](docs/agents.md)
+[Watch a topic become a script](https://raw.githubusercontent.com/Zelto-ai/factory/fc2fdacf9011682908dbba227cdcf7dc3909537b/gate-content.mp4) · [Read the content starter](examples/content/factory.yaml) · [Build a factory with an agent](docs/agents.md)
 
 ## Try it on the canvas
 

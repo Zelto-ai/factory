@@ -95,16 +95,11 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
   }
   return (
     <header>
-      <h1 className="sr-only">{factory.name || workspace.name} · Zelto Factory</h1>
-      <div className="brand">
-        <svg viewBox="0 0 28 28" aria-hidden="true">
-          <path
-            fill="currentColor"
-            d="M2 8 14 2l12 6-12 6zM2 14l4-2 8 4 8-4 4 2-12 6zM2 20l4-2 8 4 8-4 4 2-12 6z"
-          />
-        </svg>
-        <span>Factory</span>
-      </div>
+      <h1 className="sr-only">{factory.name || workspace.name} · Factory</h1>
+      <picture className="brand">
+        <source media="(max-width: 880px)" srcSet="/assets/mark-dark.svg" />
+        <img src="/assets/factory-dark.svg" alt="Factory" />
+      </picture>
       <Icon aria-expanded={expanded} label="Toggle sidebar" onClick={toggle}>
         <PanelLeft />
       </Icon>

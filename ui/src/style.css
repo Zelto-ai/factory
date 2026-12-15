@@ -247,17 +247,15 @@ header {
   z-index: 9;
 }
 .brand {
-  font-size: 19px;
-  font-weight: 670;
-  letter-spacing: -0.06em;
+  flex: none;
   margin-right: 8px;
   padding-right: 20px;
   border-right: 1px solid var(--edge);
 }
-.brand svg {
-  color: #93cbff;
-  width: 27px;
-  height: 27px;
+.brand img {
+  display: block;
+  width: 105px;
+  height: auto;
 }
 .workspace {
   position: relative;
@@ -304,7 +302,7 @@ header {
   flex: none;
   font-size: 13px;
   color: #c9e6ff;
-  background: linear-gradient(140deg, #4079c3, #2254a1);
+  background: #235ca7;
   border-radius: 6px;
 }
 .slash {
@@ -537,7 +535,7 @@ button.search {
   overflow: hidden;
   flex: 1;
   min-width: 0;
-  background: radial-gradient(ellipse at 42% 38%, #144b95, #0d397b 77%, #0d3572);
+  background: #144b95;
 }
 .canvas .react-flow {
   --xy-attribution-background-color: transparent;
@@ -722,7 +720,7 @@ button.search {
 .board-node {
   width: 224px;
   height: 124px;
-  background: linear-gradient(#164887, #0e356b);
+  background: #103b76;
   border: 1.5px solid #b4d6ffab;
   border-radius: 12px;
   box-shadow:
@@ -919,7 +917,7 @@ button.search {
   width: 96px;
   height: 96px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at 35% 35%, #186694, #123868 75%);
+  background: #103963;
   border: 1px solid #85dac982;
   color: #86f8cf;
   box-shadow: inset 0 2px 5px #dffbff23;
@@ -1071,7 +1069,7 @@ button.play-agent svg {
   width: 210px;
   padding: 20px 18px 17px;
   color: #443314;
-  background: linear-gradient(155deg, #fff3b7, #ffdf88);
+  background: #ffe79f;
   box-shadow:
     0 2px 4px #001b4050,
     0 9px 16px #0012362d;
@@ -1634,8 +1632,8 @@ pre {
   .top-links .icon {
     display: flex;
   }
-  .brand span {
-    display: none;
+  .brand img {
+    width: 26px;
   }
   .brand {
     padding: 0;
@@ -1674,7 +1672,9 @@ pre {
   header {
     padding: 0 8px;
   }
-  .brand,
+  .brand img {
+    width: 21px;
+  }
   .slash,
   .factory-title > svg,
   .workspace > button > span:nth-child(2),

@@ -176,10 +176,15 @@ nav {
   margin-bottom: 18px;
 }
 .brand img {
-  width: 27px;
+  width: 108px;
+  height: auto;
 }
-[data-mode='dark'] .brand img {
-  filter: invert(1);
+.brand .night,
+[data-mode='dark'] .brand .day {
+  display: none;
+}
+[data-mode='dark'] .brand .night {
+  display: block;
 }
 nav button {
   width: 100%;

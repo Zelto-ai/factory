@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::{io::Write, path::PathBuf};
 
 #[derive(Parser)]
-#[command(version, about = "Zelto Factory • Build and run workspaces of agents")]
+#[command(version, about = "Factory • Build and run workspaces of agents")]
 struct Cli {
     /// Path to a versioned factory definition
     #[arg(

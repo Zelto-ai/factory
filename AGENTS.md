@@ -1,4 +1,4 @@
-# Working on Zelto Factory
+# Working on Factory
 
 Read [VISION.md](VISION.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [SPEC.md](SPEC.md). Treat the README as the current feature inventory.
 

@@ -18,7 +18,8 @@ import { Diagnostics } from './Diagnostics'
 import { DefinitionPanel } from './DefinitionPanel'
 import { AgentPanel } from './AgentPanel'
 import { BoardTriggers } from './BoardTriggers'
-import type { Board, Factory, Named } from './api'
+import { request, type Board, type Factory, type Named, type Template, type Workspace } from './api'
+import { describe } from './store'
 import { Icon, Inspector, Submit } from './controls'
 import { shortcut, useEditor, type Panel } from './editor'
 import {
@@ -56,12 +57,30 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   const id = panel.kind === 'rename' ? panel.id : (newId ?? uniqueId(name, list, panel.item))
   const title = (panel.kind === 'create' ? 'New ' : 'Rename ') + panel.item
   const available = workspace.boards.filter((b) => !graph.nodes.has(boardKey(b.id)))
-  const edited = name !== initial || newId !== undefined
+  const [template, setTemplate] = useState<Template | 'blank'>('blank')
+  const [starter, setStarter] = useState<Workspace>()
+  const [error, setError] = useState('')
+  const edited = name !== initial || newId !== undefined || template !== 'blank'
+  useEffect(() => {
+    if (template === 'blank') return
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
+    request<{ workspace: Workspace }>({ action: 'template', template }, signal)
+      .then(({ workspace }) => {
+        if (!controller.signal.aborted) setStarter(workspace)
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted) setError(describe(reason))
+      })
+    return () => controller.abort()
+  }, [template])
+  const unavailable = template !== 'blank' && !starter
   useEffect(() => {
     dirty(edited)
     return () => dirty(false)
   }, [dirty, edited])
   async function submit(existing?: Board) {
+    if (unavailable) return
     const point = panel.kind === 'create' && panel.at ? panel.at : nextPosition()
     const label = name.trim()
     const item = panel.item
@@ -75,7 +94,8 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
               : ws.boards.find((b) => b.id === panel.id)
         if (target) target.name = label
       } else if (item === 'workspace') {
-        config.workspaces.push({ name: label, id, boards: [], factories: [newFactory('main', 'Main')] })
+        const source = starter ?? { boards: [], factories: [newFactory('main', 'Main')] }
+        config.workspaces.push({ ...source, id, name: label })
       } else if (item === 'factory') {
         ws.factories.push(newFactory(id, label))
       } else if (item === 'board') {
@@ -102,7 +122,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
     if (!ok) return
     dirty(false)
     if (panel.kind === 'rename') open(panel.item === 'board' ? { kind: 'board', id } : undefined)
-    else if (item === 'workspace') navigate(id, 'main')
+    else if (item === 'workspace') navigate(id, starter?.factories[0]?.id ?? 'main')
     else if (item === 'factory') navigate(workspace.id, id)
     else {
       const key = existing?.id || id
@@ -138,7 +158,39 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
               <small>Use lowercase letters, numbers, underscores and hyphens.</small>
             </label>
           )}
-          <Submit disabled={!name.trim() || name === initial}>
+          {panel.kind === 'create' && panel.item === 'workspace' && (
+            <>
+              <label>
+                Start with
+                <select
+                  value={template}
+                  onChange={(e) => {
+                    setStarter(undefined)
+                    setError('')
+                    setTemplate(e.target.value as Template | 'blank')
+                  }}
+                >
+                  <option value="blank">Blank</option>
+                  <option value="content">Content</option>
+                  <option value="support">Support</option>
+                </select>
+              </label>
+              {error ? (
+                <div role="alert" className="error">
+                  {error}
+                </div>
+              ) : (
+                <p role="status">
+                  {template === 'blank'
+                    ? 'One empty factory. Add your own boards and agents.'
+                    : starter
+                      ? starter.factories.map((f) => f.name).join(' → ')
+                      : 'Loading starter…'}
+                </p>
+              )}
+            </>
+          )}
+          <Submit disabled={!name.trim() || name === initial || unavailable}>
             {panel.kind === 'create' ? 'Create ' + panel.item : 'Save name'}
           </Submit>
         </section>

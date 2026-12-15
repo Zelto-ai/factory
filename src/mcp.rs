@@ -23,6 +23,9 @@ fn description(name: &str) -> &'static str {
         "doctor" => {
             "Check workspace readiness, trigger setup and outstanding work without running agents or returning secrets."
         }
+        "template" => {
+            "Read a standalone starter workspace without saving. Choose a unique workspace ID before adding it to your config with factory_save."
+        }
         "schema" => "Read the portable Factory JSON Schema.",
         "validate" => "Check a proposed definition without saving or running it.",
         "save" => {
@@ -63,7 +66,13 @@ fn tools(read_only: bool) -> Vec<Tool> {
             if read_only
                 && !matches!(
                     name,
-                    "state" | "doctor" | "schema" | "validate" | "preview" | "simulate"
+                    "state"
+                        | "doctor"
+                        | "template"
+                        | "schema"
+                        | "validate"
+                        | "preview"
+                        | "simulate"
                 )
             {
                 return None;
@@ -141,11 +150,24 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 16);
-    assert_eq!(tools(true).len(), 6);
+    assert_eq!(all.len(), 17);
+    assert_eq!(tools(true).len(), 7);
     for tool in all {
         assert_eq!(tool.input_schema["type"], "object");
         assert!(tool.input_schema["properties"].get("action").is_none());
         assert!(!tool.input_schema.contains_key("$ref"));
     }
+}
+
+#[test]
+fn template_is_read_only_and_lists_supported_starters() {
+    let tool = tools(true)
+        .into_iter()
+        .find(|tool| tool.name == "factory_template")
+        .unwrap();
+    assert_eq!(tool.input_schema["required"], json!(["template"]));
+    assert_eq!(
+        tool.input_schema["properties"]["template"]["enum"],
+        json!(["support", "content"])
+    );
 }

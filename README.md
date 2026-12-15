@@ -27,6 +27,10 @@ Press **⌘K** or **Ctrl+K** for commands. Use **B** for boards, **A** for agent
 
 The binary embeds the Vite assets at compile time. Rebuild the UI and then Cargo after editing the canvas. To use hot reload, leave the Rust server on port 4141 and run `npm run dev` inside `ui/`.
 
+## Start a content factory
+
+Choose **Content** when creating a workspace, or run `factory init --template content` in an empty directory. [Turn notes into a short video script](examples/content/README.md) with separate reviews for the brief and script. Both agents use mock templates until you configure a provider.
+
 ## Run headlessly
 
 Rust alone builds the CLI, workers, API and stdio MCP server. Use an isolated copy of the starter to experiment without changing the repository.

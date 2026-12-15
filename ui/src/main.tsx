@@ -166,7 +166,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
         (panel?.kind === 'board' ||
           panel?.kind === 'agent' ||
           panel?.kind === 'wire' ||
-          panel?.kind === 'create')
+          (panel?.kind === 'create' && panel.item !== 'workspace'))
       ) {
         for (const [key, p] of Object.entries(graph.locations)) {
           if (!key.startsWith('annotation:') && !f.layout?.positions?.[key]) position(f, key, p)

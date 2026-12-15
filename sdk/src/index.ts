@@ -10,6 +10,7 @@ import type {
   State,
   Task,
   TaskRef,
+  Template,
   WorkspaceInput,
 } from "./types.js";
 
@@ -168,6 +169,11 @@ export class Factory {
     const draft = structuredClone(base);
     await change(draft);
     return this.save(base, draft);
+  }
+
+  /** Fetch a starter workspace for inspection or customization without saving it. */
+  async template(template: Template) {
+    return (await this.command({ action: "template", template })).workspace;
   }
 
   async createWorkspace(workspace: WorkspaceInput) {

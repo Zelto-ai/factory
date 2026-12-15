@@ -2,7 +2,7 @@ use clap::{Parser, Subcommand};
 use factory::{
     model::{Config, Workspace, render},
     runtime::{Status, Task},
-    service::{Action, Service},
+    service::{Action, Service, Template},
     triggers,
 };
 use serde_json::{Value, json};
@@ -34,7 +34,7 @@ enum Command {
     Legacy,
     /// Serve Factory tools over MCP stdio (use serve separately for background workers)
     Mcp {
-        /// Expose only state, schema, diagnostics, validation, preview and simulation
+        /// Expose only state, schema, templates, diagnostics, validation, preview and simulation
         #[arg(long)]
         read_only: bool,
     },
@@ -87,7 +87,13 @@ enum Command {
     #[command(name = "command")]
     Dispatch,
     /// Write a starter definition without overwriting existing work
-    Init,
+    Init {
+        /// Starter project to write
+        #[arg(long, value_enum, default_value = "support")]
+        template: Template,
+    },
+    /// Print a standalone starter workspace as YAML or use --json for the API response
+    Template { template: Template },
     /// Check IDs, shared boards, routes, triggers and cycles
     Validate,
     /// Describe each agent and the boards it reads and writes
@@ -163,10 +169,24 @@ async fn execute(cli: &Cli) -> Output {
                 serde_json::from_reader(std::io::stdin().lock()).map_err(|e| e.to_string())?;
             return Ok((Service::execute_at(&cli.config, action)?, String::new()));
         }
-        Command::Init => {
+        Command::Template { template } => {
+            let report = Service::execute_at(
+                &cli.config,
+                Action::Template {
+                    template: *template,
+                },
+            )?;
+            let plain = if cli.json {
+                String::new()
+            } else {
+                serde_yaml_ng::to_string(&report["workspace"]).map_err(|e| e.to_string())?
+            };
+            return Ok((report, plain));
+        }
+        Command::Init { template } => {
             let mut f = std::fs::File::create_new(&cli.config)
                 .map_err(|e| format!("{}: {e}", cli.config.display()))?;
-            f.write_all(include_bytes!("../examples/support/factory.yaml"))
+            f.write_all(template.definition())
                 .map_err(|e| e.to_string())?;
             return Ok((
                 json!({"path":cli.config}),

@@ -37,14 +37,25 @@ export function WorkspacePage({
   initialName: string
   finish: (workspace: string, factory?: string, team?: boolean) => void
 }) {
-  const { workspace, factory, snapshot, busy, save, dirty, notice, offline, dismiss, openSettings } =
-    useEditor()
+  const {
+    workspace,
+    factory,
+    snapshot,
+    busy,
+    save,
+    dirty,
+    notice,
+    notify,
+    offline,
+    dismiss,
+    openSettings,
+  } = useEditor()
   const { user, local } = useAuth()
   const creating = mode === 'new'
   const definition = mode === 'definition'
   const settings = mode === 'settings' || mode === 'members' || definition
-  const [base] = useState(snapshot.config)
-  const [original] = useState(workspace)
+  const [base, setBase] = useState(snapshot.config)
+  const original = base.workspaces.find((w) => w.id === workspace.id) ?? workspace
   const [name, setName] = useState(creating ? initialName : workspace.name)
   const [manualId, setManualId] = useState<string>()
   const id = creating ? (manualId ?? uniqueId(name, base.workspaces, 'workspace')) : workspace.id
@@ -112,7 +123,12 @@ export function WorkspacePage({
       if (await save(config, 'edit', base)) {
         dirty(false)
         const current = config.workspaces.find((w) => w.id === id)!
-        finish(id, creating ? current.factories[0]?.id : factory.id, creating && !local)
+        if (creating) finish(id, current.factories[0]?.id, !local)
+        else {
+          setBase(config)
+          setName(current.name)
+          notify('Workspace settings saved')
+        }
       }
     } catch (reason) {
       setError(describe(reason))
@@ -296,7 +312,7 @@ export function WorkspacePage({
                     disabled={disabled || duplicate || !name.trim() || (!creating && !changed)}
                   >
                     {creating ? (profile ? 'Continue' : 'Create workspace') : 'Save changes'}
-                    <ArrowRight />
+                    {creating && <ArrowRight />}
                   </button>
                 </div>
               </form>

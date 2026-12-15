@@ -155,6 +155,19 @@
   height: 32px;
   background: #132542;
 }
+.channel-sidebar .room-search {
+  width: auto;
+  margin: 0 4px 7px;
+}
+.channel-sidebar .room-search input {
+  background: #0a1930;
+  font-size: 13px;
+}
+.channel-sidebar .no-channels {
+  color: var(--soft);
+  margin: 8px 10px;
+  font-size: 13px;
+}
 .room-tabs {
   gap: 15px;
   padding: 0 20px;

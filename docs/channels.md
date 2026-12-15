@@ -1,12 +1,18 @@
 # Review work in Channels
 
-Open **Channels** in the workspace sidebar. Select a channel on the left to read the conversation. Use the bottom composer to post text or an image. Press Enter to send or Shift+Enter for a new line. Hover or focus a message to reply in its thread, react, follow, label, pin or edit. Select **Tasks** to see that channel’s work. A message can link to a task without creating or approving it.
+Open **Channels** and click **+** beside the channel list. A workspace can have channels before it has any factories. To use a channel in a factory, open **Factories** and drag its board from the sidebar onto the canvas.
+
+Use **Find a channel** to filter by name or ID, with or without a leading `#`. Press Enter to open a single match or Escape to clear the search. **Search messages** searches inside the open channel.
+
+[Watch channel creation and search on desktop and mobile](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/channel-start.mp4)
+
+Select a channel on the left to read the conversation. Use the bottom composer to post text or an image. Press Enter to send or Shift+Enter for a new line. Hover or focus a message to reply in its thread, react, follow, label, pin or edit. Select **Tasks** to see that channel’s work. A message can link to a task without creating or approving it.
 
 The gear opens channel settings. Owners can configure [sync](board-sync.md) and open the [native Vercel Board inspector](board-inspector.md) from the sidebar. Factory discussions are local to this project. Mentions are highlighted text, without automatic notifications. The inspector operates on the selected Board using your Vercel identity. Opening it leaves the local discussion history separate.
 
 ## Pick up work
 
- **Available** lists unclaimed reviews and manual questions from every factory in the workspace. Choose **Pick up** to reserve an item. **Assigned to me** shows your claims and work that someone assigned to you. **Team** shows who holds the rest. Select a task to read it, release it or decide it. A release returns an item to Available. **Approve and release** accepts the edited text and lets the channel deliver it.
+**Available** lists unclaimed reviews and manual questions from every factory in the workspace. Choose **Pick up** to reserve an item. **Assigned to me** shows your claims and work that someone assigned to you. **Team** shows who holds the rest. Select a task to read it, release it or decide it. A release returns an item to Available. **Approve and release** accepts the edited text and lets the channel deliver it.
 
 Choose **All channels**, **Subscribed** or one board in the filter. In the task views, select a board under **Workspace channels** to follow it or change the review setting. You can also click the board on a canvas and open **Reviews**. Owners and admins can subscribe teammates, assign items to editors and release stuck claims. Subscriptions are personal filters. They do not grant access, claim work or send notifications. Viewers can follow work but cannot take it. Workspaces with host commands restrict execution and decisions to the installation owner.
 

@@ -2,16 +2,18 @@
 
 Factory runs as one native executable with the browser editor, CLI, MCP server, SQLite and starter projects embedded. The optional integrations and SDK are separate packages.
 
+Already have a verified archive? Skip to [unpacking the binary](#use-a-ci-archive).
+
 ## Build from GitHub on macOS or Linux
 
 Use stable Rust with Cargo, Node.js 24 with npm, Git and a C compiler. On macOS, install the Xcode Command Line Tools. On Ubuntu, install the build-essential package. The build uses the repository’s npm and Cargo lockfiles.
 
 ```sh
-git clone --depth 1 --branch stack/33-permissions https://github.com/Zelto-ai/factory.git factory-src &&
+git clone --depth 1 --branch stack/34-first-run https://github.com/Zelto-ai/factory.git factory-src &&
   (cd factory-src && ./scripts/install.sh)
 ```
 
-This command uses the preview branch. To choose another revision, replace `stack/33-permissions` with the desired tag or branch. The installer builds the editor before compiling Rust. A plain Cargo Git install skips the editor. The default destination is `$HOME/.cargo/bin/factory`, or `$CARGO_HOME/bin/factory` if you set Cargo’s home. To choose a different directory, run `./scripts/install.sh --bin-dir "$HOME/.local/bin"`. The installer leaves shell profiles alone and refuses to replace an existing executable unless you pass `--force`.
+This command uses the preview branch. To choose another revision, replace `stack/34-first-run` with the desired tag or branch. The installer builds the editor before compiling Rust. A plain Cargo Git install skips the editor. The default destination is `$HOME/.cargo/bin/factory`, or `$CARGO_HOME/bin/factory` if you set Cargo’s home. To choose a different directory, run `./scripts/install.sh --bin-dir "$HOME/.local/bin"`. The installer leaves shell profiles alone and refuses to replace an existing executable unless you pass `--force`.
 
 If your shell cannot find the command, use the full path printed by the installer or add the chosen directory to your shell’s PATH. For the default installation, run this in the current shell.
 
@@ -22,7 +24,7 @@ factory --version
 
 ## Choose a chat provider
 
-The owner lands in Chat. To use a ChatGPT subscription, install the Codex CLI and run `codex login` on the Factory machine. Choose ChatGPT during sign-in. Alternatively, [enable local Ollama](chat-providers.md). Select **Canvas** to work without a model. Invited members open the canvas directly.
+The owner lands in Chat. To use a ChatGPT subscription, install the Codex CLI and run `codex login` on the Factory machine. Choose ChatGPT during sign-in. You can also [enable Claude Code on your personal machine](https://github.com/Zelto-ai/factory/blob/stack/34-first-run/docs/chat-providers.md#use-claude-code-on-your-personal-machine) or [use local Ollama](https://github.com/Zelto-ai/factory/blob/stack/34-first-run/docs/chat-providers.md#use-ollama-locally). Select **Factories** to work without a model. Invited members open the canvas directly.
 
 ## Start a project
 
@@ -32,7 +34,7 @@ Keep each project in its own directory, separate from the source checkout.
 mkdir my-factory && cd my-factory && factory init && factory serve
 ```
 
-Open [127.0.0.1:4141](http://127.0.0.1:4141) and create the owner account. The starter uses mock agents. To start with a scriptwriting workflow instead, use `factory init --template content` in an empty directory. Stop the server with Ctrl+C. To reopen a project, run `factory serve` from its directory.
+Open [127.0.0.1:4141](http://127.0.0.1:4141) and create the owner account. The starter uses mock agents. To start with a scriptwriting workflow instead, use `factory init --template content` in an empty directory. With the content starter, choose **Factories → Research** and [walk through both channel reviews](https://github.com/Zelto-ai/factory/blob/stack/34-first-run/examples/content/README.md#in-the-editor). Stop the server with Ctrl+C. To reopen a project, run `factory serve` from its directory.
 
 Keep the local `.factory/` directory private. It holds accounts and task history. The CLI and MCP tools use your operating system’s file access. Give only trusted callers access to the project directory.
 
@@ -56,6 +58,19 @@ cd factory-v*-*/
 ```
 
 Use that executable by its full path or copy it into a directory on PATH. The archive contains this guide, the project license and dependency notices. You can run the extracted binary without installing Rust or Node.js.
+
+### Try the bundled content starter offline
+
+From the extracted directory, use a new project directory. These commands leave your PATH and any existing projects alone.
+
+```sh
+binary="$PWD/factory"
+mkdir ../my-content && cd ../my-content && "$binary" init --template content && "$binary" serve
+```
+
+Open the printed address, create the owner account and choose **Factories → Research**. Add a task to **Topics**. In **Channels → Available**, pick up the brief and open it under **Assigned to me**. Replace the template with your brief and choose **Approve and release**. Repeat for the script. Look under **Factories → Script → Ready to record** for the queued result. No model or external account is required.
+
+Stop with Ctrl+C. To restart from inside `my-content`, run `"$binary" serve` in the same shell. In another shell, set `binary` to the absolute path of the extracted executable first.
 
 ## Update or remove
 

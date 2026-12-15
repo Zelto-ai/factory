@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build a Zelto Factory"
+  short_description: "Create and test headless Zelto factories"
+  default_prompt: "Use $build-factory to turn a support workflow into a tested Zelto Factory definition."

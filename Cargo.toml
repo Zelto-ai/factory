@@ -21,3 +21,4 @@ clap = { version = "4", features = ["derive", "env"] }
 serde_yaml_ng = "0.10"
 schemars = "1"
 tempfile = "3"
+rmcp = {version="3.14", default-features=false, features=["server","transport-io"]}

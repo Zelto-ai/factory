@@ -85,3 +85,7 @@ The visual handoffs and human checkpoints were inspired by Agustin Suarez's [Fac
 ## Vercel Board
 
 The optional [Board bridge](integrations/vercel-board/README.md) claims text tasks from a Vercel Board channel, waits through Factory reviews and posts results to explicitly mapped output channels. Test the complete round trip locally with `cargo build --locked`, then `npm ci && npm test && npm run smoke` from `integrations/vercel-board` using Node 24. The Rust engine continues to own local task state.
+
+## Build from code or an agent
+
+Connect the [MCP stdio server](docs/agents.md) with `factory mcp --read-only`, use the [build-factory skill](skills/build-factory/SKILL.md) or create workspaces programmatically with the [Zelto Factory TypeScript SDK](sdk/README.md). The SDK is distributed here as source. Run `npm pack` in the SDK directory to use it locally.

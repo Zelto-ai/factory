@@ -1,0 +1,98 @@
+# Zelto Factory SDK
+
+Use `@zelto/factory` from a developer tool or a coding agent. The SDK sends typed commands to a running Factory server. Rust owns validation, routing, task history and review decisions. The package uses native `fetch` and has no runtime dependencies.
+
+## Try it locally
+
+Use Node.js 22.18+ and stable Rust. From the repository root, launch a disposable server in one terminal.
+
+```sh
+cargo build --locked
+demo=$(mktemp -d)
+target/debug/factory --config "$demo/factory.yaml" init
+target/debug/factory --config "$demo/factory.yaml" serve
+```
+
+In a second terminal, run these commands from the repository root.
+
+```sh
+cd sdk
+npm ci
+npm run example
+```
+
+The example creates a new workspace in the server's configuration, runs two mock agents, approves an edited sample spec and prints the engineering result. Each invocation adds a workspace. To select another local server, pass its URL after `--` as in `npm run example -- http://127.0.0.1:4242`.
+
+For a separate ESM project, run `npm pack` inside `sdk/` and install the resulting tarball with `npm install /path/to/zelto-factory-0.1.0.tgz`. The default server is `http://127.0.0.1:4141`. Only connect to a trusted local server. A client can edit every workspace served by that process.
+
+## Build a factory
+
+Start with an unused workspace ID. The server rejects duplicate IDs. A workspace owns its boards, so additional factories in the same workspace can watch `specs` without a direct reference to `support`.
+
+```ts
+import { Factory } from "@zelto/factory";
+
+const client = new Factory();
+await client.createWorkspace({ id: "pilot", name: "Pilot" });
+const pilot = client.workspace("pilot");
+await pilot.createBoard({ id: "inbox", name: "Support inbox" });
+await pilot.createBoard({ id: "specs", name: "Approved specs" });
+await pilot.createFactory({ id: "support", name: "Support" });
+await pilot.createAgent("support", {
+  id: "writer",
+  name: "Spec writer",
+  instructions: "Investigate {{input}}",
+  watches: ["inbox"],
+  outputs: ["specs"],
+  approval: true,
+  triggers: [
+    { id: "daily", kind: "schedule", cron: "0 9 * * 1-5",
+      timezone: "America/Los_Angeles", task: "Review new tickets", enabled: false },
+    { id: "ticket", kind: "webhook", secret_env: "FACTORY_HOOK_TICKET", enabled: false },
+  ],
+});
+```
+
+Each helper reads the current definition and saves one edit. Await them in order. To make several changes atomically, supply nested factories, agents and boards to `createWorkspace` or mutate a draft in `client.edit`. Use the environment variable name in a trigger and set its secret separately on the server.
+
+```ts
+await client.edit((draft) => {
+  const workspace = draft.workspaces.find((w) => w.id === "pilot");
+  if (!workspace) throw Error("Missing pilot workspace");
+  workspace.name = "Support pilot";
+  workspace.boards?.push({ id: "archive", name: "Archive" });
+});
+```
+
+If another editor saves first, Factory rejects the stale edit. Reload the definition and reconcile the change. The SDK never replays a write automatically.
+
+## Submit, inspect and review
+
+```ts
+console.log(await pilot.simulate("writer", "a blank CSV export"));
+const ticket = await pilot.enqueue("inbox", "a blank CSV export", { key: "ticket-42" });
+const draft = await client.waitFor(ticket);
+if (draft.status === "review") {
+  console.log(draft.output);
+  // Keep this exact revision until a reviewer decides.
+}
+```
+
+After a reviewer approves, pass the reviewed revision to `client.approve(draft, editedText)`. Use `client.changes(draft, feedback)` to request another revision. A stale approval fails even if the task has already returned to review. Use `client.reject(draft, reason)` to close the task without delivering any work.
+
+- `pilot.run("writer", input, { key })` targets one worker directly. `enqueue` lets one eligible worker claim a board task. Reuse the same 1–512 byte key only for retries of that submission to the same destination.
+- `client.waitFor(task)` polls until a human needs to act or the task completes, fails or is rejected. Check `status` and `error` explicitly. Set `until`, `timeoutMs`, `intervalMs` or `signal` as needed. The default deadline is 30 seconds. Cancelling a wait leaves execution unchanged.
+- `pilot.tasks("specs")` lists tasks on the destination board. Match `parent` to the original task ID. A board without a watcher keeps tasks queued.
+- `client.answer(task, text)` supplies a manual worker's result. Check for external effects before calling `client.retry(failedTask)`.
+- `pilot.pause()` and `pilot.resume()` control new claims. Existing workers can finish.
+- `client.state()`, `client.schema()`, `client.validate(config)`, `client.save(base, draft)` and `client.preview(cron, timezone)` expose configuration and scheduling. `client.command(...)` accepts any typed v1 action.
+- HTTP errors throw `FactoryError` with the server's message and HTTP status. Local lookup errors use status zero. Transport errors and aborts retain the native fetch error.
+
+## Verify
+
+```sh
+npm test
+npm run test:live
+```
+
+The live test launches `../target/debug/factory` on a random loopback port with its own temporary definition, runs the example and exercises every operator action. Override the binary path with `FACTORY_BIN`.

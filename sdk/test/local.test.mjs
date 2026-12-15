@@ -1,0 +1,104 @@
+import { strict as assert } from "node:assert";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import test from "node:test";
+import { Factory } from "@zelto/factory";
+import { support } from "../examples/support.ts";
+
+async function server(t) {
+  const cwd = await mkdtemp(join(tmpdir(), "factory-sdk-"));
+  await writeFile(
+    join(cwd, "factory.yaml"),
+    "version: 1\nworkspaces: [{id: test, name: Test}]\n",
+  );
+  const bin = resolve(process.env.FACTORY_BIN ?? "../target/debug/factory");
+  const child = spawn(bin, ["serve", "--port", "0"], {
+    cwd,
+    env: { PATH: process.env.PATH },
+  });
+  const closed = once(child, "close");
+  t.after(async () => {
+    child.kill();
+    await closed.catch(() => {});
+    await rm(cwd, { recursive: true, force: true });
+  });
+  const stderr = createInterface({ input: child.stderr });
+  const [line] = await Promise.race([
+    once(stderr, "line"),
+    closed.then(() => {
+      throw Error("Factory exited before startup");
+    }),
+  ]);
+  const url = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+  assert.ok(url, line);
+  return new Factory({ baseUrl: url });
+}
+
+test(
+  "compiled SDK operates real Rust workers on an isolated configuration",
+  { timeout: 25_000 },
+  async (t) => {
+    const client = await server(t);
+    const { config } = await client.state();
+    assert.deepEqual(await client.validate(config), { valid: true });
+    assert.equal((await client.schema()).title, "Config");
+    assert.equal(
+      (await client.preview("0 9 * * 1-5", "America/Los_Angeles")).length,
+      5,
+    );
+    const result = await support(client);
+    assert.match(result.output, /Safari/);
+    assert.equal(result.factory, "engineering");
+    await assert.rejects(client.save(config, config), /changed on disk/);
+
+    const test = client.workspace("test");
+    assert.deepEqual(await test.pause(), { paused: true });
+    await test.createBoard({ id: "inbox", name: "Inbox" });
+    await test.createFactory({ id: "auth", name: "Authentication" });
+    const agent = await test.createAgent("auth", {
+      id: "reviewer",
+      name: "Reviewer",
+      provider: "manual",
+      watches: ["inbox"],
+      instructions: "Review {{input}}",
+      approval: true,
+      triggers: [
+        { kind: "schedule", id: "daily", cron: "0 8 * * *", enabled: false },
+      ],
+    });
+    assert.equal(agent.triggers[0].timezone, "UTC");
+    assert.equal(await test.simulate("reviewer", "sample"), "Review sample");
+    const queued = await test.enqueue("inbox", "A", { key: "case-42" });
+    assert.equal(
+      (await test.enqueue("inbox", "A", { key: "case-42" })).id,
+      queued.id,
+    );
+    assert.equal((await test.tasks()).length, 1);
+    assert.deepEqual(await test.resume(), { paused: false });
+    const pending = await client.waitFor(queued);
+    assert.equal(pending.status, "answer");
+    const first = await client.answer(pending, "First draft");
+    const changes = await client.changes(first, "Please revise");
+    const next = await client.waitFor(changes);
+    const final = await client.answer(next, "Updated");
+    await assert.rejects(client.approve(first), /Task has changed/);
+    assert.equal((await client.reject(final)).status, "rejected");
+    await test.createAgent("auth", {
+      id: "missing",
+      name: "Missing",
+      provider: "unavailable",
+      instructions: "noop",
+    });
+    const failed = await client.waitFor(
+      await test.run("missing", "Test failure"),
+    );
+    assert.equal(failed.status, "failed");
+    const retried = await client.waitFor(await client.retry(failed));
+    assert.equal(retried.attempt, 2);
+    assert.equal(retried.status, "failed");
+  },
+);

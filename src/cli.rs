@@ -131,8 +131,14 @@ enum Command {
     Validate,
     /// Describe each agent and the boards it reads and writes
     Plan,
-    /// Print a read-only MCP configuration for this project
-    Connect,
+    /// Print MCP JSON or install the skill and MCP for a named client
+    Connect {
+        #[arg(value_enum)]
+        client: Option<factory::service::agent_install::Client>,
+        /// Allow edits, live runs and approvals across this entire project
+        #[arg(long, requires = "client")]
+        write: bool,
+    },
     /// Generate JSON Schema for editors and coding agents
     Schema,
     /// Forecast five runs of a five-field cron expression
@@ -204,7 +210,25 @@ async fn execute(cli: &Cli) -> Output {
                 .await?;
             return Ok((json!({"stopped":true}), "Stopped.".into()));
         }
-        Command::Connect => {
+        Command::Connect { client, write } => {
+            if let Some(client) = client {
+                let report = Service::execute_at(
+                    &cli.config,
+                    Action::InstallAgent {
+                        client: *client,
+                        write: *write,
+                    },
+                )?;
+                let summary = if report["registered"] == true {
+                    "Installed the Factory skill and verified MCP. Start a new chat to use Factory."
+                        .into()
+                } else {
+                    format!(
+                        "Installed the Factory skill. Ask T3 Code to register this project server with t3_mcp_server_update:\n{report}"
+                    )
+                };
+                return Ok((report, summary));
+            }
             return Ok((
                 Service::execute_at(&cli.config, Action::Connection)?,
                 String::new(),

@@ -67,7 +67,14 @@ async fn command(
 ) -> Result<Json<Value>, ApiError> {
     let user = accounts.require(&headers)?;
     let Json(action) = body.map_err(|e| (e.status(), Json(json!({"error":e.body_text()}))))?;
-    app.execute_as(&user, action).map(Json).map_err(|e| {
+    let result = if matches!(action, Action::InstallAgent { .. }) {
+        tokio::task::spawn_blocking(move || app.execute_as(&user, action))
+            .await
+            .map_err(|_| bad("Setup interrupted.".into()))?
+    } else {
+        app.execute_as(&user, action)
+    };
+    result.map(Json).map_err(|e| {
         if e.starts_with("Forbidden") {
             (StatusCode::FORBIDDEN, Json(json!({"error":e})))
         } else {

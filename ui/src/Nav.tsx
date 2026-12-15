@@ -290,12 +290,16 @@ export function Sidebar({ hide }: { hide: () => void }) {
       </div>
       <button
         aria-label="Connect your agent"
+        title="Connect your agent (?)"
         className="nav-item help-link"
         onClick={() => open({ kind: 'help' })}
       >
-        <PlugZap />
+        <div className="client-logos" aria-hidden="true">
+          {['codex', 'claude', 't3'].map((id) => (
+            <img key={id} alt="" src={`/assets/client-${id}.png`} />
+          ))}
+        </div>
         <span>Connect your agent</span>
-        <kbd>?</kbd>
       </button>
     </nav>
   )

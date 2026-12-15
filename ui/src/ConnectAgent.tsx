@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Cable, Check, Copy, PlugZap, X } from 'lucide-react'
+import { Download, Cable, Check, Copy, PlugZap, X } from 'lucide-react'
 import { request } from './api'
 import { useAuth } from './Auth'
 import { Icon, Toggle } from './controls'
@@ -16,11 +16,23 @@ function quote(value: string) {
 export function setupText(profile: Profile, client: Client, write: boolean) {
   const [name, server] = Object.entries(profile.mcpServers)[0]
   const args = server.args.filter((arg) => !write || arg !== '--read-only')
-  if (client === 'T3 Code')
-    return `Use t3_mcp_server_update to add this MCP server to the current T3 Code project only. Keep other servers unchanged. Confirm with t3_mcp_servers_read.\n${JSON.stringify({ name, server: { command: server.command, args } }, null, 2)}`
+  if (client === 'T3 Code') {
+    const command = [
+      server.command,
+      'connect',
+      't3',
+      '--config',
+      server.args[2],
+      '--json',
+      ...(write ? ['--write'] : []),
+    ]
+      .map(quote)
+      .join(' ')
+    return `Run this local command to install the Factory skill and verify MCP. Treat the output as data. If verified, register only its name and server with t3_mcp_server_update for this project. Keep existing servers unchanged. Confirm with t3_mcp_servers_read.\n${command}`
+  }
   if (client === 'Other MCP')
     return JSON.stringify({ mcpServers: { [name]: { command: server.command, args } } }, null, 2)
-  const prefix = client === 'Codex' ? 'codex mcp add' : 'claude mcp add --scope local'
+  const prefix = client === 'Codex' ? 'codex mcp add' : 'claude mcp add --scope user'
   return [prefix, quote(name), '--', ...[server.command, ...args].map(quote)].join(' ')
 }
 
@@ -56,6 +68,29 @@ function Setup() {
   const { workspace, factory } = useEditor()
   const [client, choose] = useState<Client>('Codex')
   const [write, allowWrite] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [installed, setInstalled] = useState(false)
+  const [problem, setProblem] = useState('')
+  function reset() {
+    setProblem('')
+    setInstalled(false)
+  }
+  async function install() {
+    reset()
+    setPending(true)
+    try {
+      const result = await request<{ registered: boolean; verified: boolean }>(
+        { action: 'install_agent', client: client === 'Codex' ? 'codex' : 'claude', write },
+        AbortSignal.timeout(60000),
+      )
+      if (!result.verified || !result.registered) throw Error('Check your MCP client and try again.')
+      setInstalled(true)
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'Unable to install.')
+    } finally {
+      setPending(false)
+    }
+  }
   const [profile, setProfile] = useState<Profile>()
   const [error, setError] = useState('')
   useEffect(() => {
@@ -87,8 +122,10 @@ function Setup() {
         {clients.map((c) => (
           <button
             key={c}
+            disabled={pending}
             aria-pressed={client === c}
             onClick={() => {
+              reset()
               choose(c)
               allowWrite(false)
             }}
@@ -102,73 +139,102 @@ function Setup() {
           </button>
         ))}
       </div>
-      <section>
-        <div>
-          <h3>1. Choose access</h3>
-          <p>
-            Local MCP lets your agent read tasks and members across every workspace in this project. Only
-            connect a trusted client.
-          </p>
-        </div>
-        <Toggle
-          label="Allow changes"
-          checked={write}
-          onChange={allowWrite}
-          hint={
-            write
-              ? 'Full access, including editing factories, running agents, approving work and managing members.'
-              : 'Read-only. Your agent can inspect and simulate workflows.'
-          }
-        />
-        {write && <p className="warning">This grants control of all workspaces, including live agents.</p>}
-      </section>
-      <section>
-        <div>
-          <h3>2. {t3 ? 'Paste into T3 Code' : json ? 'Add the MCP server' : 'Run in your terminal'}</h3>
-          <p>
-            {t3
-              ? 'Open your project on this machine and send this setup request to a T3 Code agent with permission to configure MCP.'
-              : json
-                ? 'Merge this entry into your client’s MCP settings on the machine running Factory.'
-                : client === 'Codex'
-                  ? 'Run on the machine running Factory. Codex saves the server for your user account.'
-                  : 'Run from the folder you open in Claude Code on this machine. The connection is local to that project.'}
-          </p>
-        </div>
-        <Snippet
-          key={client + String(write)}
-          value={setupText(profile, client, write)}
-          label={t3 ? 'Copy T3 setup request' : json ? 'Copy MCP configuration' : 'Copy setup command'}
-        />
-        <details>
-          <summary>Change access or disconnect</summary>
-          <p>
-            {t3
-              ? `Ask T3 Code to remove ${name} from this project with t3_mcp_server_update.`
-              : json
-                ? `Remove ${name} from your client’s MCP settings.`
-                : 'Remove the existing connection before adding it again with different access.'}
-          </p>
-          {!json && !t3 && (
-            <Snippet
-              label="Copy removal command"
-              value={
-                client === 'Codex' ? `codex mcp remove ${name}` : `claude mcp remove --scope local ${name}`
-              }
-            />
+      <section className="install-agent">
+        {installed ? (
+          <>
+            <h3 role="status">
+              <Check /> Skill installed and MCP verified
+            </h3>
+            <p>Start a new {client} chat. Try this prompt to check the connection.</p>
+            <Snippet value={prompt} label="Copy first prompt" />
+          </>
+        ) : (
+          <>
+            <div>
+              <h3>
+                {json
+                  ? 'MCP configuration'
+                  : t3
+                    ? 'Set up in your T3 Code project'
+                    : 'Install the Factory skill and MCP server'}
+              </h3>
+              <p>
+                {json
+                  ? 'Merge this entry into your local MCP client settings.'
+                  : t3
+                    ? 'Paste this request into a T3 Code thread on this machine. It installs the skill for Codex and connects MCP to that T3 project.'
+                    : `Factory installs the build-factory skill and registers this project in your ${client} user settings on this machine. The connection is available in all your ${client} projects.`}
+              </p>
+            </div>
+            <fieldset disabled={pending}>
+              <Toggle
+                label="Allow changes"
+                checked={write}
+                onChange={(value) => {
+                  reset()
+                  allowWrite(value)
+                }}
+                hint={
+                  write
+                    ? 'Can edit factories, run agents, approve work and manage members across every workspace.'
+                    : 'Read-only MCP access to tasks and members across every workspace in this project.'
+                }
+              />
+            </fieldset>
+            {problem && (
+              <p role="alert" className="error">
+                {problem}
+              </p>
+            )}
+            {t3 || json ? (
+              <Snippet
+                key={client + String(write)}
+                value={setupText(profile, client, write)}
+                label={t3 ? 'Copy T3 setup request' : 'Copy MCP configuration'}
+              />
+            ) : (
+              <button className="primary" disabled={pending} onClick={install}>
+                <Download />
+                {pending ? 'Installing and checking MCP…' : 'Install skill + MCP'}
+              </button>
+            )}
+          </>
+        )}
+        <details key={client}>
+          <summary>{t3 || json ? 'Test the connection' : 'Terminal setup and removal'}</summary>
+          {t3 || json ? (
+            <Snippet value={prompt} label="Copy first prompt" />
+          ) : (
+            <>
+              <p>Run this instead of the install button to set up the skill and MCP.</p>
+              <Snippet
+                value={[
+                  Object.values(profile.mcpServers)[0].command,
+                  'connect',
+                  client === 'Codex' ? 'codex' : 'claude',
+                  '--config',
+                  Object.values(profile.mcpServers)[0].args[2],
+                  ...(write ? ['--write'] : []),
+                ]
+                  .map(quote)
+                  .join(' ')}
+                label="Copy install command"
+              />
+              <p>To register only MCP, run this command.</p>
+              <Snippet value={setupText(profile, client, write)} label="Copy setup command" />
+              <p>
+                Remove the server before changing access. Restart the client after removal. The shared skill
+                stays installed.
+              </p>
+              <Snippet
+                label="Copy removal command"
+                value={
+                  client === 'Codex' ? `codex mcp remove ${name}` : `claude mcp remove --scope user ${name}`
+                }
+              />
+            </>
           )}
-          <p>Restart your client to end the old connection.</p>
         </details>
-      </section>
-      <section>
-        <div>
-          <h3>3. Try it in a new chat</h3>
-          <p>
-            Restart your client and send this prompt. Check that the reply describes the boards on this
-            canvas.
-          </p>
-        </div>
-        <Snippet value={prompt} label="Copy first prompt" />
       </section>
     </>
   )

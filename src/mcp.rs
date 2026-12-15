@@ -72,7 +72,7 @@ fn description(name: &str) -> &'static str {
             "Check or manage a workspace connection to Cursor, Orca or Hermes on the Factory host. Obtain permission before connecting or disconnecting. Connecting enables chat. Canvas tasks still need a separate agent grant. Disconnecting invalidates those grants."
         }
         "t3" => {
-            "Manage T3 Connect MCP connections in one workspace. Status lists all connections with their environments, projects, providers and models. Specify connection by name for connect, refresh and disconnect. Without a name, refresh updates all and connect or disconnect targets default. Connect requires the owner’s MCP URL. Obtain permission before connect, refresh or disconnect. Keep authorization URLs private."
+            "Manage T3 Connect MCP connections in one workspace. Status lists all connections with their environments, projects, providers and models. Specify connection by name for connect, refresh and disconnect. Without a name, refresh updates all and connect or disconnect targets default. Connect requires the owner’s MCP URL. Repeat connect with the same name and URL to restart pending approval. Obtain permission before connect, refresh or disconnect. Keep authorization URLs private."
         }
         "listener" => {
             "Check, start or stop a Vercel Board listener on the running Factory server. Requires an exact workspace and local input board. Get explicit approval before starting or stopping. Starting can claim real work and publish output."

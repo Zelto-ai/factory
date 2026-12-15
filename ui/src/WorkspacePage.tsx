@@ -238,7 +238,7 @@ export function WorkspacePage({
         {connection ? (
           <AgentConnectionSettings key={JSON.stringify([workspace.id, mode])} provider={mode} />
         ) : t3 ? (
-          <T3Settings />
+          <T3Settings key={workspace.id} />
         ) : updates ? (
           <Updates />
         ) : definition ? (

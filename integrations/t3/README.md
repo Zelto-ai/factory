@@ -15,6 +15,12 @@ Use **Refresh** in workspace settings after enabling a provider or adding a proj
 
 Connect only to a trusted server and workspace. Submitted tasks can use the selected provider account and project files. Channel reviews happen after the T3 run. OAuth credentials stay on the Factory host under `$HOME/.config/zelto-factory/t3`, scoped by project and workspace. Keep authorization URLs private. A copied project needs its own connection.
 
+### Completed threads
+
+**Auto-settle T3 threads** is on by default for existing and new T3 Connect agents. Switch it off in agent settings or set `autoSettle: false` on the agent in YAML, CLI/MCP definition saves or the SDK. Factory uses the value captured for the run. Earlier completed threads are unchanged.
+
+After saving a successful result and its handoffs, Factory checks the latest message on the same T3 connection and thread before requesting settlement. A newer message, failed run, pending T3 approval or invalid output leaves the thread open. Channel reviews continue independently in Factory. Settlement is best effort. If T3 refuses or the worker stops during cleanup, the task stays completed. Factory Chat conversations are separate.
+
 ### Agent permissions
 
 An agent’s `runtimeMode` controls what T3 may do inside its thread. Omitting the field keeps existing agents at `approval-required`. For a `t3-connect` agent, the installation owner can choose `auto-accept-edits`, `auto` or `full-access` when supported by the provider and connection. T3 still enforces its own access limits. Factory Chat always requests `approval-required`. Channel reviews govern output delivery after execution.
@@ -22,6 +28,12 @@ An agent’s `runtimeMode` controls what T3 may do inside its thread. Omitting t
 Saving the agent applies its selected mode to direct runs, revisions, watched channels and triggers on the connected workspace. Review the project and inputs before using Full access. A schedule or webhook can start a run without a person present. To request approval again, save the agent in Supervised mode.
 
 The provider catalog includes `supportedRuntimeModes` when advertised by T3. Refresh the connection to update the catalog.
+
+### Resume approval
+
+In **Settings → T3 Code**, use **Open authorization** if the browser blocked the tab. After a reload, choose **Restart approval** on the waiting connection to get a fresh link. Approve in the newest tab within five minutes. **Check status** reads the current state. An expired request shows **Reconnect**. Neither action requires pasting the MCP URL again.
+
+In the CLI, SDK or MCP, repeat `connect` with the same workspace, connection name and MCP URL to restart pending approval. An active connection cannot be replaced this way. Only the connect response includes the private approval URL.
 
 ### Terminal, SDK and MCP
 

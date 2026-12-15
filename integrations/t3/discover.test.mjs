@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { discover, run, taskMessage } from "./discover.mjs";
+import { discover, run, taskMessage, settleThread } from "./discover.mjs";
 
 const params = {
   workspace: "content",
@@ -254,4 +254,21 @@ test("T3 templates expand once and preserve literal input without inferring appr
       }),
     /prompt/,
   );
+});
+
+test("auto-settle leaves newer work and human replies alone", async () => {
+  const checkpoint = {read: () => ({threadId:"original",runId:"run",resultRunId:"final"})};
+  const completed = {type:"assistant_message",runId:"final",status:"completed"};
+  for (const item of [undefined,{...completed, runId:"later"}, {...completed,type:"user_message"}, {...completed,status:"waiting"}]) {
+    assert.equal(await settleThread(async name => {
+      assert.equal(name,"t3_thread_read");
+      return {items:[item]};
+    }, params, checkpoint),false);
+  }
+  const actions=[];
+  assert.equal(await settleThread(async (name,args) => {
+    if (name === "t3_thread_read") return {items:[completed]};
+    actions.push([name,args]);
+  },params,checkpoint),true);
+  assert.deepEqual(actions,[["t3_thread_organize",{environmentId:"office",threadId:"original",action:"settle"}]]);
 });

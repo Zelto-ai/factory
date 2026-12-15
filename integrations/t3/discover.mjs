@@ -170,6 +170,25 @@ export function taskMessage({ instructions = "", input = "", review }) {
   );
 }
 
+function requestId({workspace, environment, repo, agent, task, attempt}) {
+  return createHash("sha256")
+    .update(JSON.stringify(["factory",workspace,environment,repo,agent,task,attempt]))
+    .digest("hex");
+}
+
+export async function settleThread(call, params, checkpoint) {
+  const saved = checkpoint.read(requestId(params));
+  if (!text(saved.threadId) || !text(saved.runId)) throw Error("T3 receipt is incomplete.");
+  const target = {environmentId: params.environment, threadId: saved.threadId};
+  // A follow-up may have arrived while Factory committed the result.
+  const {items} = await call("t3_thread_read", {...target,limit:1,maxCharsPerItem:128});
+  const last = items?.[0];
+  if (last?.type !== "assistant_message" || last.status !== "completed" ||
+      last.subagentId || last.runId !== (saved.resultRunId ?? saved.runId)) return false;
+  await call("t3_thread_organize", {...target,action:"settle"});
+  return true;
+}
+
 export async function run(call, catalog, params, checkpoint) {
   const {
     environment: environmentId,
@@ -207,19 +226,7 @@ export async function run(call, catalog, params, checkpoint) {
     (params.routing ?? "");
   if (!message.trim() || message.length > 120000)
     throw Error("T3 requires a prompt of 1–120000 characters.");
-  const clientRequestId = createHash("sha256")
-    .update(
-      JSON.stringify([
-        "factory",
-        workspace,
-        environmentId,
-        projectId,
-        agent,
-        task,
-        attempt,
-      ]),
-    )
-    .digest("hex");
+  const clientRequestId = requestId(params);
   // A resumed worker only reads an existing run. Never replay the prompt.
   const started = params.resume
     ? checkpoint?.read(clientRequestId)
@@ -261,7 +268,10 @@ export async function run(call, catalog, params, checkpoint) {
       throw Error("T3 needs your approval or input. Open the thread in T3.");
     if (result.status !== "completed")
       throw Error("The T3 run did not complete.");
-    return reply(call, target, result.runId);
+    const answer = await reply(call, target, result.runId);
+    if (result.runId !== started.runId)
+      checkpoint?.write({ ...target, clientRequestId, runId: started.runId, resultRunId: result.runId });
+    return answer;
   }
   throw Error("T3 is still running. Check the thread before retrying.");
 }

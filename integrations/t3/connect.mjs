@@ -10,11 +10,35 @@ const now = () => Math.floor(Date.now() / 1000);
 const nonce = () => randomBytes(32).toString("base64url");
 const emit = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 const load = () => JSON.parse(readFileSync(file, "utf8"));
+function currentConnection() {
+  try {
+    return load();
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
 function save(value, destination = file) {
   mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
   const tmp = destination + "." + nonce();
   writeFileSync(tmp, JSON.stringify(value), { mode: 0o600, flag: "wx" });
   renameSync(tmp, destination);
+}
+// A pending OAuth listener lives in its own process. Serialize only the final
+// comparison and atomic rename, never a network request. SQLite releases its
+// lock on process exit, including crashes. Rust disconnect takes the same lock.
+function replaceConnection(matches, value) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+  const lock = new DatabaseSync(file + ".lock");
+  try {
+    lock.exec("PRAGMA busy_timeout=5000; BEGIN IMMEDIATE");
+    if (!matches(currentConnection()))
+      throw Error("T3 connection changed. Check the latest status in workspace settings.");
+    save(value);
+  } finally {
+    lock.close();
+  }
 }
 function endpoint(value) {
   const u = new URL(value);
@@ -121,8 +145,15 @@ async function rpcClient({ url, token }) {
 }
 async function connect() {
   const url = endpoint(params.url);
+  const prior = currentConnection();
+  if (
+    (prior?.token && prior.expires > now()) ||
+    (prior?.pendingUntil > now() && prior.url !== url.href)
+  )
+    throw Error("T3 connection name is in use. Choose a different name.");
   const state = nonce(),
     verifier = nonce();
+  const pending = (record) => record?.state === state && record.pendingUntil > now();
   let used = false,
     redirect,
     client;
@@ -144,7 +175,7 @@ async function connect() {
     }
     used = true;
     try {
-      if (!q.get("code") || load().state !== state) throw Error();
+      if (!q.get("code") || !pending(currentConnection())) throw Error();
       const response = await post(
         url.origin + "/oauth/mcp/token",
         new URLSearchParams({
@@ -165,15 +196,17 @@ async function connect() {
         since: now(),
       };
       const catalog = await discover(await rpcClient(record));
-      if (load().state !== state || now() > load().pendingUntil) throw Error();
-      save({ ...record, ...catalog });
+      replaceConnection(pending, { ...record, ...catalog });
       res.end("Factory is connected. Return to workspace settings.");
     } catch {
-      const error =
+      let error =
         "T3 connection failed. Check access, approve the requested tools and try again.";
       try {
-        if (load().state === state) save({ error, url: url.href });
-      } catch {}
+        replaceConnection(pending, { error, url: url.href });
+      } catch (e) {
+        if (e.message.startsWith("T3 connection changed."))
+          error = "This approval link is no longer active. Use the latest link in Factory workspace settings.";
+      }
       res.writeHead(400).end(error);
     } finally {
       server.close();
@@ -207,7 +240,12 @@ async function connect() {
       code_challenge_method: "S256",
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     });
-    save({ url: url.href, state, pendingUntil: now() + 300 });
+    // Keep the current approval working until registration succeeds. A prior
+    // callback or another restart may already have won while we were waiting.
+    replaceConnection(
+      (current) => JSON.stringify(current) === JSON.stringify(prior),
+      { url: url.href, state, pendingUntil: now() + 300 },
+    );
     emit({
       connected: false,
       pending: true,
@@ -240,10 +278,9 @@ try {
     const call = await rpcClient(record);
     if (params.operation === "refresh") {
       const catalog = await discover(call);
-      if (load().token !== record.token) throw Error("T3 connection changed.");
-      save({ ...record, ...catalog });
+      replaceConnection((current) => current?.token === record.token, { ...record, ...catalog });
       emit({ connected: true, url: record.url, ...catalog });
-    } else if (params.operation === "run") {
+    } else if (params.operation === "run" || params.operation === "settle") {
       const connection = createHash("sha256")
         .update(record.token)
         .digest("hex");
@@ -266,7 +303,9 @@ try {
             },
           }
         : undefined;
-      emit({ answer: await run(call, record, params, checkpoint) });
+      if (params.operation === "settle")
+        emit({ settled: await settleThread(call, params, checkpoint) });
+      else emit({ answer: await run(call, record, params, checkpoint) });
     }
   }
 } catch (e) {

@@ -117,6 +117,13 @@ pub struct Agent {
         skip_serializing_if = "RuntimeMode::supervised"
     )]
     pub runtime_mode: RuntimeMode,
+    /// Settle completed T3 agent threads. Omitted by default for old snapshots.
+    #[serde(
+        rename = "autoSettle",
+        default = "yes",
+        skip_serializing_if = "is_true"
+    )]
+    pub auto_settle: bool,
     #[serde(default)]
     pub watches: Vec<String>,
     #[serde(default)]
@@ -142,6 +149,10 @@ pub struct Agent {
 fn mock() -> String {
     "mock".to_owned()
 }
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
 fn yes() -> bool {
     true
 }
@@ -157,6 +168,7 @@ impl Default for Agent {
             repo: String::new(),
             environment: String::new(),
             runtime_mode: RuntimeMode::default(),
+            auto_settle: true,
             watches: vec![],
             outputs: vec![],
             agent_routing: false,

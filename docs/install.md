@@ -4,20 +4,35 @@ Factory runs as one native executable with the browser editor, CLI, MCP server, 
 
 ## Install a release
 
-Releases support Apple Silicon Macs and x86-64 Linux. They include the editor and [update themselves](https://github.com/Zelto-ai/factory/blob/main/docs/updates.md). Use the [GitHub CLI](https://cli.github.com) to download the latest one into a new directory.
+Releases support Apple Silicon Macs and Linux with glibc on x86-64 or ARM64. They include the editor and [update themselves](https://github.com/Zelto-ai/factory/blob/main/docs/updates.md). Use the [GitHub CLI](https://cli.github.com) to download the latest one into a new directory.
+
+On a Raspberry Pi 4 or 5, use a 64-bit operating system such as Raspberry Pi OS (64-bit) based on Debian 13. The Linux ARM64 archive is named `factory-vVERSION-aarch64-unknown-linux-gnu.tar.gz`. Releases through `v0.1.0-preview.2` shipped without this archive.
 
 ```sh
+(
+set -e
 case "$(uname -sm)" in
   "Darwin arm64") target=aarch64-apple-darwin ;;
   "Linux x86_64") target=x86_64-unknown-linux-gnu ;;
-  *) target=unsupported ;;
+  "Linux aarch64"|"Linux arm64")
+    [ "$(getconf LONG_BIT)" = 64 ] || { echo 'Use a 64-bit Linux installation.' >&2; exit 1; }
+    target=aarch64-unknown-linux-gnu ;;
+  *) echo "Unsupported platform $(uname -sm)" >&2; exit 1 ;;
 esac
-mkdir factory-download && cd factory-download
-gh release download --repo Zelto-ai/factory --pattern "factory-*-$target.tar.gz"
+mkdir factory-download
+cd factory-download
+gh release download --repo Zelto-ai/factory \
+  --pattern "factory-*-$target.tar.gz" --pattern "factory-*-$target.tar.gz.sha256"
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum -c factory-*.tar.gz.sha256
+else
+  shasum -a 256 -c factory-*.tar.gz.sha256
+fi
 tar -xzf factory-*.tar.gz
 mkdir -p "$HOME/.local/bin"
 install -m 755 factory-v*/factory "$HOME/.local/bin/factory"
 "$HOME/.local/bin/factory" --version
+)
 ```
 
 Keep the executable in a directory your user can write to, so Factory can replace it. Add that directory to PATH, then [start a project](#start-a-project). Releases are not notarized by Apple. If you download the archive with a browser instead, macOS may block it.
@@ -60,7 +75,7 @@ Keep the local `.factory/` directory private. It holds accounts and task history
 
 ## Use a CI archive
 
-The **Package Factory** workflow produces test artifacts for Apple Silicon Macs and x86-64 Linux. Each artifact includes a native `.tar.gz` and a matching `.tar.gz.sha256` file. Choose a trusted workflow run for the commit you intend to use and unzip its artifact into a new directory. From that directory, check the archive and unpack it.
+The **Package Factory** workflow produces test artifacts for Apple Silicon Macs, x86-64 Linux and ARM64 Linux. Each artifact includes a native `.tar.gz` and a matching `.tar.gz.sha256` file. Choose a trusted workflow run for the commit you intend to use and unzip its artifact into a new directory. From that directory, check the archive and unpack it.
 
 ```sh
 # macOS

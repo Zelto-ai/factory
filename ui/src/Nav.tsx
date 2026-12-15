@@ -1,3 +1,4 @@
+import { ChannelsLink } from './Channels'
 import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
@@ -32,7 +33,7 @@ import { agentKey, boardKey } from './graph'
 import { needsAttention, Robot, taskTitle } from './Stations'
 
 function WorkspaceMenu() {
-  const { snapshot, workspace, open, navigate, chatting, openChat } = useEditor()
+  const { snapshot, workspace, open, navigate, chatting, openChat, channels, openChannels } = useEditor()
   const { user } = useAuth()
   const [show, setShow] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -70,7 +71,12 @@ function WorkspaceMenu() {
         <div className="menu panel" onClick={() => setShow(false)}>
           <h2>Workspaces</h2>
           {snapshot.config.workspaces.map((ws) => (
-            <button key={ws.id} onClick={() => (chatting ? openChat(ws.id) : navigate(ws.id))}>
+            <button
+              key={ws.id}
+              onClick={() =>
+                channels ? openChannels(ws.id) : chatting ? openChat(ws.id) : navigate(ws.id)
+              }
+            >
               <WorkspaceLogo workspace={ws} />
               <span>{ws.name}</span>
               {workspace.id === ws.id && <Check />}
@@ -97,8 +103,20 @@ function WorkspaceMenu() {
 }
 
 export function Header({ toggle, expanded }: { toggle: () => void; expanded: boolean }) {
-  const { workspace, factory, paused, offline, command, open, busy, palette, notify, chatting, navigate } =
-    useEditor()
+  const {
+    workspace,
+    factory,
+    paused,
+    offline,
+    command,
+    open,
+    busy,
+    palette,
+    notify,
+    chatting,
+    channels,
+    navigate,
+  } = useEditor()
   const viewer = useViewer(workspace.id)
   const { user } = useAuth()
   const canPause = user.owner || user.roles[workspace.id] === 'admin'
@@ -110,7 +128,12 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
   return (
     <header>
       <h1 className="sr-only">
-        {chatting ? 'Chat · ' + workspace.name : factory.name || workspace.name} · Factory
+        {channels
+          ? 'Channels · ' + workspace.name
+          : chatting
+            ? 'Chat · ' + workspace.name
+            : factory.name || workspace.name}{' '}
+        · Factory
       </h1>
       <picture className="brand">
         <source media="(max-width: 880px)" srcSet="/assets/mark-dark.svg" />
@@ -120,9 +143,10 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
         <PanelLeft />
       </Icon>
       <WorkspaceMenu />
-      {chatting ? (
+      {chatting || channels ? (
         <span className="chat-caption">
-          <span className="slash">/</span>Chat
+          <span className="slash">/</span>
+          {channels ? 'Channels' : 'Chat'}
         </span>
       ) : (
         factory.id && (
@@ -199,6 +223,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
     tasks,
     panTo,
     chatting,
+    channels,
     openChat,
   } = useEditor()
   const { user } = useAuth()
@@ -228,6 +253,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
           <span>Chat</span>
         </button>
       )}
+      <ChannelsLink />
       <button
         className={'nav-item' + (panel?.kind === 'activity' ? ' current' : '')}
         onClick={() => open({ kind: 'activity' })}
@@ -256,7 +282,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
           <button
             key={f.id}
             className="nav-item"
-            aria-current={!chatting && f.id === factory.id ? 'page' : undefined}
+            aria-current={!chatting && !channels && f.id === factory.id ? 'page' : undefined}
             onClick={() => switchFactory(f.id)}
           >
             <Factory />

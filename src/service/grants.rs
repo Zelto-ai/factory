@@ -27,12 +27,20 @@ pub fn is_local(provider: &str) -> bool {
     matches!(provider, "factory-codex" | "factory-ollama")
 }
 
-fn validate(agent: &Agent) -> Result<()> {
+fn validate(ws: &Workspace, agent: &Agent) -> Result<()> {
     if !is_local(&agent.provider) {
         return Err("Select a local Codex or Ollama provider.".into());
     }
-    if !agent.enabled || !agent.approval {
-        return Err("Enable the agent and require approval before authorizing it.".into());
+    if !agent.enabled {
+        return Err("Enable the agent before authorizing it.".into());
+    }
+    if agent.outputs.is_empty()
+        || !agent
+            .outputs
+            .iter()
+            .all(|id| ws.board(id).is_ok_and(|board| board.review))
+    {
+        return Err("Connect at least one output channel and require review on every output channel before authorizing this agent.".into());
     }
     if agent.provider == "factory-codex" {
         // This path also runs in offline status checks. Grant creation and
@@ -197,14 +205,20 @@ impl Store {
                 Some(json!({"id":t.id,"kind":t.kind,"enabled":t.enabled,"target":target}))
             })
             .collect();
+        let output_reviews: Vec<_> = agent
+            .outputs
+            .iter()
+            .map(|id| (id, ws.board(id).ok().map(|b| b.review)))
+            .collect();
         let fingerprint = hash(
             json!([
-                "local-agent-v1",
+                "local-agent-v2",
                 self.identity,
                 ws.id,
                 agent.id,
                 workers,
-                inputs
+                inputs,
+                output_reviews
             ])
             .to_string(),
         );
@@ -216,7 +230,7 @@ impl Store {
         for a in ws.agents().filter(|a| is_local(&a.provider)) {
             let (fingerprint, triggers) = self.profile(ws, a);
             let stored = self.read(&ws.id, &a.id)?;
-            let valid = validate(a);
+            let valid = validate(ws, a);
             let granted = valid.is_ok()
                 && stored
                     .as_ref()
@@ -235,7 +249,7 @@ impl Store {
             return Err("Confirm that future tasks, schedules and webhooks can use this model and subscription.".into());
         }
         let a = ws.agent(id)?;
-        validate(a)?;
+        validate(ws, a)?;
         let (fingerprint, _) = self.profile(ws, a);
         if expected != fingerprint {
             return Err(STALE.into());
@@ -286,7 +300,7 @@ impl Store {
 
     fn check(&self, ws: &Workspace, task: &Task) -> Result<()> {
         let a = ws.agent(&task.agent)?;
-        validate(a)?;
+        validate(ws, a)?;
         if ws.id != task.workspace
             || task.status != Status::Running
             || !ws
@@ -294,6 +308,9 @@ impl Store {
                 .iter()
                 .any(|f| f.id == task.factory && f.agents.iter().any(|x| x.id == a.id))
             || json!(task.snapshot) != json!(a)
+            // Tasks remember their routing policy at bind time. A later edit
+            // enabling review cannot make an ungated queued task safe.
+            || !a.outputs.iter().all(|id| task.review_outputs.contains(id))
             || (!task.board.is_empty() && !a.watches.contains(&task.board))
         {
             return Err(STALE.into());
@@ -424,7 +441,7 @@ impl Service {
         let ws = cfg.workspace(workspace)?;
         let store = Store::host(&self.path)?;
         let worker = ws.agent(agent)?;
-        validate(worker)?;
+        validate(ws, worker)?;
         let id = worker.provider.trim_start_matches("factory-");
         let provider = providers
             .as_array()
@@ -481,6 +498,70 @@ mod tests {
         (root, store, cfg, runtime, board)
     }
 
+    fn approve_brief(rt: &Runtime) {
+        let review = rt
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|t| t.status == Status::Review && t.board == "briefs")
+            .unwrap();
+        assert!(review.agent.is_empty());
+        rt.decide(&review.workspace, &review.id, "approve", "", review.version)
+            .unwrap();
+    }
+
+    #[test]
+    fn every_output_needs_review_on_the_saved_route_and_the_bound_task() {
+        let (_root, store, cfg, rt, board) = fixture();
+        let ws = &cfg.workspaces[0];
+        let writer = ws.agent("writer").unwrap();
+        let fp = store.profile(ws, writer).0;
+        store.grant(ws, "writer", &fp, true).unwrap();
+        let mut detached = writer.clone();
+        detached.outputs.clear();
+        assert!(validate(ws, &detached).is_err());
+        detached.outputs = vec!["unknown".into()];
+        assert!(validate(ws, &detached).is_err());
+        let mut multiple = ws.clone();
+        multiple.boards.push(crate::model::Board {
+            id: "second".into(),
+            name: "Second".into(),
+            ..Default::default()
+        });
+        multiple.factories[1].agents[0]
+            .outputs
+            .push("second".into());
+        let mixed = store
+            .profile(&multiple, multiple.agent("writer").unwrap())
+            .0;
+        assert!(store.grant(&multiple, "writer", &mixed, true).is_err());
+        multiple.boards.last_mut().unwrap().review = true;
+        validate(&multiple, multiple.agent("writer").unwrap()).unwrap();
+        assert_ne!(
+            store
+                .profile(&multiple, multiple.agent("writer").unwrap())
+                .0,
+            mixed
+        );
+
+        let mut changed = cfg.clone();
+        let ungated = &mut changed.workspaces[0];
+        ungated
+            .boards
+            .iter_mut()
+            .find(|b| b.id == "recording")
+            .unwrap()
+            .review = false;
+        let listed = store.list(ungated).unwrap();
+        assert_ne!(listed["agents"][0]["fingerprint"], fp);
+        assert_eq!(listed["agents"][0]["granted"], false);
+        rt.run(ungated, "writer", "bound without review", None)
+            .unwrap();
+        let task = board.claim(&cfg).unwrap().unwrap();
+        assert!(task.review_outputs.is_empty());
+        assert_eq!(store.check(ws, &task).unwrap_err(), STALE);
+    }
+
     #[test]
     fn permission_requires_saved_profile_and_new_claim() {
         let (root, store, cfg, rt, board) = fixture();
@@ -496,6 +577,7 @@ mod tests {
         old.version += 1;
         board.settle(old).unwrap();
         rt.enqueue(ws, "briefs", "new", None).unwrap();
+        approve_brief(&rt);
         store.grant(ws, "writer", &fp, true).unwrap();
         let task = board.claim(&cfg).unwrap().unwrap();
         store.check(ws, &task).unwrap();
@@ -544,6 +626,7 @@ mod tests {
         parent.status = Status::Completed;
         parent.version += 1;
         board.settle(parent).unwrap();
+        approve_brief(&rt);
         let child = board.claim(&cfg).unwrap().unwrap();
         assert_eq!(store.check(ws, &child).unwrap_err(), STALE);
     }
@@ -561,6 +644,7 @@ mod tests {
         other.boards[1].triggers[0].cron = "0 12 * * *".into();
         rt.run_triggered(&other, "weekday", "different schedule", "slot")
             .unwrap();
+        approve_brief(&rt);
         let mut task = board.claim(&cfg).unwrap().unwrap();
         assert_eq!(store.check(&cfg.workspaces[0], &task).unwrap_err(), STALE);
         task.status = Status::Failed;
@@ -568,6 +652,7 @@ mod tests {
         board.settle(task).unwrap();
         rt.run_triggered(&cfg.workspaces[0], "weekday", "normal schedule", "slot2")
             .unwrap();
+        approve_brief(&rt);
         store
             .check(&cfg.workspaces[0], &board.claim(&cfg).unwrap().unwrap())
             .unwrap();
@@ -585,6 +670,7 @@ mod tests {
         parent.status = Status::Completed;
         parent.version += 1;
         board.settle(parent).unwrap();
+        approve_brief(&rt);
         let child = board.claim(&cfg).unwrap().unwrap();
         assert_eq!(store.check(ws, &child).unwrap_err(), QUEUE);
     }
@@ -613,15 +699,15 @@ mod tests {
         fs::write(path, "{}").unwrap();
         assert!(store.list(ws).is_err());
         let mut agent = ws.agent("writer").unwrap().clone();
-        agent.approval = false;
-        assert!(validate(&agent).is_err());
-        agent.approval = true;
+        agent.enabled = false;
+        assert!(validate(ws, &agent).is_err());
+        agent.enabled = true;
         agent.model = "".into();
-        assert!(validate(&agent).is_err());
+        assert!(validate(ws, &agent).is_err());
         agent.provider = "factory-ollama".into();
         agent.model = "untrusted:cloud".into();
-        assert!(validate(&agent).is_err());
+        assert!(validate(ws, &agent).is_err());
         agent.model = "qwen3:8b".into();
-        validate(&agent).unwrap();
+        validate(ws, &agent).unwrap();
     }
 }

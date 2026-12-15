@@ -67,6 +67,33 @@ test("uses scoped endpoints, sends stable delivery keys and never resubmits on r
   );
 });
 
+test("setBoardReview scopes changes to one channel and preserves its triggers", async () => {
+  const board = {
+    id: "ideas",
+    name: "Ideas",
+    triggers: [{ id: "weekly", kind: "schedule", cron: "0 9 * * 1" }],
+  };
+  let config = {
+    version: 1,
+    workspaces: ["demo", "other"].map((id) => ({ id, name: id, boards: [board] })),
+  };
+  const { client, calls } = fixture((command) => {
+    if (command) {
+      assert.equal(command.action, "save");
+      assert.deepEqual(command.base, config);
+      config = command.config;
+    }
+    return { config };
+  });
+  const demo = client.workspace("demo");
+  await assert.rejects(demo.setBoardReview("ideas", "false"), /true or false/);
+  assert.deepEqual(await demo.setBoardReview("ideas", true), { ...board, review: true });
+  assert.deepEqual(config.workspaces[1].boards[0], board);
+  assert.deepEqual(await demo.setBoardReview("ideas", false), board);
+  await assert.rejects(demo.setBoardReview("missing", true), /Unknown board/);
+  assert.equal(calls.filter((c) => c.body).length, 2);
+});
+
 test("every decision carries only the supplied revision and text", async () => {
   const { client, calls } = fixture(() => draft);
   await client.approve(draft);

@@ -45,7 +45,7 @@ cargo run --locked -- serve
 Open [127.0.0.1:4141](http://127.0.0.1:4141). The starter uses local mock agents. It requires no account or credentials.
 
 1. Choose **New task** in Customer support and enter “CSV exports skip the last row.”
-2. Open the spec draft. Request a change, edit the revised text and approve it.
+2. Open [Channels](docs/channels.md), pick up the draft on **Approved specs** and look under **Assigned to me**. Edit the text and choose **Approve and release**.
 3. Follow the handoff from **Approved specs** to Engineering. The developer picks up the reviewed text from the same board.
 4. Open **Resolved** to read the simulated result. It stays queued there because the board has no downstream worker.
 5. Select **Spec writer** and open **Triggers**. Preview a weekday schedule or configure a signed endpoint. Both start disabled. Choose a board’s **Triggers** tab to queue incoming events for whichever worker is available.
@@ -53,6 +53,10 @@ Open [127.0.0.1:4141](http://127.0.0.1:4141). The starter uses local mock agents
 Press **⌘K** or **Ctrl+K** for commands. Use **B** for boards, **A** for agents, **N** for notes, **P** for freehand drawing and **F** to fit. Drag a connection from a board to an agent to watch it. Connect an agent to more than one board for independent outputs.
 
 The binary embeds the Vite assets at compile time. Rebuild the UI and then Cargo after editing the canvas. To use hot reload, leave the Rust server on port 4141 and run `npm run dev` inside `ui/`.
+
+## Share reviews with your team
+
+Open **Channels** to pick up available work, see tasks assigned to you or check team assignments. Choose a channel under **Workspace channels** to require approval and subscribe teammates. [Set up a review channel](docs/channels.md).
 
 ## Set up your workspace
 

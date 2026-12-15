@@ -10,7 +10,7 @@ export async function support(client: Factory) {
     logo: "gate",
     boards: [
       { id: "inbox", name: "Support inbox" },
-      { id: "specs", name: "Approved specs" },
+      { id: "specs", name: "Specs", review: true },
     ],
     factories: [
       {
@@ -24,7 +24,6 @@ export async function support(client: Factory) {
             watches: ["inbox"],
             outputs: ["specs"],
             instructions: "Reproduce and test {{input}}",
-            approval: true,
           },
         ],
       },
@@ -50,16 +49,16 @@ export async function support(client: Factory) {
   });
   console.log("Support inbox  →", issue.input);
 
-  const draft = await client.waitFor(issue);
-  if (draft.status !== "review") throw Error(draft.error || draft.status);
-  console.log("Spec review    →", draft.output);
-  // Only the demo's synthetic task is approved. In a real app, show the
-  // draft to the reviewer and pass back that exact revision after approval.
-  await client.approve(draft, draft.output + " on Safari");
-  const handoff = (await workspace.tasks("specs")).find(
-    (task) => task.parent === issue.id,
+  const written = await client.waitFor(issue);
+  if (written.status !== "completed") throw Error(written.error || written.status);
+  const draft = (await workspace.tasks("specs")).find(
+    (task) => task.parent === written.id,
   );
-  if (!handoff) throw Error("Missing engineering handoff");
+  if (!draft || draft.status !== "review") throw Error("Missing channel review");
+  console.log("Spec review    →", draft.output);
+  // Only this demo's synthetic task is approved automatically. In a real app,
+  // pass the exact channel revision a person inspected back after approval.
+  const handoff = await client.approve(draft, draft.output + " on Safari");
   console.log("Approved specs →", handoff.input);
 
   const result = await client.waitFor(handoff);

@@ -242,7 +242,7 @@ export function Canvas({ inert, preview = false }: { inert: boolean; preview?: b
       animated: movingWork,
       interactionWidth: 28,
       ariaLabel: stationName(a) + ' to ' + stationName(b),
-      label: width > 330 && a.type === 'agent' && a.agent.approval ? 'On approval' : undefined,
+      label: width > 330 && a.type === 'board' && a.board.review ? 'On approval' : undefined,
       labelStyle: { fill: '#d8e9ff', fontSize: 11, fontWeight: 500 },
       labelBgStyle: { fill: '#12376c', stroke: '#4c78ad' },
       labelBgBorderRadius: 5,

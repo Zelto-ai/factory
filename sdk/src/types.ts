@@ -1,5 +1,7 @@
 /** IDs resolve within one workspace, including boards shared by factories. */
 export interface Board {
+  /** Hold arrivals for human approval before a watcher or publisher takes them. */
+  review?: boolean;
   triggers?: TriggerInput[];
   id: string;
   name: string;
@@ -30,7 +32,6 @@ export interface Agent {
   environment: string;
   watches: string[];
   outputs: string[];
-  approval: boolean;
   enabled: boolean;
   triggers: Trigger[];
 }
@@ -110,6 +111,8 @@ export type Status =
   | "failed";
 
 export interface Task {
+  /** Workspace user ID handling this pending channel task. */
+  assignee?: string;
   id: string;
   workspace: string;
   board: string;
@@ -128,6 +131,34 @@ export interface Task {
   version: number;
   history: { at: number; status: Status; text: string }[];
   snapshot: Agent | null;
+  /** Output boards requiring review when the agent bound to this task. */
+  review_outputs?: string[];
+}
+
+export interface Channels {
+  workspace: string;
+  user: string;
+  subscriptions: string[];
+  available: Task[];
+  assigned: Task[];
+  others: Task[];
+  members: { id: string; name: string }[];
+}
+
+export interface ReviewInbox {
+  workspace: string;
+  user: string;
+  subscriptions: string[];
+  /** Channel arrivals awaiting a decision. The draft is in output and agent is empty. */
+  reviews: Task[];
+  answers: Task[];
+}
+
+export interface BoardSubscription {
+  workspace: string;
+  board: string;
+  user: string;
+  subscribed: boolean;
 }
 
 export type TaskRef = Pick<Task, "workspace" | "id">;
@@ -175,6 +206,7 @@ export interface Credentials {
 }
 
 export interface WorkspaceMembers {
+  subscriptions: { board: string; user: string }[];
   members: (Pick<User, "id" | "name" | "email"> & {
     role: WorkspaceRole | "owner";
   })[];
@@ -214,6 +246,9 @@ export type Command =
   | {action:"revoke_agent";workspace:string;agent:string}
   | {action:"chat";workspace:string;request:ChatRequest}
   | {action:"board_sync";request:BoardRequest}
+  | { action: "channels"; workspace: string }
+  | { action: "reviews"; workspace: string; user?: string }
+  | { action: "subscribe" | "unsubscribe"; workspace: string; board: string; user?: string }
   | { action: "members"; workspace: string }
   | { action: "invite"; workspace: string; email: string; role: WorkspaceRole }
   | { action: "revoke" | "remove_member"; workspace: string; id: string }
@@ -244,6 +279,8 @@ export type Command =
       key?: string;
     }
   | ({ workspace: string; task: string; version: number } & (
+      | { action: "pick" | "release" }
+      | { action: "assign"; user: string }
       | { action: "approve" | "reject" | "retry"; text?: string }
       | { action: "changes" | "answer"; text: string }
     ));
@@ -266,6 +303,10 @@ interface Results {
   resume: { paused: boolean };
   doctor: WorkspaceReport;
   template: { workspace: Workspace };
+  channels: Channels;
+  reviews: ReviewInbox;
+  subscribe: BoardSubscription;
+  unsubscribe: BoardSubscription;
   members: WorkspaceMembers;
   invite: { token: string };
   revoke: { ok: true };

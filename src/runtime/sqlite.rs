@@ -305,7 +305,7 @@ fn next(db: &Connection, config: &Config) -> rusqlite::Result<Option<Task>> {
                     [row.get::<_, i64>(3)?],
                     read,
                 )?;
-                task.start(&factory.id, agent);
+                task.start(ws, &factory.id, agent);
                 return Ok(Some(task));
             }
         }

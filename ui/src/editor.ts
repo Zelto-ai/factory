@@ -9,7 +9,7 @@ export type Panel =
   | { kind: 'create'; item: 'workspace' | 'factory' | 'board' | 'agent'; at?: Point; name?: string }
   | { kind: 'rename'; item: 'factory' | 'workspace' | 'board'; id: string }
   | { kind: 'annotation'; id?: string; type?: 'note' | 'text'; at?: Point }
-  | (TriggerOwner & { trigger?: string; sync?: boolean })
+  | (TriggerOwner & { trigger?: string; sync?: boolean; reviews?: boolean })
   | { kind: 'task'; id: string }
   | { kind: 'wire'; wire: Wire }
   | { kind: 'run'; agent?: string; board?: string; input?: string }
@@ -17,7 +17,7 @@ export type Panel =
 export type Selection = {
   workspace: string
   factory?: string
-  page?: 'new' | 'settings' | 'team' | 'chat'
+  page?: 'new' | 'settings' | 'team' | 'chat' | 'channels'
   thread?: string
 }
 export type Mutation = (factory: Factory, workspace: Workspace, config: Config) => void
@@ -33,6 +33,8 @@ export type Editor = ReturnType<typeof useFactory> & {
   setTool: (next: Tool) => void
   panel?: Panel
   open: (next?: Panel) => void
+  channels: boolean
+  openChannels: (ws?: string) => void
   chatting: boolean
   openChat: (ws?: string) => void
   navigate: (ws: string, factory?: string, panel?: Panel) => void

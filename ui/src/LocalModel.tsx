@@ -152,7 +152,7 @@ export function LocalModel({
               {codex
                 ? 'send input to Codex and use this host’s ChatGPT allowance'
                 : 'run on this host with Ollama'}
-              . You review the output after generation.
+              . Results go to your review channels.
             </small>
             {active.length > 0 && (
               <small>
@@ -169,7 +169,9 @@ export function LocalModel({
               <button type="button" disabled={pending} onClick={authorize}>
                 Revoke access
               </button>
-            ) : !agent.enabled || !agent.approval ? (
+            ) : !agent.enabled ||
+              !agent.outputs.length ||
+              !agent.outputs.every((id) => base.boards.some((b) => b.id === id && b.review)) ? (
               <small>{permission.reason}</small>
             ) : (
               <button

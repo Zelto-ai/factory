@@ -43,7 +43,7 @@ function BoardCard({ board }: { board: Board }) {
       <Handles />
       <TriggerTags owner={{ kind: 'board', id: board.id }} triggers={board.triggers} />
       <div className="board-top">
-        <Hash />
+        {board.review ? <ShieldCheck aria-label="Channel review required" /> : <Hash />}
         <button
           className="node-title"
           title={board.name}
@@ -239,14 +239,7 @@ function AgentDisc({ agent }: { agent: Agent }) {
         >
           {agent.name}
         </button>
-        <small>
-          {!agent.enabled || paused ? 'Paused' : running ? 'Running' : agent.provider}
-          {agent.approval && (
-            <span>
-              <ShieldCheck /> Review
-            </span>
-          )}
-        </small>
+        <small>{!agent.enabled || paused ? 'Paused' : running ? 'Running' : agent.provider}</small>
         {attention && (
           <button
             type="button"

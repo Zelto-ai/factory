@@ -38,12 +38,15 @@ pub struct Workspace {
 pub struct Board {
     pub id: String,
     pub name: String,
+    /// Hold new arrivals for human review before a watcher or publisher can take them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triggers: Vec<Trigger>,
 }
 
-/// An agent trigger assigns work immediately. A board trigger leaves it open
-/// for the first eligible subscriber, even when the board has no watchers yet.
+/// An agent trigger assigns work immediately. A board trigger follows the
+/// board's review policy before the first eligible subscriber can claim it.
 #[derive(Clone, Copy)]
 pub enum Destination<'a> {
     Board(&'a Board),
@@ -89,7 +92,10 @@ pub struct Agent {
     pub watches: Vec<String>,
     #[serde(default)]
     pub outputs: Vec<String>,
-    #[serde(default)]
+    // Read legacy YAML and already-bound task snapshots. Portable agents
+    // no longer expose approval, and saves reject an unmigrated true value.
+    #[schemars(skip)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub approval: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
@@ -194,7 +200,10 @@ impl Config {
         if bytes.len() > MAX_BYTES {
             return Err("Factory definition exceeds 4 MiB.".into());
         }
-        let config: Self = serde_yaml_ng::from_slice(bytes).map_err(|e| e.to_string())?;
+        let mut config: Self = serde_yaml_ng::from_slice(bytes).map_err(|e| e.to_string())?;
+        for ws in &mut config.workspaces {
+            ws.migrate_approvals();
+        }
         config.validate()?;
         Ok(config)
     }
@@ -224,6 +233,64 @@ impl Config {
     }
 }
 impl Workspace {
+    // Migration is in memory only. A later explicit save writes board reviews.
+    // Reserve unresolved references too, so a generated terminal board cannot
+    // accidentally connect a watcher or mask an invalid legacy definition.
+    fn migrate_approvals(&mut self) {
+        if !self.agents().any(|agent| agent.approval) {
+            return;
+        }
+        let mut used: HashSet<_> = self
+            .boards
+            .iter()
+            .map(|b| b.id.clone())
+            .chain(
+                self.agents()
+                    .flat_map(|a| a.watches.iter().chain(&a.outputs))
+                    .cloned(),
+            )
+            .collect();
+        let mut reviewed = HashSet::new();
+        for agent in self.factories.iter_mut().flat_map(|f| &mut f.agents) {
+            if !std::mem::take(&mut agent.approval) {
+                continue;
+            }
+            if agent.outputs.is_empty() {
+                let mut n = 1;
+                let id = loop {
+                    let suffix = if n == 1 {
+                        "-results".to_string()
+                    } else {
+                        format!("-results-{n}")
+                    };
+                    let stem: String = agent.id.chars().take(96 - suffix.len()).collect();
+                    let id = stem + &suffix;
+                    if used.insert(id.clone()) {
+                        break id;
+                    }
+                    n += 1;
+                };
+                self.boards.push(Board {
+                    id: id.clone(),
+                    name: format!("{} results", agent.name),
+                    ..Default::default()
+                });
+                agent.outputs.push(id);
+            }
+            reviewed.extend(agent.outputs.iter().cloned());
+        }
+        for board in &mut self.boards {
+            board.review |= reviewed.contains(&board.id);
+        }
+    }
+
+    pub fn board(&self, id: &str) -> Result<&Board, String> {
+        self.boards
+            .iter()
+            .find(|b| b.id == id)
+            .ok_or_else(|| format!("Unknown board '{id}' in workspace '{}'.", self.id))
+    }
+
     pub fn agents(&self) -> impl Iterator<Item = &Agent> {
         self.factories.iter().flat_map(|f| &f.agents)
     }
@@ -279,6 +346,12 @@ impl Workspace {
             register(&mut factories, "factory", &f.id, &f.name)?;
             for a in &f.agents {
                 register(&mut agents, "agent", &a.id, &a.name)?;
+                if a.approval {
+                    return Err(format!(
+                        "Agent '{}' uses legacy approval. Set review: true on its output boards instead.",
+                        a.id
+                    ));
+                }
                 if a.provider.trim().is_empty() {
                     return Err(format!("Choose a provider for agent '{}'.", a.id));
                 }
@@ -340,7 +413,7 @@ impl Workspace {
             }
         }
         if incoming.values().any(|n| *n > 0) {
-            return Err("Circular board connection. Use Request changes for a review loop.".into());
+            return Err("Circular board connection. Use a separate output board.".into());
         }
         Ok(())
     }

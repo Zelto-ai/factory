@@ -1,10 +1,10 @@
 # Let a canvas agent use a model on this host
 
-Save the agent with a model, enable it, and require human approval of its output. Use `factory-codex` with `default` or a supported Codex model, or `factory-ollama` with an installed local model. See [host setup](chat-providers.md). Signing in for chat alone grants no canvas agent access.
+Connect one or more output boards. On each board open **Reviews** and enable **Require approval**. Save the agent with a model and enable it. Use `factory-codex` with `default` or a supported Codex model, or `factory-ollama` with an installed local model. See [host setup](chat-providers.md). Signing in for chat alone grants no canvas agent access.
 
 A workspace owner must review the saved agent and explicitly authorize it on the worker host. Check its instructions, watched boards, upstream agents and triggers first. Anyone who can submit work to an authorized route can cause the model to run. This includes direct requests, board submissions, handoffs from another factory, schedules and webhooks.
 
-**Human approval happens after generation.** Codex may send task content to the provider and consume the host account's subscription allowance before anyone reviews the output. Retries and revisions can consume more. Revoke access to block future calls. Revocation cannot cancel a call already in progress.
+**Human approval happens after generation.** Codex may send task content to the provider and consume the host account's subscription allowance before anyone reviews the output. Retries and new submissions can consume more. Revoke access to block future calls. Revocation cannot cancel a call already in progress.
 
 ## What happens to queued work?
 

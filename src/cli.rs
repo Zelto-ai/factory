@@ -49,7 +49,7 @@ enum Command {
         #[command(subcommand)]
         request: factory::service::chat::Request,
     },
-    /// Connect a Factory board to Slack, Linear, GitHub or Jira via Vercel Board
+    /// Manage channel review and connect Slack, Linear, GitHub or Jira via Vercel Board
     Board {
         #[command(subcommand)]
         command: BoardCommand,
@@ -63,7 +63,7 @@ enum Command {
     Legacy,
     /// Serve Factory tools over MCP stdio (use serve separately for background workers)
     Mcp {
-        /// Expose only state, schema, templates, diagnostics, validation, preview and simulation
+        /// Expose read-only tools, including channels, reviews and diagnostics
         #[arg(long)]
         read_only: bool,
     },
@@ -124,6 +124,40 @@ enum Command {
     /// List task previews or inspect one task. Add --json for full history and snapshot
     #[command(alias = "status")]
     Tasks { task: Option<String> },
+    /// Show available work, your assignments and work picked by others
+    Channels,
+    /// Take an available review or manual answer at the displayed revision
+    Pick(Assignment),
+    /// Return an assigned review or manual answer to the available queue
+    Release(Assignment),
+    /// Assign a pending review or manual answer to a workspace member
+    Assign {
+        #[command(flatten)]
+        revision: Assignment,
+        /// Member ID shown by factory channels
+        #[arg(long)]
+        user: String,
+    },
+    /// List pending reviews and manual answers on subscribed boards
+    Reviews {
+        /// Workspace member ID (defaults to the installation owner)
+        #[arg(long)]
+        user: Option<String>,
+    },
+    /// Add a board to a member's review inbox
+    Subscribe {
+        board: String,
+        /// Workspace member ID (defaults to the installation owner)
+        #[arg(long)]
+        user: Option<String>,
+    },
+    /// Remove a board from a member's review inbox without changing tasks
+    Unsubscribe {
+        board: String,
+        /// Workspace member ID (defaults to the installation owner)
+        #[arg(long)]
+        user: Option<String>,
+    },
     /// Release a reviewed result, optionally editing it
     Approve(Review),
     /// End the task without publishing successors
@@ -174,6 +208,15 @@ enum Command {
 }
 
 #[derive(clap::Args)]
+struct Assignment {
+    /// Task ID shown by factory channels
+    task: String,
+    /// Current task version. Stale assignments are rejected.
+    #[arg(long)]
+    version: u64,
+}
+
+#[derive(clap::Args)]
 struct Review {
     task: String,
     /// Version shown by factory tasks. A stale decision will be rejected.
@@ -186,6 +229,12 @@ struct Review {
 use factory::service::board_sync;
 #[derive(Subcommand)]
 enum BoardCommand {
+    /// Require human review on future arrivals, or allow automatic pickup
+    Review {
+        board: String,
+        #[arg(value_parser=["on","off"])]
+        mode: String,
+    },
     #[command(flatten)]
     Managed(board_sync::Request),
     /// Run the local listener for one remote Board channel until stopped
@@ -347,6 +396,9 @@ async fn execute(cli: &Cli) -> Output {
                 ws.push(w);
                 lines.push(format!("{}  /  {}", w.name, w.id));
                 for board in &w.boards {
+                    if board.review {
+                        lines.push(format!("  #{} · human review on arrival", board.id));
+                    }
                     for t in &board.triggers {
                         let detail = if t.kind == "schedule" {
                             format!("{} · {}", t.cron, t.timezone)
@@ -364,10 +416,9 @@ async fn execute(cli: &Cli) -> Output {
                 for f in &w.factories {
                     lines.push(format!("  {}", f.name));
                     for a in &f.agents {
-                        let gate = if a.approval { " → review" } else { "" };
                         let active = if a.enabled { "" } else { " [off]" };
                         lines.push(format!(
-                            "    {} → {} ({}){active}{gate} → {}",
+                            "    {} → {} ({}){active} → {}",
                             if a.watches.is_empty() {
                                 "on demand".to_string()
                             } else {
@@ -415,7 +466,7 @@ async fn execute(cli: &Cli) -> Output {
             let a = workspace.agent(agent)?;
             let output = render(a, input)?;
             Ok((
-                json!({"output":output,"approval":a.approval,"outputs":a.outputs}),
+                json!({"output":output,"review_outputs":workspace.boards.iter().filter(|b|b.review && a.outputs.contains(&b.id)).map(|b|&b.id).collect::<Vec<_>>(),"outputs":a.outputs}),
                 output,
             ))
         }
@@ -442,6 +493,32 @@ async fn execute(cli: &Cli) -> Output {
             let ws = selected
                 .or_else(|| (config.workspaces.len() == 1).then(|| &config.workspaces[0]))
                 .ok_or("Select a workspace with -w <id>. See factory plan.")?;
+            if let Command::Board {
+                command: BoardCommand::Review { board, mode },
+            } = &cli.command
+            {
+                let mut updated = config.clone();
+                let target = updated
+                    .workspaces
+                    .iter_mut()
+                    .find(|w| w.id == ws.id)
+                    .and_then(|w| w.boards.iter_mut().find(|b| b.id == *board))
+                    .ok_or("Unknown channel in this workspace. See factory plan.")?;
+                target.review = mode == "on";
+                if ws.board(board)?.review != target.review {
+                    Service::execute_at(
+                        &cli.config,
+                        Action::Save {
+                            base: config.clone(),
+                            config: updated,
+                        },
+                    )?;
+                }
+                return Ok((
+                    json!({"workspace":ws.id,"board":board,"review":mode=="on"}),
+                    format!("#{} · review {} for new arrivals", board, mode),
+                ));
+            }
             let permission = match &cli.command {
                 Command::AgentGrants => Some(Action::AgentGrants {
                     base: None,
@@ -556,6 +633,37 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
             input: input.clone(),
             key: key.clone(),
         },
+        Channels => Action::Channels { workspace },
+        Pick(r) => Action::Pick {
+            workspace,
+            task: r.task.clone(),
+            version: r.version,
+        },
+        Release(r) => Action::Release {
+            workspace,
+            task: r.task.clone(),
+            version: r.version,
+        },
+        Assign { revision: r, user } => Action::Assign {
+            workspace,
+            task: r.task.clone(),
+            version: r.version,
+            user: user.clone(),
+        },
+        Reviews { user } => Action::Reviews {
+            workspace,
+            user: user.clone(),
+        },
+        Subscribe { board, user } => Action::Subscribe {
+            workspace,
+            board: board.clone(),
+            user: user.clone(),
+        },
+        Unsubscribe { board, user } => Action::Unsubscribe {
+            workspace,
+            board: board.clone(),
+            user: user.clone(),
+        },
         Members => Action::Members { workspace },
         Invite { email, role } => Action::Invite {
             workspace,
@@ -608,12 +716,76 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         _ => unreachable!(),
     };
     let value = app.execute(action)?;
-    let plain = if let Some(token) = value["token"].as_str() {
+    let plain = if cli.json {
+        String::new()
+    } else if matches!(cli.command, Channels) {
+        channel_summary(cli, ws, &value)?
+    } else if matches!(cli.command, Pick(_) | Release(_) | Assign { .. }) {
+        let state = if let Some(user) = value["assignee"].as_str().filter(|id| !id.is_empty()) {
+            format!("Assigned to {}", display_text(user))
+        } else {
+            "Available".to_owned()
+        };
+        format!(
+            "{state} · #{} · {} · v{}",
+            value["board"].as_str().unwrap_or_default(),
+            value["id"].as_str().unwrap_or_default(),
+            value["version"]
+        )
+    } else if value["reviews"].is_array() {
+        let channels: Vec<String> =
+            serde_json::from_value(value["subscriptions"].clone()).map_err(|e| e.to_string())?;
+        let mut tasks: Vec<Task> =
+            serde_json::from_value(value["reviews"].clone()).map_err(|e| e.to_string())?;
+        let answers: Vec<Task> =
+            serde_json::from_value(value["answers"].clone()).map_err(|e| e.to_string())?;
+        let user = value["user"].as_str().unwrap_or_default();
+        let mut lines = vec![format!(
+            "{} · {user} · {} reviews · {} manual answers",
+            ws.id,
+            tasks.len(),
+            answers.len()
+        )];
+        if channels.is_empty() {
+            lines.push(format!(
+                "No subscriptions. Add a board with {} subscribe <board> --user {user}.",
+                prefix(cli, &ws.id)
+            ));
+        } else {
+            lines.push(format!("Following #{}", channels.join(", #")));
+        }
+        tasks.extend(answers);
+        if !tasks.is_empty() {
+            lines.push(list(cli, ws, &tasks));
+        }
+        lines.join("\n")
+    } else if let Some(subscribed) = value["subscribed"].as_bool() {
+        let board = value["board"].as_str().unwrap_or_default();
+        let user = value["user"].as_str().unwrap_or_default();
+        let state = if subscribed {
+            "Subscribed"
+        } else {
+            "Unsubscribed"
+        };
+        format!("{state} · {} / #{board} · {user}", ws.id)
+    } else if let Some(token) = value["token"].as_str() {
         format!("Share this single-use invitation token privately.\n{token}")
     } else if value["ok"] == true {
         "Workspace access updated.".to_owned()
     } else if value["members"].is_array() {
-        workspace::members(&ws.id, &value)
+        let mut roster = workspace::members(&ws.id, &value);
+        if let Some(rows) = value["subscriptions"]
+            .as_array()
+            .filter(|rows| !rows.is_empty())
+        {
+            roster.push_str("\n\nReview subscriptions");
+            for row in rows {
+                let board = row["board"].as_str().unwrap_or_default();
+                let user = row["user"].as_str().unwrap_or_default();
+                roster.push_str(&format!("\n#{board}  {user}"));
+            }
+        }
+        roster
     } else if let Some(id) = value["id"].as_str() {
         format!(
             "{id}  v{}  {}",
@@ -662,6 +834,63 @@ fn status(status: Status) -> &'static str {
     }
 }
 
+fn channel_summary(cli: &Cli, ws: &Workspace, value: &Value) -> Result<String, String> {
+    let command = prefix(cli, &ws.id);
+    let mut lines = vec![format!("Channels · {}", ws.id)];
+    let following: Vec<String> =
+        serde_json::from_value(value["subscriptions"].clone()).map_err(|e| e.to_string())?;
+    if !following.is_empty() {
+        lines.push(format!("Following #{}", following.join(", #")));
+    }
+    for (key, label) in [
+        ("available", "Available"),
+        ("assigned", "Assigned to you"),
+        ("others", "Assigned to others"),
+    ] {
+        let tasks: Vec<Task> =
+            serde_json::from_value(value[key].clone()).map_err(|e| e.to_string())?;
+        lines.push(format!("\n{label} ({})", tasks.len()));
+        for task in tasks {
+            lines.push(task_line(&task, &format!("#{}", task.board)));
+        }
+    }
+    if let Some(members) = value["members"].as_array().filter(|m| !m.is_empty()) {
+        lines.push("\nMembers".to_owned());
+        for member in members {
+            let name = display_text(member["name"].as_str().unwrap_or_default()).replace('\n', " ");
+            let id = member["id"].as_str().unwrap_or_default();
+            lines.push(format!("  {name} · {id}"));
+        }
+    }
+    lines.push(format!("\n{command} pick <task> --version <n>"));
+    lines.push(format!("{command} release <task> --version <n>"));
+    lines.push(format!("{command} assign <task> --user <id> --version <n>"));
+    Ok(lines.join("\n"))
+}
+
+fn task_line(task: &Task, route: &str) -> String {
+    let title = display_text(&task.input)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut chars = title.chars();
+    let mut preview: String = chars.by_ref().take(64).collect();
+    if chars.next().is_some() {
+        preview.push('…');
+    }
+    let assignment = if task.assignee.is_empty() {
+        String::new()
+    } else {
+        format!(" · assigned to {}", display_text(&task.assignee))
+    };
+    format!(
+        "{:<12}  {preview}\n              {} · v{} · {route}{assignment}",
+        status(task.status),
+        task.id,
+        task.version
+    )
+}
+
 fn list(cli: &Cli, ws: &Workspace, tasks: &[Task]) -> String {
     let workspace = &ws.id;
     let command = prefix(cli, workspace);
@@ -673,15 +902,6 @@ fn list(cli: &Cli, ws: &Workspace, tasks: &[Task]) -> String {
     }
     let mut lines = vec![];
     for task in tasks {
-        let title = display_text(&task.input)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let mut chars = title.chars();
-        let mut preview: String = chars.by_ref().take(64).collect();
-        if chars.next().is_some() {
-            preview.push('…');
-        }
         let mut route = vec![];
         if !task.board.is_empty() {
             let mut board = format!("#{}", task.board);
@@ -697,13 +917,7 @@ fn list(cli: &Cli, ws: &Workspace, tasks: &[Task]) -> String {
         if !task.agent.is_empty() {
             route.push(task.agent.clone());
         }
-        lines.push(format!(
-            "{:<12}  {preview}\n              {} · v{} · {}",
-            status(task.status),
-            task.id,
-            task.version,
-            route.join(" → ")
-        ));
+        lines.push(task_line(task, &route.join(" → ")));
     }
     lines.push(format!("\nInspect a task with {command} tasks <id>"));
     lines.join("\n")
@@ -724,6 +938,9 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
     }
     if !task.board.is_empty() {
         lines.push(format!("Board    #{}", task.board));
+    }
+    if !task.assignee.is_empty() {
+        lines.push(format!("Assigned to {}", display_text(&task.assignee)));
     }
     if !task.parent.is_empty() {
         lines.push(format!("Parent   {command} tasks {}", task.parent));
@@ -746,11 +963,17 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
             ));
         }
     }
-    lines.push(format!("\nInput\n{}", display_text(&task.input)));
+    let board_review =
+        task.status == Status::Review && task.agent.is_empty() && !task.board.is_empty();
+    if !board_review {
+        lines.push(format!("\nInput\n{}", display_text(&task.input)));
+    }
     for (label, text) in [
         ("Requested changes", &task.feedback),
         (
-            if task.status == Status::Review {
+            if board_review {
+                "Board review"
+            } else if task.status == Status::Review {
                 "Draft"
             } else {
                 "Output"
@@ -764,6 +987,10 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
         }
     }
     match task.status {
+        Status::Review if board_review => lines.push(format!(
+            "\nApproval releases this task on #{} for processing or publishing. Append quoted text to approve an edit.\n{command} approve {revision}\n{command} reject {revision}",
+            task.board
+        )),
         Status::Review => lines.push(format!(
             "\n{command} approve {revision}\n{command} changes {revision} \"Describe the changes\"\n{command} reject {revision}"
         )),

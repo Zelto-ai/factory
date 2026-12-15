@@ -78,8 +78,8 @@ async fn counts_only_selected_workspace_and_leaves_tasks_untouched() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("factory.yaml");
     let config = json!({"version":1, "workspaces":[
-        {"id":"studio","name":"Studio","boards":[],"factories":[{"id":"ops","name":"Operations","agents":[
-            {"id":"draft","name":"Draft","approval":true},
+        {"id":"studio","name":"Studio","boards":[{"id":"drafts","name":"Drafts","review":true}],"factories":[{"id":"ops","name":"Operations","agents":[
+            {"id":"draft","name":"Draft","outputs":["drafts"]},
             {"id":"human","name":"Human","provider":"manual"},
             {"id":"fail","name":"Fail","provider":"absent"}]}]},
         {"id":"empty","name":"Empty","boards":[],"factories":[]}

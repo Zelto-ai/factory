@@ -150,8 +150,12 @@ async fn editors_can_run_and_review_but_only_the_owner_controls_host_commands() 
     app.runtime.tick(&config, &app.sessions).await.unwrap();
     let review = app
         .runtime
-        .task("studio", task["id"].as_str().unwrap())
+        .tasks()
+        .unwrap()
+        .into_iter()
+        .find(|review| review.parent == task["id"] && review.board == "specs")
         .unwrap();
+    assert!(review.agent.is_empty());
     let approve =
         json!({"action":"approve","workspace":"studio","task":review.id,"version":review.version});
     denied(call(&app, &member("viewer"), approve.clone()));

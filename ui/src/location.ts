@@ -19,6 +19,7 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
     return { workspace: '' }
   const workspace = params.get('workspace')!
   const page = params.get('page')
+  if (page === 'channels') return { workspace, page }
   if (page === 'chat' && owner) return { workspace, page, thread: params.get('thread') || undefined }
   const factory =
     params.get('factory') ?? config.workspaces.find((w) => w.id === workspace)?.factories[0]?.id
@@ -28,7 +29,8 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
 
 export function selectionHash(selection: Selection) {
   const params = new URLSearchParams({ workspace: selection.workspace })
-  if (selection.page !== 'chat' && selection.factory !== undefined) params.set('factory', selection.factory)
+  if (selection.page !== 'chat' && selection.page !== 'channels' && selection.factory !== undefined)
+    params.set('factory', selection.factory)
   if (selection.page) params.set('page', selection.page)
   if (selection.page === 'chat' && selection.thread) params.set('thread', selection.thread)
   return '#' + params.toString()

@@ -105,3 +105,93 @@ test('owner setup, onboarding, invitation and live removal in separate browser s
     await closed
   }
 })
+
+test('review channels follow a member across factories and release an item once', async ({
+  page,
+  browser,
+}, info) => {
+  const cwd = info.outputPath('reviews')
+  mkdirSync(cwd, { recursive: true })
+  const bin = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
+  const env = { PATH: cwd, HOME: cwd }
+  execFileSync(bin, ['init', '--template', 'content'], { cwd, env })
+  const server = spawn(bin, ['serve', '--port', '0'], { cwd, env })
+  const closed = once(server, 'exit')
+  const ready = once(createInterface({ input: server.stderr }), 'line')
+  const other = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const reviewer = await other.newPage()
+  const errors: string[] = []
+  for (const p of [page, reviewer]) p.on('pageerror', (e) => errors.push(e.message))
+  try {
+    const [line] = await ready
+    const url = line.split(' ').at(-1)!
+    const register = async (p: Page, name: string) => {
+      await p.getByLabel('Name', { exact: true }).fill(name)
+      await p.getByLabel('Email', { exact: true }).fill(name + '@example.com')
+      await p.getByLabel('Password', { exact: true }).fill(randomUUID())
+      await button(p, name === 'Ana' ? 'Create owner account' : 'Accept invitation').click()
+      await expect(button(p, 'Workspace Content')).toBeVisible()
+    }
+    await page.goto(url)
+    await register(page, 'Ana')
+    const command = async (p: Page, data: Record<string, unknown>) => {
+      const res = await p.request.post(url + '/api/v1/command', { data: { workspace: 'content', ...data } })
+      expect(res.ok(), await res.text()).toBeTruthy()
+      return res.json()
+    }
+    const invite = await command(page, { action: 'invite', email: 'max@example.com', role: 'editor' })
+    await reviewer.goto(url + '/#invite=' + invite.token)
+    await register(reviewer, 'Max')
+    await page.locator('nav').getByRole('button', { name: 'Topics', exact: true }).click()
+    await button(page, 'Reviews').click()
+    await page.getByRole('switch', { name: /Require approval/ }).click()
+    await expect(page.getByRole('switch', { name: /Require approval/ })).toBeChecked()
+    await page.getByRole('switch', { name: /Max/ }).click()
+    await expect(page.getByText('Subscribed to Topics', { exact: true })).toBeVisible()
+    const task = await command(page, {
+      action: 'enqueue',
+      board: 'topics',
+      input: 'How small teams plan a launch',
+    })
+    expect(task.status).toBe('review')
+    expect((await command(page, { action: 'reviews' })).subscriptions).toEqual([])
+    await reviewer.goto(url + '/#workspace=content&factory=script')
+    await button(reviewer, 'Channels').click()
+    await expect(reviewer).toHaveURL(/page=channels/)
+    await expect(button(reviewer, /Available.*1/)).toBeVisible()
+    await reviewer.getByLabel('Filter channels').selectOption('*')
+    await button(reviewer, 'Pick up').click({ timeout: 10000 })
+    await expect(button(reviewer, /Assigned to me.*1/)).toHaveAttribute('aria-pressed', 'true')
+    const claimed = await command(page, { action: 'channels' })
+    expect(claimed.others[0].id).toBe(task.id)
+    await reviewer.reload()
+    await button(reviewer, /Assigned to me.*1/).click()
+    await reviewer
+      .locator('.channel-feed')
+      .getByRole('button', { name: /How small teams/ })
+      .click()
+    await expect(button(reviewer, 'Request changes')).toHaveCount(0)
+    await reviewer.getByLabel('Review draft').fill('How a team of two plans a launch')
+    await button(reviewer, 'Approve and release').click()
+    await expect(reviewer.getByText('Approved', { exact: true })).toBeVisible()
+    const result = await command(reviewer, { action: 'reviews' })
+    expect(result.subscriptions).toEqual(['topics'])
+    expect(result.reviews.some((r: { id: string; agent: string }) => r.id === task.id && !r.agent)).toBe(
+      false,
+    )
+    await button(reviewer, 'Close panel').click()
+    await expect(button(reviewer, /Assigned to me.*0/)).toBeVisible()
+    await reviewer
+      .locator('.channel-directory')
+      .getByRole('button', { name: /Topics.*Subscribed/ })
+      .click()
+    await button(reviewer, 'Unsubscribe').click()
+    await expect(button(reviewer, 'Subscribe')).toBeVisible()
+    expect((await command(reviewer, { action: 'reviews' })).subscriptions).toEqual([])
+    expect(errors).toEqual([])
+  } finally {
+    await other.close()
+    server.kill()
+    await closed
+  }
+})

@@ -7,7 +7,7 @@ use crate::{
     model::{Agent, Config, Workspace},
 };
 use serde::{Deserialize, Serialize};
-use std::{path::Path, sync::Arc, time::SystemTime};
+use std::{collections::BTreeSet, path::Path, sync::Arc, time::SystemTime};
 
 pub use crate::model::render as simulate;
 pub use sqlite::SqliteBoard;
@@ -38,6 +38,9 @@ pub struct Task {
     pub id: String,
     pub workspace: String,
     pub board: String,
+    /// A person handling the current review or manual answer, independent of the worker.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub assignee: String,
     pub agent: String,
     pub factory: String,
     pub parent: String,
@@ -54,6 +57,10 @@ pub struct Task {
     // A directed run binds immediately. Board work binds on the first claim.
     // Retries, edited approvals and delayed answers all use the original wiring.
     pub snapshot: Option<Agent>,
+    /// The subset of snapshot outputs that required review when the agent bound.
+    /// Legacy tasks and agents without gated outputs retain normal handoffs.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub review_outputs: BTreeSet<String>,
     // Bind scheduled / signed input to its original settings even if the operator
     // temporarily changes the YAML outside the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,15 +117,27 @@ pub(crate) fn trigger_revision(trigger: &crate::model::Trigger) -> String {
 }
 
 impl Task {
-    fn new(workspace: &str, input: &str, source: &str) -> Self {
-        let mut task = Self {
+    fn new(workspace: &str, input: &str) -> Self {
+        Self {
             workspace: workspace.into(),
             input: input.into(),
             created: now(),
             ..Self::default()
+        }
+    }
+
+    // Apply review only on arrival, never on claim. Approved tasks stay on
+    // their original board and can be claimed or published exactly as queued.
+    fn arrive(mut self, board: &str, review: bool, source: &str) -> Self {
+        self.board = board.into();
+        let status = if review {
+            self.output.clone_from(&self.input);
+            Status::Review
+        } else {
+            Status::Queued
         };
-        task.transition(Status::Queued, source);
-        task
+        self.transition(status, source);
+        self
     }
 
     fn transition(&mut self, status: Status, text: impl Into<String>) {
@@ -132,10 +151,22 @@ impl Task {
         });
     }
 
-    fn bind(&mut self, factory: &str, agent: &Agent) {
+    fn bind(&mut self, ws: &Workspace, factory: &str, agent: &Agent) {
         self.agent = agent.id.clone();
         self.factory = factory.into();
         self.snapshot = Some(agent.clone());
+        let reviewed: BTreeSet<_> = ws
+            .boards
+            .iter()
+            .filter(|b| b.review)
+            .map(|b| &b.id)
+            .collect();
+        self.review_outputs = agent
+            .outputs
+            .iter()
+            .filter(|id| reviewed.contains(id))
+            .cloned()
+            .collect();
     }
 
     fn worker(&self) -> Result<&Agent> {
@@ -144,9 +175,9 @@ impl Task {
             .ok_or_else(|| "Missing worker snapshot.".into())
     }
 
-    fn start(&mut self, factory: &str, agent: &Agent) {
+    fn start(&mut self, ws: &Workspace, factory: &str, agent: &Agent) {
         if self.snapshot.is_none() {
-            self.bind(factory, agent);
+            self.bind(ws, factory, agent);
         }
         self.attempt += 1;
         self.transition(
@@ -162,6 +193,8 @@ impl Task {
 
     fn finish(&mut self, output: String) -> Result<()> {
         check_text(&output)?;
+        // Only snapshots persisted before the channel review migration may
+        // still be waiting on an agent-level decision. Never auto-release them.
         let status = if self.worker()?.approval {
             Status::Review
         } else {
@@ -173,6 +206,7 @@ impl Task {
     }
 
     fn decide(&mut self, action: &str, text: &str) -> Result<()> {
+        let board_review = self.agent.is_empty() && !self.board.is_empty();
         match (self.status, action) {
             (Status::Answer, "answer") => self.finish(text.into())?,
             (Status::Review, "approve") => {
@@ -180,7 +214,12 @@ impl Task {
                     check_text(text)?;
                     self.output = text.into();
                 }
-                self.transition(Status::Completed, self.output.clone());
+                if board_review {
+                    self.input = std::mem::take(&mut self.output);
+                    self.transition(Status::Queued, "Board review approved");
+                } else {
+                    self.transition(Status::Completed, self.output.clone());
+                }
             }
             (Status::Review, "reject") => {
                 if !text.is_empty() {
@@ -188,7 +227,7 @@ impl Task {
                 }
                 self.transition(Status::Rejected, text);
             }
-            (Status::Review, "changes") => {
+            (Status::Review, "changes") if !board_review => {
                 check_text(text)?;
                 self.feedback = text.into();
                 self.transition(Status::Queued, text);
@@ -199,6 +238,9 @@ impl Task {
             }
             _ => return Err("That action does not match the current task status.".into()),
         }
+        // The assignment belongs to this human decision, even if a legacy
+        // manual answer immediately starts a new review on the same row.
+        self.assignee.clear();
         Ok(())
     }
 
@@ -208,10 +250,10 @@ impl Task {
             .iter()
             .filter(|_| self.status == Status::Completed)
             .flat_map(|agent| &agent.outputs)
-            .map(|board| Self {
-                parent: self.id.clone(),
-                board: board.clone(),
-                ..Self::new(&self.workspace, &self.output, "Board handoff")
+            .map(|board| {
+                let mut child = Self::new(&self.workspace, &self.output);
+                child.parent = self.id.clone();
+                child.arrive(board, self.review_outputs.contains(board), "Board handoff")
             })
     }
 }
@@ -285,11 +327,8 @@ impl Runtime {
         key: Option<&str>,
     ) -> Result<Task> {
         check_text(input)?;
-        if !ws.boards.iter().any(|b| b.id == board) {
-            return Err(format!("Unknown board '{board}' in workspace '{}'.", ws.id));
-        }
-        let mut task = Task::new(&ws.id, input, "Board submission");
-        task.board = board.into();
+        let destination = ws.board(board)?;
+        let task = Task::new(&ws.id, input).arrive(board, destination.review, "Board submission");
         self.boards.submit(task, key)
     }
 
@@ -326,9 +365,7 @@ impl Runtime {
             crate::model::Destination::Agent(a) => Self::direct(ws, &a.id, input, &label)?,
             crate::model::Destination::Board(board) => {
                 check_text(input)?;
-                let mut task = Task::new(&ws.id, input, &label);
-                task.board = board.id.clone();
-                task
+                Task::new(&ws.id, input).arrive(&board.id, board.review, &label)
             }
         };
         task.trigger_revision = Some(trigger_revision(source));
@@ -345,9 +382,42 @@ impl Runtime {
         if !worker.enabled {
             return Err(format!("Agent '{agent}' is disabled."));
         }
-        let mut task = Task::new(&ws.id, input, source);
-        task.bind(factory, worker);
+        let mut task = Task::new(&ws.id, input);
+        task.bind(ws, factory, worker);
+        task.transition(Status::Queued, source);
         Ok(task)
+    }
+
+    /// Set or release a channel task's human assignee. The caller authorizes
+    /// the actor and target. The same version fence as decisions protects
+    /// concurrent pickups, releases, approvals and manual answers.
+    pub fn assign(
+        &self,
+        workspace: &str,
+        task: &str,
+        assignee: &str,
+        version: u64,
+    ) -> Result<Task> {
+        let mut current = self.task(workspace, task)?;
+        if current.version != version {
+            return Err("Task has changed. Reload before assigning.".into());
+        }
+        if current.board.is_empty() || !matches!(current.status, Status::Review | Status::Answer) {
+            return Err(
+                "Only channel tasks awaiting review or a manual answer can be assigned.".into(),
+            );
+        }
+        if current.assignee == assignee {
+            return Ok(current);
+        }
+        let event = if assignee.is_empty() {
+            format!("Released assignment for {}", current.assignee)
+        } else {
+            format!("Assigned to {assignee}")
+        };
+        current.assignee = assignee.to_owned();
+        current.transition(current.status, event);
+        self.boards.settle(current)
     }
 
     pub fn decide(

@@ -22,7 +22,6 @@ workspaces:
             instructions: "Spec for {{input}}"
             watches: [inbox]
             outputs: [specs, archive]
-            approval: true
       - id: development
         name: Development
         agents:
@@ -52,19 +51,16 @@ async fn tick(runtime: &Runtime, config: &Config) -> bool {
 }
 
 #[tokio::test]
-async fn review_survives_restart_and_only_approved_text_fans_out() {
+async fn legacy_snapshot_survives_restart_and_only_approved_text_fans_out() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("boards.sqlite");
     let mut config = fixture();
     let rt = Runtime::open(&path).unwrap();
-    let t = rt
-        .enqueue(
-            &config.workspaces[0],
-            "inbox",
-            "CSV missing",
-            Some("event-1"),
-        )
-        .unwrap();
+    // Seed an old, already-bound row. Modern YAML never produces this snapshot.
+    let mut legacy =
+        Runtime::direct(&config.workspaces[0], "writer", "CSV missing", "Direct run").unwrap();
+    legacy.snapshot.as_mut().unwrap().approval = true;
+    let t = rt.boards.submit(legacy, Some("event-1")).unwrap();
     assert!(tick(&rt, &config).await);
     let draft = rt.task("one", &t.id).unwrap();
     assert_eq!(draft.status, Status::Review);
@@ -109,9 +105,9 @@ async fn review_survives_restart_and_only_approved_text_fans_out() {
             .is_err()
     );
     let duplicate = rt
-        .enqueue(
+        .run(
             &config.workspaces[0],
-            "inbox",
+            "writer",
             "CSV missing",
             Some("event-1"),
         )
@@ -139,6 +135,7 @@ async fn review_survives_restart_and_only_approved_text_fans_out() {
 async fn manual_answers_are_separate_from_approval_and_rejection() {
     let mut c = fixture();
     c.workspaces[0].factories[0].agents[0].provider = "manual".into();
+    c.workspaces[0].boards[1].review = true;
     let rt = Runtime::open(":memory:").unwrap();
     let t = rt.run(&c.workspaces[0], "writer", "first", None).unwrap();
     assert!(tick(&rt, &c).await);
@@ -155,23 +152,32 @@ async fn manual_answers_are_separate_from_approval_and_rejection() {
     let answered = rt
         .decide("one", &t.id, "answer", "A draft", pending.version)
         .unwrap();
-    assert_eq!(answered.status, Status::Review);
+    assert_eq!(answered.status, Status::Completed);
     assert_eq!(answered.output, "A draft");
+    let held = rt
+        .tasks()
+        .unwrap()
+        .into_iter()
+        .find(|task| task.board == "specs")
+        .unwrap();
+    assert_eq!(held.status, Status::Review);
+    assert_eq!(held.parent, answered.id);
+    assert!(held.agent.is_empty());
     assert!(
-        rt.decide("two", &t.id, "approve", "", answered.version)
+        rt.decide("two", &held.id, "approve", "", held.version)
             .is_err()
     );
     let rejected = rt
-        .decide("one", &t.id, "reject", "Not needed", answered.version)
+        .decide("one", &held.id, "reject", "Not needed", held.version)
         .unwrap();
     assert_eq!(rejected.status, Status::Rejected);
     assert_eq!(rejected.history.last().unwrap().text, "Not needed");
     assert!(
-        rt.decide("one", &t.id, "retry", "", rejected.version)
+        rt.decide("one", &held.id, "retry", "", rejected.version)
             .is_err()
     );
     assert!(!tick(&rt, &c).await);
-    assert_eq!(rt.tasks().unwrap().len(), 1);
+    assert_eq!(rt.tasks().unwrap().len(), 3);
 }
 
 #[tokio::test]
@@ -198,7 +204,7 @@ async fn paused_queues_do_not_block_another_workspace_with_the_same_ids() {
     assert_eq!(rt.task("one", &first.id).unwrap().status, Status::Queued);
     rt.set_paused("one", false).unwrap();
     assert!(tick(&rt, &c).await);
-    assert_eq!(rt.task("one", &first.id).unwrap().status, Status::Review);
+    assert_eq!(rt.task("one", &first.id).unwrap().status, Status::Completed);
 }
 
 #[tokio::test]
@@ -279,7 +285,7 @@ async fn unknown_session_is_a_durable_failure_and_can_be_retried() {
         let sessions = Sessions::from([("trusted".into(), vec!["cat".into()])]);
         assert!(rt.tick(&c, &sessions).await.unwrap());
         let task = rt.task("one", &t.id).unwrap();
-        assert_eq!(task.status, Status::Review);
+        assert_eq!(task.status, Status::Completed);
         assert_eq!(task.output, "Spec for {{input}}\n\ninput\n");
         assert_eq!(task.attempt, 2);
         assert!(task.history.iter().any(|e| e.status == Status::Failed));
@@ -340,34 +346,28 @@ fn a_crashed_worker_cannot_commit_after_expiry_or_retry() {
     assert_eq!(rt.tasks().unwrap().len(), 1);
 }
 
-#[tokio::test]
-async fn a_partial_handoff_rolls_back_both_children_and_parent() {
+#[test]
+fn a_partial_handoff_rolls_back_both_children_and_parent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("boards.sqlite");
     let c = fixture();
     let rt = Runtime::open(&path).unwrap();
     let t = rt.enqueue(&c.workspaces[0], "inbox", "A", None).unwrap();
-    assert!(tick(&rt, &c).await);
-    let draft = rt.task("one", &t.id).unwrap();
+    let mut draft = rt.boards.claim(&c).unwrap().unwrap();
+    draft.finish("result".into()).unwrap();
     let db = Connection::open(&path).unwrap();
     db.execute_batch(
         "CREATE TRIGGER reject_archive BEFORE INSERT ON factory_tasks
          WHEN NEW.board='archive' BEGIN SELECT RAISE(ABORT, 'injected failure'); END;",
     )
     .unwrap();
-    assert!(
-        rt.decide("one", &t.id, "approve", "", draft.version)
-            .is_err()
-    );
+    assert!(rt.boards.settle(draft.clone()).is_err());
     assert_eq!(rt.tasks().unwrap().len(), 1);
-    assert_eq!(rt.task("one", &t.id).unwrap().status, Status::Review);
+    assert_eq!(rt.task("one", &t.id).unwrap().status, Status::Running);
     db.execute_batch("DROP TRIGGER reject_archive;").unwrap();
-    rt.decide("one", &t.id, "approve", "", draft.version)
-        .unwrap();
+    rt.boards.settle(draft.clone()).unwrap();
     assert_eq!(rt.tasks().unwrap().len(), 3);
-    let mut stale = draft;
-    stale.decide("approve", "late edit").unwrap();
-    assert!(rt.boards.settle(stale).is_err());
+    assert!(rt.boards.settle(draft).is_err());
     assert_eq!(rt.tasks().unwrap().len(), 3);
 }
 
@@ -467,4 +467,382 @@ fn renewal_extends_a_live_claim_but_cannot_revive_an_expired_one() {
     db.execute("UPDATE factory_tasks SET lease_until=unixepoch()-1", [])
         .unwrap();
     assert!(board.renew(&claim).is_err());
+}
+
+#[tokio::test]
+async fn board_review_precedes_assignment_and_output_review_is_independent() {
+    let mut config = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("reviews.sqlite");
+    let rt = Runtime::open(&db).unwrap();
+    config.workspaces[0].boards[0].review = true;
+    config.workspaces[0].boards[1].review = true;
+    let ws = &config.workspaces[0];
+    let held = rt.enqueue(ws, "inbox", "original", Some("ticket")).unwrap();
+    assert_eq!(held.status, Status::Review);
+    assert_eq!(held.output, "original");
+    assert_eq!(held.input, held.output);
+    assert_eq!(held.board, "inbox");
+    assert!(held.agent.is_empty() && held.snapshot.is_none());
+    assert_eq!(rt.summary("one").unwrap().review, 1);
+    assert!(!tick(&rt, &config).await);
+    assert!(
+        rt.decide("one", &held.id, "changes", "new draft", held.version)
+            .is_err()
+    );
+    assert!(
+        rt.decide("one", &held.id, "approve", " ", held.version)
+            .is_err()
+    );
+    assert!(
+        rt.decide("two", &held.id, "approve", "", held.version)
+            .is_err()
+    );
+    assert_eq!(
+        rt.enqueue(&config.workspaces[1], "inbox", "other", Some("ticket"))
+            .unwrap()
+            .status,
+        Status::Queued
+    );
+    assert!(tick(&rt, &config).await);
+    drop(rt);
+
+    let rt = Runtime::open(&db).unwrap();
+    let released = rt
+        .decide("one", &held.id, "approve", "reviewed", held.version)
+        .unwrap();
+    assert_eq!(released.version, held.version + 1);
+    assert_eq!(released.id, held.id);
+    assert_eq!(released.status, Status::Queued);
+    assert_eq!(released.input, "reviewed");
+    assert!(released.output.is_empty() && released.agent.is_empty());
+    assert!(
+        rt.decide("one", &held.id, "reject", "too late", held.version)
+            .is_err()
+    );
+    let duplicate = rt.enqueue(ws, "inbox", "original", Some("ticket")).unwrap();
+    assert_eq!(duplicate.id, held.id);
+    assert_eq!(duplicate.input, "reviewed");
+    assert_eq!(duplicate.status, Status::Queued);
+
+    assert!(tick(&rt, &config).await);
+    let draft = rt.task("one", &held.id).unwrap();
+    assert_eq!(draft.status, Status::Completed);
+    assert_eq!(draft.agent, "writer");
+    assert_eq!(draft.output, "Spec for reviewed");
+    let tasks = rt.tasks().unwrap();
+    let output = tasks.iter().find(|t| t.board == "specs").unwrap();
+    assert_eq!(output.status, Status::Review);
+    assert_eq!(output.parent, draft.id);
+    assert_eq!(output.output, draft.output);
+    assert!(output.agent.is_empty());
+    assert!(
+        rt.decide("one", &output.id, "changes", "explain", output.version)
+            .is_err()
+    );
+    assert_eq!(rt.tasks().unwrap().len(), tasks.len());
+    assert!(!tick(&rt, &config).await);
+}
+
+#[tokio::test]
+async fn handoffs_remember_board_reviews_across_rewiring_and_restart() {
+    let mut config = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("reviews.sqlite");
+    let rt = Runtime::open(&db).unwrap();
+    let ws = &mut config.workspaces[0];
+    ws.boards[1].review = true;
+    ws.boards[2].review = true;
+    ws.factories[0].agents[0].provider = "manual".into();
+    let t = rt.enqueue(ws, "inbox", "issue", None).unwrap();
+    assert!(tick(&rt, &config).await);
+    let draft = rt.task("one", &t.id).unwrap();
+    assert_eq!(draft.status, Status::Answer);
+    drop(rt);
+    for board in &mut config.workspaces[0].boards {
+        board.review = false;
+    }
+    let rt = Runtime::open(&db).unwrap();
+    rt.decide("one", &t.id, "answer", "spec", draft.version)
+        .unwrap();
+    assert!(!tick(&rt, &config).await);
+    let tasks = rt.tasks().unwrap();
+    let children: Vec<_> = tasks.iter().filter(|task| task.parent == t.id).collect();
+    assert_eq!(children.len(), 2);
+    for child in children {
+        assert_eq!(child.status, Status::Review);
+        assert_eq!(child.output, "spec");
+        assert!(child.agent.is_empty());
+        let edited = if child.board == "specs" {
+            ""
+        } else {
+            "publish this"
+        };
+        let ready = rt
+            .decide("one", &child.id, "approve", edited, child.version)
+            .unwrap();
+        assert_eq!(ready.status, Status::Queued);
+        assert_eq!(ready.parent, t.id);
+        assert!(ready.output.is_empty());
+    }
+    assert!(tick(&rt, &config).await);
+    assert!(!tick(&rt, &config).await);
+    let tasks = rt.tasks().unwrap();
+    assert_eq!(tasks.len(), 3);
+    let developer = tasks.iter().find(|task| task.board == "specs").unwrap();
+    assert_eq!(developer.output, "Fix for spec");
+    let terminal = tasks.iter().find(|task| task.board == "archive").unwrap();
+    assert_eq!(terminal.status, Status::Queued);
+    assert_eq!(terminal.input, "publish this");
+    assert!(terminal.agent.is_empty());
+}
+
+#[tokio::test]
+async fn board_trigger_rejection_is_durable_while_direct_runs_bypass_input_review() {
+    let mut config = fixture();
+    let rt = Runtime::open(":memory:").unwrap();
+    let ws = &mut config.workspaces[0];
+    ws.boards[0].review = true;
+    ws.boards[0].triggers.push(crate::model::Trigger {
+        id: "ticket".into(),
+        kind: "webhook".into(),
+        secret_env: "FACTORY_HOOK_TICKET".into(),
+        ..Default::default()
+    });
+    ws.boards[2].review = true;
+    ws.validate().unwrap();
+    let delivery = || {
+        rt.run_triggered(ws, "ticket", "first", "delivery-id")
+            .unwrap()
+    };
+    let held = delivery();
+    assert_eq!(held.status, Status::Review);
+    assert_eq!(held.history[0].text, "Webhook · ticket");
+    assert!(held.trigger_revision.is_some());
+    assert_eq!(delivery().id, held.id);
+    rt.decide("one", &held.id, "reject", "spam", held.version)
+        .unwrap();
+    assert_eq!(delivery().status, Status::Rejected);
+    let direct = rt.run(ws, "writer", "direct", None).unwrap();
+    assert_eq!(direct.status, Status::Queued);
+    ws.boards[1].review = true;
+    ws.boards[2].review = false;
+    assert!(tick(&rt, &config).await);
+    let tasks = rt.tasks().unwrap();
+    assert_eq!(tasks.len(), 4);
+    assert_eq!(
+        tasks.iter().find(|t| t.board == "specs").unwrap().status,
+        Status::Queued
+    );
+    assert_eq!(
+        tasks.iter().find(|t| t.board == "archive").unwrap().status,
+        Status::Review
+    );
+    assert_eq!(rt.task("one", &held.id).unwrap().status, Status::Rejected);
+}
+
+#[test]
+fn competing_board_approvals_release_one_task_to_one_watcher() {
+    let mut config = fixture();
+    config.workspaces[0].boards[0].review = true;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("race.sqlite");
+    let a = Runtime::open(&db).unwrap();
+    let b = Runtime::open(&db).unwrap();
+    let held = a
+        .enqueue(&config.workspaces[0], "inbox", "input", None)
+        .unwrap();
+    let barrier = Barrier::new(2);
+    let release = |rt: &Runtime, text: &str| {
+        barrier.wait();
+        let won = rt
+            .decide("one", &held.id, "approve", text, held.version)
+            .is_ok();
+        barrier.wait();
+        (won, rt.boards.claim(&config).unwrap())
+    };
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| release(&a, "first"));
+        let (right, second) = release(&b, "second");
+        let (left, first) = first.join().unwrap();
+        assert_ne!(left, right);
+        assert_ne!(first.is_some(), second.is_some());
+        let claimed = first.or(second).unwrap();
+        assert_eq!(claimed.id, held.id);
+        assert_eq!(claimed.input, if left { "first" } else { "second" });
+    });
+    assert_eq!(a.tasks().unwrap().len(), 1);
+}
+
+#[test]
+fn absent_review_fields_preserve_existing_definitions_and_tasks() {
+    let mut config = fixture();
+    assert!(!config.workspaces[0].boards[0].review);
+    let rt = Runtime::open(":memory:").unwrap();
+    let task = rt
+        .run(&config.workspaces[0], "writer", "test", None)
+        .unwrap();
+    let json = serde_json::to_value(task).unwrap();
+    assert!(json.get("review_outputs").is_none());
+    assert!(
+        serde_json::from_value::<Task>(json)
+            .unwrap()
+            .review_outputs
+            .is_empty()
+    );
+    let yaml = serde_yaml_ng::to_string(&config).unwrap();
+    assert!(!yaml.contains("review:"));
+    config.workspaces[0].boards[0].review = true;
+    let yaml = serde_yaml_ng::to_string(&config).unwrap();
+    assert!(Config::parse(yaml.as_bytes()).unwrap().workspaces[0].boards[0].review);
+}
+
+#[test]
+fn channel_assignment_is_durable_and_only_one_concurrent_pickup_wins() {
+    let mut config = fixture();
+    config.workspaces[0].boards[0].review = true;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("pickup.sqlite");
+    let first = Runtime::open(&db).unwrap();
+    let second = Runtime::open(&db).unwrap();
+    let ws = &config.workspaces[0];
+    let held = first
+        .enqueue(ws, "inbox", "Review me", Some("delivery"))
+        .unwrap();
+    assert!(
+        serde_json::to_value(&held)
+            .unwrap()
+            .get("assignee")
+            .is_none()
+    );
+    assert!(
+        first
+            .assign("two", &held.id, "alice", held.version)
+            .is_err()
+    );
+    let barrier = Barrier::new(2);
+    let pickup = |rt: &Runtime, id: &str| {
+        barrier.wait();
+        rt.assign("one", &held.id, id, held.version)
+    };
+    let winner = std::thread::scope(|scope| {
+        let left = scope.spawn(|| pickup(&first, "alice"));
+        let right = pickup(&second, "bob");
+        let left = left.join().unwrap();
+        assert_ne!(left.is_ok(), right.is_ok());
+        left.or(right).unwrap()
+    });
+    assert_eq!(winner.version, held.version + 1);
+    assert_eq!(winner.status, Status::Review);
+    assert_eq!(winner.output, held.output);
+    assert!(winner.agent.is_empty());
+    assert!(first.boards.claim(&config).unwrap().is_none());
+    assert!(
+        first
+            .decide("one", &held.id, "approve", "", held.version)
+            .is_err()
+    );
+    drop(first);
+    drop(second);
+
+    let rt = Runtime::open(&db).unwrap();
+    let saved = rt.enqueue(ws, "inbox", "Retry", Some("delivery")).unwrap();
+    assert_eq!(saved.id, held.id);
+    assert_eq!(saved.assignee, winner.assignee);
+    assert_eq!(
+        saved.history.last().unwrap().text,
+        format!("Assigned to {}", winner.assignee)
+    );
+    let unchanged = rt
+        .assign("one", &held.id, &saved.assignee, saved.version)
+        .unwrap();
+    assert_eq!(unchanged.version, saved.version);
+    let released = rt.assign("one", &held.id, "", saved.version).unwrap();
+    assert!(released.assignee.is_empty());
+    assert_eq!(released.version, saved.version + 1);
+    assert_eq!(
+        released.history.last().unwrap().text,
+        format!("Released assignment for {}", winner.assignee)
+    );
+    assert!(
+        rt.assign("one", &held.id, "charlie", saved.version)
+            .is_err()
+    );
+    let claimed = rt
+        .assign("one", &held.id, "charlie", released.version)
+        .unwrap();
+    assert!(
+        rt.decide("one", &held.id, "changes", "invalid", claimed.version)
+            .is_err()
+    );
+    assert_eq!(rt.task("one", &held.id).unwrap().assignee, "charlie");
+    let approved = rt
+        .decide("one", &held.id, "approve", "Edited", claimed.version)
+        .unwrap();
+    assert_eq!(approved.status, Status::Queued);
+    assert!(approved.assignee.is_empty());
+    assert_eq!(approved.input, "Edited");
+    assert!(
+        rt.assign("one", &held.id, "alice", approved.version)
+            .is_err()
+    );
+    assert_eq!(rt.tasks().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn assigning_a_manual_answer_cannot_publish_or_leak_to_successors() {
+    let mut config = fixture();
+    let ws = &mut config.workspaces[0];
+    ws.factories[0].agents[0].provider = "manual".into();
+    ws.boards[1].review = true;
+    let rt = Runtime::open(":memory:").unwrap();
+    let direct = rt.run(ws, "writer", "No board", None).unwrap();
+    let queued = rt.enqueue(ws, "inbox", "On board", None).unwrap();
+    assert!(tick(&rt, &config).await);
+    let direct = rt.task("one", &direct.id).unwrap();
+    assert_eq!(direct.status, Status::Answer);
+    assert!(
+        rt.assign("one", &direct.id, "alice", direct.version)
+            .is_err()
+    );
+    assert!(tick(&rt, &config).await);
+    let answer = rt.task("one", &queued.id).unwrap();
+    assert_eq!(answer.status, Status::Answer);
+    let assigned = rt
+        .assign("one", &answer.id, "alice", answer.version)
+        .unwrap();
+    let reassigned = rt
+        .assign("one", &answer.id, "bob", assigned.version)
+        .unwrap();
+    assert_eq!(reassigned.agent, "writer");
+    assert_eq!(reassigned.assignee, "bob");
+    assert_eq!(reassigned.status, Status::Answer);
+    assert_eq!(reassigned.attempt, answer.attempt);
+    assert_eq!(rt.tasks().unwrap().len(), 2);
+    assert!(
+        rt.decide("one", &answer.id, "answer", "stale", assigned.version)
+            .is_err()
+    );
+    let completed = rt
+        .decide("one", &answer.id, "answer", "Draft", reassigned.version)
+        .unwrap();
+    assert!(completed.assignee.is_empty());
+    assert_eq!(completed.status, Status::Completed);
+    assert!(
+        rt.assign("one", &answer.id, "alice", completed.version)
+            .is_err()
+    );
+    let tasks = rt.tasks().unwrap();
+    assert_eq!(tasks.len(), 4);
+    assert!(tasks.iter().all(|t| t.assignee.is_empty()));
+    let review = tasks.iter().find(|t| t.board == "specs").unwrap();
+    let assigned = rt
+        .assign("one", &review.id, "charlie", review.version)
+        .unwrap();
+    let rejected = rt
+        .decide("one", &review.id, "reject", "", assigned.version)
+        .unwrap();
+    assert!(rejected.assignee.is_empty());
+    assert_eq!(rejected.status, Status::Rejected);
+    assert_eq!(rt.tasks().unwrap().len(), 4);
 }

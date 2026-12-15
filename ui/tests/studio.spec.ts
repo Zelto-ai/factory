@@ -45,18 +45,14 @@ const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' })
 const inspector = (page: Page) => page.getByRole('complementary')
 
-test('review, revisions and cross-factory handoff', async ({ studio: p }) => {
+test('channel review, edits and cross-factory handoff', async ({ studio: p }) => {
   await button(p, 'New task').click()
   await p.getByRole('textbox', { name: 'Task' }).fill('Invoice number missing from CSV')
   await button(p, 'Add task').click()
+  await button(p, /Approved specs.*Needs review/).click()
   await expect(p.getByLabel('Review draft')).toHaveValue(/Invoice/)
-  await button(p, 'Request changes').click()
-  await p.getByLabel('What should change?').fill('Cover custom field names')
-  await button(p, 'Send feedback').click()
-  await expect(p.getByLabel('Review draft')).toHaveValue(/custom field/)
   await p.getByLabel('Review draft').fill('Approved spec for CSV exports')
-  await button(p, 'Approve').click()
-  await button(p, /Approved specs.*Engineering/).click()
+  await button(p, 'Approve and release').click()
   await expect(inspector(p).getByText('Approved spec for CSV exports', { exact: true })).toBeVisible()
   await button(p, /Resolved.*Queued/).click()
   await expect(
@@ -268,6 +264,7 @@ test('a signed event reaches a shared board exactly once, then the agent claims 
   ).toBeVisible()
   await expect(inspector(p).getByText('Queued', { exact: true })).toBeVisible()
   await button(p, 'Resume workspace').click()
+  await button(p, /Approved specs.*Needs review/).click()
   await expect(p.getByLabel('Review draft')).toHaveValue(/Fix the invoice template/)
 })
 
@@ -382,15 +379,16 @@ test('a concurrent decision preserves unsent review text without allowing stale 
   await button(p, 'New task').click()
   await p.getByRole('textbox', { name: 'Task' }).fill('Invoice export')
   await button(p, 'Add task').click()
+  await button(p, /Approved specs.*Needs review/).click()
   await p.getByLabel('Review draft').fill('My unsubmitted fix')
-  await button(p, 'Request changes').click()
-  await p.getByLabel('What should change?').fill('Also check the date column')
+  await button(p, 'Reject').click()
+  await p.getByLabel(/Reason for rejection/).fill('Also check the date column')
   const {
     tasks: [task],
   } = await (await p.request.get(new URL(p.url()).origin + '/api/v1/state')).json()
   const response = await p.request.post(new URL(p.url()).origin + '/api/v1/command', {
     data: {
-      action: 'changes',
+      action: 'reject',
       task: task.id,
       workspace: task.workspace,
       version: task.version,
@@ -401,17 +399,14 @@ test('a concurrent decision preserves unsent review text without allowing stale 
   await expect(p.getByRole('alert').filter({ hasText: 'This task changed' })).toBeVisible()
   await expect(p.getByLabel('Unsent draft', { exact: true })).toHaveValue('My unsubmitted fix')
   await expect(p.getByLabel('Unsent feedback', { exact: true })).toHaveValue('Also check the date column')
-  await expect(button(p, 'Send feedback')).toHaveCount(0)
+  await expect(button(p, 'Confirm rejection')).toHaveCount(0)
   await expect(button(p, 'Approve')).toHaveCount(0)
   p.once('dialog', (dialog) => dialog.dismiss())
   await button(p, 'Discard edits and view latest').click()
   await expect(p.getByLabel('Unsent draft', { exact: true })).toBeVisible()
   p.once('dialog', (dialog) => dialog.accept())
   await button(p, 'Discard edits and view latest').click()
-  await expect(p.getByLabel('Review draft')).toHaveValue(/Check refunds/)
-  await p.getByLabel('Review draft').fill('Approved with refund check')
-  await button(p, 'Approve').click()
-  await expect(button(p, /Approved specs.*Engineering/)).toBeVisible()
+  await expect(inspector(p).getByText('Rejected', { exact: true })).toBeVisible()
   await expect(p.getByLabel('Unsent draft', { exact: true })).toHaveCount(0)
 })
 
@@ -488,6 +483,7 @@ test('content starter keeps custom identity, multiline task titles and workspace
   await button(p, 'New task in Topics').click()
   await p.getByRole('textbox', { name: 'Task' }).fill('Hook\n\nThree messages about a refund')
   await button(p, 'Add task').click()
+  await button(p, /Approved briefs.*Needs review/).click()
   await expect(p.getByLabel('Review draft')).toBeVisible()
   await button(p, /^Activity/).click()
   await expect(inspector(p).getByText('Hook Three messages about a refund')).toBeVisible()

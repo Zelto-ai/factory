@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/23-claude-code]
+    branches: [stack/24-channel-reviews]
 
 permissions:
   contents: read

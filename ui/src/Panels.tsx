@@ -1,3 +1,4 @@
+import { ChannelReviews } from './Reviews'
 import { ConnectAgent } from './ConnectAgent'
 import { ImagePanel } from './CanvasImage'
 import { BoardSync } from './BoardSync'
@@ -90,7 +91,6 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
           model: '',
           instructions: '{{input}}',
           enabled: true,
-          approval: false,
           environment: '',
           repo: '',
           triggers: [],
@@ -194,8 +194,7 @@ function AgentSummary({ agent, trigger }: { agent: Agent; trigger?: string }) {
     <Inspector title={agent.name} icon={<Bot />}>
       <section>
         <p>
-          {agent.provider} · {agent.enabled ? 'Enabled' : 'Paused'} ·{' '}
-          {agent.approval ? 'Human review' : 'Automatic'}
+          {agent.provider} · {agent.enabled ? 'Enabled' : 'Paused'}
         </p>
         {agent.instructions && (
           <div>
@@ -231,8 +230,19 @@ function AgentSummary({ agent, trigger }: { agent: Agent; trigger?: string }) {
   )
 }
 
-function BoardPanel({ board, trigger, sync }: { board: Board; trigger?: string; sync?: boolean }) {
-  const owner = useAuth().user.owner
+function BoardPanel({
+  board,
+  trigger,
+  sync,
+  reviews,
+}: {
+  board: Board
+  trigger?: string
+  sync?: boolean
+  reviews?: boolean
+}) {
+  const { user } = useAuth()
+  const owner = user.owner
   const { workspace, factory, open, graph, change, nextPosition, switchFactory, panTo } = useEditor()
   const viewer = useViewer(workspace.id)
   const key = boardKey(board.id)
@@ -269,11 +279,19 @@ function BoardPanel({ board, trigger, sync }: { board: Board; trigger?: string; 
       <div className="tabs">
         <button
           type="button"
-          aria-pressed={!sync && trigger === undefined}
+          aria-pressed={!reviews && !sync && trigger === undefined}
           onClick={() => open({ kind: 'board', id: board.id })}
         >
           Tasks
         </button>
+        {(owner || user.roles[workspace.id]) && (
+          <button
+            aria-pressed={!!reviews}
+            onClick={() => open({ kind: 'board', id: board.id, reviews: true })}
+          >
+            Reviews
+          </button>
+        )}
         <button
           type="button"
           aria-pressed={trigger !== undefined}
@@ -288,7 +306,9 @@ function BoardPanel({ board, trigger, sync }: { board: Board; trigger?: string; 
           </button>
         )}
       </div>
-      {sync && owner ? (
+      {reviews ? (
+        <ChannelReviews board={board} />
+      ) : sync && owner ? (
         <BoardSync board={board} />
       ) : trigger !== undefined ? (
         viewer ? (
@@ -577,7 +597,10 @@ export function Panels({ panel }: { panel: Panel }) {
     }
     case 'board': {
       const board = workspace.boards.find((b) => b.id === panel.id)
-      if (board) return <BoardPanel board={board} trigger={panel.trigger} sync={panel.sync} />
+      if (board)
+        return (
+          <BoardPanel board={board} trigger={panel.trigger} sync={panel.sync} reviews={panel.reviews} />
+        )
       break
     }
   }

@@ -139,7 +139,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                 const provider = e.target.value
                 update(
                   isLocal(provider)
-                    ? { provider, model: provider === 'factory-codex' ? 'default' : '', approval: true }
+                    ? { provider, model: provider === 'factory-codex' ? 'default' : '' }
                     : { provider, ...(local ? { model: '' } : {}) },
                 )
               }}
@@ -156,7 +156,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                 : value.provider === 'manual'
                   ? 'A human supplies the answer.'
                   : local
-                    ? 'Text only. A human reviews each result.'
+                    ? 'Connect reviewed output channels before authorizing this model.'
                     : 'Runs the configured local session command.'}
             </small>
           </label>
@@ -176,14 +176,6 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
               saved={!changed && !stale}
               update={update}
               onAccess={setAuthorized}
-            />
-          )}
-          {(!local || !value.approval) && (
-            <Toggle
-              label="Require human approval"
-              hint="Hold outputs for review before handoff."
-              checked={value.approval}
-              onChange={(approval) => update({ approval })}
             />
           )}
           <Toggle

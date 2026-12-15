@@ -68,11 +68,17 @@ def check(binary, duration):
                     deadline = time.monotonic() + 8
                     while True:
                         tasks = request('/api/v1/state')['tasks']
-                        hooks = [t for t in tasks if t['input'].startswith('Issue ')]
-                        scheduled = [t for t in tasks if t['input'].startswith('Review overnight')]
+                        roots = [t for t in tasks if not t['parent']]
+                        reviews = [t for t in tasks if t['parent']]
+                        hooks = [t for t in roots if t['input'].startswith('Issue ')]
+                        scheduled = [t for t in roots if t['input'].startswith('Review overnight')]
                         assert len(hooks) == len(expected) and {t['input'] for t in hooks} == expected
-                        assert all(t['workspace'] == 'studio' and t['agent'] == 'writer' for t in tasks)
-                        if len(scheduled) >= len(slots) and all(t['status'] == 'review' for t in tasks):
+                        assert all(t['workspace'] == 'studio' for t in tasks)
+                        assert all(t['agent'] == 'writer' for t in roots)
+                        assert all(t['board'] == 'specs' and not t['agent'] and t['status'] == 'review'
+                                   for t in reviews)
+                        if len(scheduled) >= len(slots) and all(t['status'] == 'completed' for t in roots):
+                            assert sorted(t['parent'] for t in reviews) == sorted(t['id'] for t in roots)
                             break
                         assert time.monotonic() < deadline, (len(scheduled), len(slots))
                         time.sleep(.25)

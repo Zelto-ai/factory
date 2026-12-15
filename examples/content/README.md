@@ -9,7 +9,7 @@ Both agents start with the mock provider. It renders their instructions with you
 1. Open the workspace switcher and select **New workspace**. Name it Video and choose **Content** under **Start with**.
 2. In Research, add a task to **Topics**. Try “Three identical webhook deliveries arrived while the team was away. Only one ticket appeared.”
 3. Select the draft under **Needs attention**. Replace the mock brief with “Show how one support ticket survives repeated deliveries.” Approve the brief.
-4. Follow the **Approved briefs** handoff to Script. Review the script, ask for a revision or edit it yourself. Approve the final text.
+4. Follow the **Approved briefs** handoff to Script. Open the script in the **Ready to record** channel and edit it if needed. Approve the final text.
 5. Open **Ready to record**. The task stays queued until someone adds a worker. Its parent links back to the script and original notes.
 
 ## In an empty directory
@@ -24,10 +24,10 @@ factory work -w content
 factory tasks -w content
 ```
 
-Inspect the first task with `factory tasks -w content TASK_ID`. Use its printed review command and append the edited brief in quotes. Run `factory work -w content` again and inspect the script before approving it. You can also use `factory serve` to keep workers running between reviews.
+Inspect the task awaiting review on **Approved briefs** with `factory tasks -w content TASK_ID`. Use its printed review command and append the edited brief in quotes. Run `factory work -w content` again and inspect the script before approving it. You can also use `factory serve` to keep workers running between reviews.
 
 ## Generate real drafts
 
-Configure an operator-approved provider such as [T3](../../integrations/t3/README.md). With T3, bind both `researcher` and `writer` to your actual workspace ID, repository, environment and model. Change both agents to the matching settings. Run **Check workspace** before testing. Keep review enabled on both agents. A review gates the handoff and cannot undo a provider's tool calls.
+Configure an operator-approved provider such as [T3](../../integrations/t3/README.md). With T3, bind both `researcher` and `writer` to your actual workspace ID, repository, environment and model. Change both agents to the matching settings. Run **Check workspace** before testing. Keep review enabled on **Approved briefs** and **Ready to record**. A review gates the handoff and cannot undo a provider's tool calls.
 
 The weekday schedule and signed topic webhook start disabled. The schedule runs the researcher directly, independently of the Topics queue. Replace its example prompt with concrete source material before enabling it. Configure a separate signing key for each workspace before [connecting a webhook](../../docs/triggers.md). Treat incoming text as untrusted and restrict provider permissions accordingly.

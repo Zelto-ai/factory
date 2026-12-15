@@ -22,6 +22,15 @@ pub struct User {
     pub roles: HashMap<String, String>,
 }
 
+// The channel directory must not expose login addresses, invitations or roles.
+#[derive(Clone, Serialize)]
+pub(crate) struct ChannelMember {
+    pub id: String,
+    pub name: String,
+    #[serde(skip)]
+    pub role: String,
+}
+
 pub struct Auth {
     db: Mutex<Connection>,
 }
@@ -153,6 +162,14 @@ impl Auth {
               role TEXT NOT NULL CHECK(role IN ('admin','editor','viewer')),
               PRIMARY KEY(workspace,user_id)
             );
+            CREATE TABLE IF NOT EXISTS channel_subscriptions(
+              workspace TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              board TEXT NOT NULL, PRIMARY KEY(workspace,user_id,board)
+            );
+            CREATE TRIGGER IF NOT EXISTS remove_channel_subscriptions
+              AFTER DELETE ON memberships BEGIN
+                DELETE FROM channel_subscriptions WHERE workspace=OLD.workspace AND user_id=OLD.user_id;
+              END;
             CREATE TABLE IF NOT EXISTS invites(
               id TEXT PRIMARY KEY, workspace TEXT NOT NULL, email TEXT NOT NULL,
               role TEXT NOT NULL CHECK(role IN ('admin','editor','viewer')),
@@ -277,6 +294,26 @@ impl Auth {
             .map_err(storage)
     }
 
+    pub(crate) fn channel_members(&self, workspace: &str) -> Result<Vec<ChannelMember>> {
+        self.lock()?
+            .prepare(
+                "SELECT u.id,u.name,CASE WHEN u.owner THEN 'owner' ELSE m.role END
+             FROM users u LEFT JOIN memberships m ON m.user_id=u.id AND m.workspace=?1
+             WHERE u.owner OR m.role IS NOT NULL ORDER BY u.owner DESC,u.name,u.id",
+            )
+            .map_err(storage)?
+            .query_map([workspace], |r| {
+                Ok(ChannelMember {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    role: r.get(2)?,
+                })
+            })
+            .map_err(storage)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(storage)
+    }
+
     pub fn members(&self, workspace: &str) -> Result<Value> {
         let mut db = self.lock()?;
         let tx = db.transaction().map_err(storage)?;
@@ -315,7 +352,125 @@ impl Auth {
             .map_err(storage)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(storage)?;
-        Ok(json!({"members":members,"invites":invites}))
+        let subscriptions = tx
+            .prepare(
+                "SELECT board,user_id FROM channel_subscriptions
+                 WHERE workspace=?1 ORDER BY board,user_id",
+            )
+            .map_err(storage)?
+            .query_map([workspace], |r| {
+                Ok(json!({"board":r.get::<_,String>(0)?, "user":r.get::<_,String>(1)?}))
+            })
+            .map_err(storage)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage)?;
+        Ok(json!({"members":members,"invites":invites,"subscriptions":subscriptions}))
+    }
+
+    // The session may predate a role change. Always resolve the actor and the
+    // target against current memberships in the same transaction as the operation.
+    fn subscriber(
+        db: &Connection,
+        workspace: &str,
+        actor: Option<&str>,
+        target: Option<&str>,
+        manage: bool,
+    ) -> Result<String> {
+        const FORBIDDEN: &str = "Forbidden: insufficient workspace permissions.";
+        const SETUP: &str = "Set up a Factory owner account to use private channel subscriptions.";
+        let role = |id: &str| -> Result<String> {
+            db.query_row(
+                "SELECT CASE WHEN u.owner THEN 'owner' ELSE m.role END FROM users u
+                 LEFT JOIN memberships m ON m.workspace=?1 AND m.user_id=u.id
+                 WHERE u.id=?2 AND (u.owner OR m.role IS NOT NULL)",
+                params![workspace, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or_else(|| FORBIDDEN.into())
+        };
+        let Some(actor) = actor else {
+            // Trusted local CLI / MCP only. Default to the installation owner.
+            if let Some(target) = target {
+                role(target)?;
+                return Ok(target.into());
+            }
+            return db
+                .query_row("SELECT id FROM users WHERE owner=1", [], |r| r.get(0))
+                .optional()
+                .map_err(storage)?
+                .ok_or_else(|| SETUP.into());
+        };
+        if actor == "local" {
+            return Err(SETUP.into());
+        }
+        let current = role(actor)?;
+        let target = target.unwrap_or(actor);
+        if target != actor {
+            if !manage || !matches!(current.as_str(), "owner" | "admin") {
+                return Err(FORBIDDEN.into());
+            }
+            role(target)?;
+        }
+        Ok(target.into())
+    }
+
+    pub(crate) fn review_subscriptions(
+        &self,
+        workspace: &str,
+        actor: Option<&str>,
+        target: Option<&str>,
+    ) -> Result<(String, Vec<String>)> {
+        let mut db = self.lock()?;
+        let tx = db.transaction().map_err(storage)?;
+        let user = Self::subscriber(&tx, workspace, actor, target, false)?;
+        let boards = tx
+            .prepare(
+                "SELECT board FROM channel_subscriptions
+                 WHERE workspace=?1 AND user_id=?2 ORDER BY board",
+            )
+            .map_err(storage)?
+            .query_map(params![workspace, user], |r| r.get(0))
+            .map_err(storage)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage)?;
+        Ok((user, boards))
+    }
+
+    pub(crate) fn set_subscription(
+        &self,
+        workspace: &str,
+        board: Option<&str>,
+        actor: Option<&str>,
+        target: Option<&str>,
+        subscribe: bool,
+    ) -> Result<String> {
+        self.write(|db| {
+            let user = Self::subscriber(db, workspace, actor, target, true)?;
+            let board = board.ok_or("Channel not found in this workspace.")?;
+            let sql = if subscribe {
+                "INSERT INTO channel_subscriptions(workspace,user_id,board) VALUES(?1,?2,?3)
+                 ON CONFLICT(workspace,user_id,board) DO NOTHING"
+            } else {
+                "DELETE FROM channel_subscriptions WHERE workspace=?1 AND user_id=?2 AND board=?3"
+            };
+            db.execute(sql, params![workspace, user, board])
+                .map_err(storage)?;
+            Ok(user)
+        })
+    }
+
+    pub(crate) fn remove_subscriptions(&self, removed: &[(&str, &str)]) -> Result<()> {
+        self.write(|db| {
+            let mut stmt = db
+                .prepare("DELETE FROM channel_subscriptions WHERE workspace=?1 AND board=?2")
+                .map_err(storage)?;
+            for pair in removed {
+                stmt.execute(*pair).map_err(storage)?;
+            }
+            Ok(())
+        })
     }
 
     pub fn invite(&self, workspace: &str, email: &str, role: &str) -> Result<String> {

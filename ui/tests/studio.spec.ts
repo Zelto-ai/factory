@@ -1531,6 +1531,12 @@ test('workspace T3 settings approve, refresh, disconnect and scope the Chat pick
   await button(p, 'Settings').click()
   await button(p, 'T3 Code').click()
   await p.reload()
+  const guide = p.getByRole('region', { name: 'T3 connection guide' })
+  await expect(guide.getByRole('img')).toHaveCount(2)
+  for (const image of await guide.getByRole('img').all()) {
+    await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+  }
+  await expect(guide.locator('button, input')).toHaveCount(0)
   await p.getByLabel('MCP URL').fill('https://example.invalid/mcp')
   await button(p, 'Connect T3 Code').click()
   await expect(p.getByRole('link', { name: 'Open authorization' })).toBeVisible()

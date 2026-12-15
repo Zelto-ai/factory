@@ -39,6 +39,14 @@ The pull downloads model files. Factory itself lists installed models only when 
 
 Provider checks have a four-second timeout. A turn has 150 seconds after its check. The runner accepts up to 256 KiB of prompt text including context and 64 KiB of assistant text. Cancellation stops the local CLI process. A request already sent to a provider may still count toward usage.
 
+## Pick a model
+
+Click the model in the composer or press **⌘ Shift M** on macOS or **Ctrl Shift M** on Linux. Search by name or provider, use ↑ and ↓ to move, then press Enter. Escape closes the menu and preserves your draft. Star frequently used models to keep them under Favorites in this browser, scoped to the current account and workspace.
+
+Factory asks the signed-in Codex CLI for its current model catalog. This check may contact OpenAI. If it fails, Factory tries the bundled offline list and keeps compatibility choices for older clients. A listed model can still be unavailable on your plan. For models that report supported reasoning levels, select the model and open **Reasoning** in the composer. The default leaves effort up to the CLI. Changing providers requires a new conversation.
+
+Use `factory chat providers -w content --json` to inspect the model catalog. To override reasoning, choose an effort listed for that model and add `--effort high` to `factory chat send`. SDK and MCP callers can pass the optional `effort` field on a send request. Each saved turn records the explicit setting. Omit effort for Ollama, the default model, or models without reported reasoning support.
+
 ## Work with a proposal
 
 Chat is the owner's home page. Choose the provider and model under the composer. Factory remembers the choice in this browser per account and workspace. A message sends the current workspace's design context and recent conversation to that model. Each conversation stays with one provider. Choose another model within that provider or start a new chat to switch providers. Keep private data out of prompts. No model request is sent until you submit a message.

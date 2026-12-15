@@ -32,6 +32,9 @@ pub enum Request {
         provider: String,
         #[arg(long, default_value = "default")]
         model: String,
+        /// Optional reasoning effort supported by the selected Codex model
+        #[arg(long)]
+        effort: Option<String>,
     },
     /// Apply the exact reviewed proposal
     Apply { thread: String, turn: String },
@@ -49,7 +52,7 @@ fn id() -> String {
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
-    let db = Connection::open(path).map_err(err)?;
+    let mut db = Connection::open(path).map_err(err)?;
     db.busy_timeout(Duration::from_secs(3)).map_err(err)?;
     db.execute_batch("PRAGMA foreign_keys=ON;
         CREATE TABLE IF NOT EXISTS conversations(
@@ -59,11 +62,28 @@ fn open(path: &Path) -> Result<Connection, String> {
           id TEXT PRIMARY KEY, thread TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
           text TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, created INTEGER NOT NULL,
           base TEXT NOT NULL, status TEXT NOT NULL, answer TEXT NOT NULL DEFAULT '',
-          changes TEXT NOT NULL DEFAULT '[]', details TEXT, factory TEXT
+          changes TEXT NOT NULL DEFAULT '[]', details TEXT, factory TEXT, effort TEXT
         );
         CREATE INDEX IF NOT EXISTS turns_by_thread ON turns(thread);
         CREATE UNIQUE INDEX IF NOT EXISTS single_turn ON turns(thread) WHERE status='pending';").map_err(err)?;
-    db.execute("UPDATE turns SET status='failed',answer='The previous request was interrupted. Send it again.' WHERE status='pending' AND created<?1",[now()-210]).map_err(err)?;
+    // A server restart and a CLI read can both encounter an older database.
+    // Serialize the column check and ALTER so either process can safely upgrade it.
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(err)?;
+    let exists: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('turns') WHERE name='effort')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    if !exists {
+        tx.execute_batch("ALTER TABLE turns ADD COLUMN effort TEXT")
+            .map_err(err)?;
+    }
+    tx.execute("UPDATE turns SET status='failed',answer='The previous request was interrupted. Send it again.' WHERE status='pending' AND created<?1",[now()-210]).map_err(err)?;
+    tx.commit().map_err(err)?;
     Ok(db)
 }
 fn list(db: &Connection, workspace: &str) -> Result<Value, String> {
@@ -79,12 +99,13 @@ fn read(db: &Connection, workspace: &str, thread: &str) -> Result<Value, String>
             |r| Ok(json!({"id":thread,"title":r.get::<_,String>(0)?,"updated":r.get::<_,i64>(1)?})),
         )
         .map_err(|_| "Conversation not found in this workspace.")?;
-    let mut q=db.prepare("SELECT id,text,provider,model,created,status,answer,changes,details,factory FROM turns WHERE thread=?1 ORDER BY rowid").map_err(err)?;
+    let mut q=db.prepare("SELECT id,text,provider,model,created,status,answer,changes,details,factory,effort FROM turns WHERE thread=?1 ORDER BY rowid").map_err(err)?;
     let rows=q.query_map([thread],|r|{
         let changes:Vec<String>=serde_json::from_str(&r.get::<_,String>(7)?).unwrap_or_default();
         let mut row=json!({"id":r.get::<_,String>(0)?,"text":r.get::<_,String>(1)?,"provider":r.get::<_,String>(2)?,"model":r.get::<_,String>(3)?,"created":r.get::<_,i64>(4)?,"status":r.get::<_,String>(5)?,"answer":r.get::<_,String>(6)?,"changes":changes});
         if let Some(details)=r.get::<_,Option<String>>(8)? {row["details"]=json!(details)}
         if let Some(factory)=r.get::<_,Option<String>>(9)? {row["factory"]=json!(factory)}
+        if let Some(effort)=r.get::<_,Option<String>>(10)? {row["effort"]=json!(effort)}
         Ok(row)
     }).map_err(err)?;
     Ok(json!({"thread":head,"turns":rows.collect::<Result<Vec<_>,_>>().map_err(err)?}))
@@ -97,6 +118,7 @@ struct Job {
     turn: String,
     provider: String,
     model: String,
+    effort: Option<String>,
     prompt: String,
 }
 
@@ -105,8 +127,15 @@ impl Job {
         let mut db = open(&self.path)?;
         let stop = AtomicBool::new(false);
         let result = thread::scope(|scope| {
-            let worker = scope
-                .spawn(|| chat_provider::answer(&self.provider, &self.model, &self.prompt, &stop));
+            let worker = scope.spawn(|| {
+                chat_provider::answer_with_effort(
+                    &self.provider,
+                    &self.model,
+                    self.effort.as_deref(),
+                    &self.prompt,
+                    &stop,
+                )
+            });
             while !worker.is_finished() {
                 thread::sleep(Duration::from_millis(200));
                 if !db
@@ -260,6 +289,16 @@ impl Service {
         if matches!(request, Providers {}) {
             return Ok(json!({"providers":chat_provider::providers()?}));
         }
+        if let Send {
+            provider,
+            model,
+            effort,
+            ..
+        } = &request
+        {
+            // The bundled catalog probe must not hold a SQLite write lock.
+            chat_provider::validate_selection(provider, model, effort.as_deref())?;
+        }
         let path = self.directory.join("chat.sqlite3");
         let mut db = open(&path)?;
         let tx = db
@@ -313,17 +352,12 @@ impl Service {
                 text,
                 provider,
                 model,
+                effort,
                 thread,
             } => {
                 let text = text.trim();
                 if text.is_empty() || text.chars().count() > 8000 {
                     return Err("Enter a message of up to 8,000 characters.".into());
-                }
-                if !matches!(provider.as_str(), "codex" | "ollama")
-                    || model.is_empty()
-                    || model.len() > 160
-                {
-                    return Err("Choose a valid chat provider and model.".into());
                 }
                 let thread = match thread {
                     Some(t) => t,
@@ -398,7 +432,9 @@ impl Service {
                     json!({"workspace":chat_plan::context(ws),"history":history,"request":text})
                 );
                 let turn = id();
-                tx.execute("INSERT INTO turns(id,thread,text,provider,model,created,base,status) VALUES(?1,?2,?3,?4,?5,?6,?7,'pending')",params![turn,thread,text,provider,model,current,fingerprint(ws)]).map_err(err)?;
+                tx.execute(
+                    "INSERT INTO turns(id,thread,text,provider,model,created,base,effort,status) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'pending')",
+                    params![turn,thread,text,provider,model,current,fingerprint(ws),effort]).map_err(err)?;
                 tx.execute(
                     "UPDATE conversations SET updated=?1 WHERE id=?2",
                     params![current, thread],
@@ -412,6 +448,7 @@ impl Service {
                     turn,
                     provider,
                     model,
+                    effort,
                     prompt,
                 };
                 if background {
@@ -434,6 +471,48 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn effort_migration_preserves_existing_turns_and_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chat.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE conversations(id TEXT PRIMARY KEY,workspace TEXT,title TEXT,updated INTEGER);
+            CREATE TABLE turns(id TEXT PRIMARY KEY, thread TEXT,text TEXT,provider TEXT,model TEXT,created INTEGER,base TEXT,status TEXT,answer TEXT,changes TEXT,details TEXT,factory TEXT);
+            INSERT INTO conversations VALUES('old','studio','Draft',1);
+            INSERT INTO turns VALUES('turn','old','question','codex','default',1,'hash','answered','answer','[]',NULL,NULL);").unwrap();
+        drop(db);
+        let db = open(&path).unwrap();
+        let old = read(&db, "studio", "old").unwrap();
+        assert_eq!(old["turns"][0]["answer"], "answer");
+        assert!(old["turns"][0].get("effort").is_none());
+        db.execute("INSERT INTO turns(id,thread,text,provider,model,created,base,status,answer,changes,effort) VALUES('turn2','old','more','codex','gpt-demo',2,'hash','answered','next','[]','medium')",[]).unwrap();
+        drop(db);
+        let reopened = read(&open(&path).unwrap(), "studio", "old").unwrap();
+        assert_eq!(reopened["turns"][0], old["turns"][0]);
+        assert_eq!(reopened["turns"][1]["effort"], "medium");
+    }
+
+    #[test]
+    fn unsupported_efforts_are_rejected_before_persisting_a_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("factory.yaml");
+        std::fs::write(&path, include_bytes!("../../examples/content/factory.yaml")).unwrap();
+        let svc = Service::open(&path).unwrap();
+        for (provider, model, effort) in [
+            ("ollama", "local", "medium"),
+            ("codex", "default", "max"),
+            ("codex", "gpt-5.4", "ultra"),
+        ] {
+            let request=serde_json::from_value(json!({"operation":"send","text":"test","provider":provider,"model":model,"effort":effort})).unwrap();
+            let error = svc.chat("content", request, false).unwrap_err();
+            assert!(error.contains("effort"));
+        }
+        assert_eq!(
+            svc.chat("content", Request::List {}, false).unwrap()["threads"],
+            json!([])
+        );
+    }
+
     #[test]
     fn unchanged_watcher_ids_do_not_let_an_edit_bypass_pending_reviews() {
         let dir = tempfile::tempdir().unwrap();

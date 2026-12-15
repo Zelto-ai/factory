@@ -4,6 +4,7 @@ export type ChatProvider = {
   id: string
   name: string
   models: string[]
+  catalog?: { id: string; name: string; efforts: string[]; defaultEffort?: string }[]
   available: boolean
   detail: string
 }
@@ -13,6 +14,7 @@ export type ChatTurn = {
   answer: string
   provider: string
   model: string
+  effort?: string
   changes: string[]
   status: 'pending' | 'answered' | 'proposed' | 'applied' | 'cancelled' | 'failed' | 'superseded'
   factory?: string
@@ -30,7 +32,7 @@ export type ChatRequest =
   | { operation: 'providers' | 'list' }
   | { operation: 'read' | 'delete'; thread: string }
   | { operation: 'cancel' | 'apply'; thread: string; turn: string }
-  | { operation: 'send'; thread?: string; text: string; provider: string; model: string }
+  | { operation: 'send'; thread?: string; text: string; provider: string; model: string; effort?: string }
 
 export function chat(workspace: string, data: ChatRequest) {
   return request<ChatState>({ action: 'chat', workspace, request: data })

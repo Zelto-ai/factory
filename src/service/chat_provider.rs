@@ -16,7 +16,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-pub(super) const MODELS: &[&str] = &[
+const MODELS: &[&str] = &[
     "default",
     "gpt-6.3-astra",
     "gpt-6.2-sol",
@@ -33,6 +33,98 @@ const CANCELLED: &str = "Chat cancelled.";
 const FAILED: &str =
     "Chat provider failed. Check the selected model and the CLI on the Factory host.";
 const TOO_LONG: &str = "Chat provider output exceeded its limit.";
+
+const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+const INVALID_MODEL: &str = "Choose a listed Codex model.";
+const INVALID_EFFORT: &str =
+    "Choose a reasoning effort supported by this model or use its default.";
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Model {
+    id: String,
+    name: String,
+    efforts: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default_effort: Option<&'static str>,
+}
+
+pub(super) fn valid_codex_id(id: &str) -> bool {
+    id.len() <= 160
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        && !id.contains("..")
+}
+
+// The bundled JSON also contains system prompts, feature flags and model
+// instructions. Return only the fields used by the picker, never raw rows.
+fn catalog(raw: &str) -> Vec<Model> {
+    let fallback = |id: &str| Model {
+        id: id.to_owned(),
+        name: if id == "default" {
+            "Codex default".into()
+        } else {
+            id.to_owned()
+        },
+        efforts: vec![],
+        default_effort: None,
+    };
+    let mut models = vec![fallback("default")];
+    if let Ok(data) = serde_json::from_str::<Value>(raw)
+        && let Some(rows) = data["models"].as_array()
+    {
+        for row in rows {
+            let Some(id) = row["slug"].as_str() else {
+                continue;
+            };
+            if row["visibility"] != "list"
+                || !valid_codex_id(id)
+                || models.iter().any(|m| m.id == id)
+            {
+                continue;
+            }
+            let name = row["display_name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|v| {
+                    !v.is_empty()
+                        && v.len() <= 96
+                        && v.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b".-_ ()+/".contains(&b))
+                })
+                .unwrap_or(id);
+            let levels = row["supported_reasoning_levels"].as_array();
+            let efforts: Vec<_> = EFFORTS
+                .iter()
+                .copied()
+                .filter(|&e| levels.is_some_and(|options| options.iter().any(|o| o["effort"] == e)))
+                .collect();
+            let default_effort = efforts
+                .iter()
+                .copied()
+                .find(|&e| row["default_reasoning_level"] == e);
+            models.push(Model {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                efforts,
+                default_effort,
+            });
+            if models.len() >= 128 {
+                break;
+            }
+        }
+    }
+    // Older clients and saved agents can still refer to these IDs. Don't
+    // guess their effort support when the installed CLI lacks metadata.
+    for &id in MODELS {
+        if !models.iter().any(|m| m.id == id) {
+            models.push(fallback(id))
+        }
+    }
+    models
+}
 
 struct Host {
     path: OsString,
@@ -137,12 +229,72 @@ impl Host {
         }
     }
 
+    async fn models(&self, cwd: &Path, cancel: &AtomicBool) -> Vec<Model> {
+        let Ok(mut cmd) = self.command("codex", cwd) else {
+            return catalog("");
+        };
+        // Ask the installed CLI for its current catalog. Release-day models can
+        // precede the bundled list. No project context or prompts are supplied.
+        cmd.args(["debug", "models"]);
+        if let Ok(raw) = run(cmd, None, cancel, PROBE).await
+            && let Ok(data) = serde_json::from_str::<Value>(&raw)
+            && data["models"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|m| m["visibility"] == "list"))
+        {
+            return catalog(&raw);
+        }
+        let Ok(mut cmd) = self.command("codex", cwd) else {
+            return catalog("");
+        };
+        // Offline fallback requires neither an account nor a user profile.
+        cmd.env("HOME", cwd)
+            .env("CODEX_HOME", cwd.join("catalog-home"))
+            .args(["debug", "models", "--bundled"]);
+        let raw = run(cmd, None, cancel, PROBE).await.unwrap_or_default();
+        catalog(&raw)
+    }
+
+    async fn check_model(
+        &self,
+        cwd: &Path,
+        model: &str,
+        effort: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Result<(), String> {
+        if !valid_codex_id(model) {
+            return Err(INVALID_MODEL.into());
+        }
+        if effort.is_none() && MODELS.contains(&model) {
+            return Ok(());
+        }
+        if effort.is_some_and(|v| model == "default" || !EFFORTS.contains(&v)) {
+            return Err(INVALID_EFFORT.into());
+        }
+        let entry = self
+            .models(cwd, cancel)
+            .await
+            .into_iter()
+            .find(|m| m.id == model)
+            .ok_or(INVALID_MODEL)?;
+        if effort.is_some_and(|v| !entry.efforts.contains(&v)) {
+            return Err(INVALID_EFFORT.into());
+        }
+        Ok(())
+    }
+
     async fn discover(&self, cwd: &Path) -> Result<Value, String> {
         let cancel = AtomicBool::new(false);
         let (codex, ollama) =
             tokio::join!(self.chatgpt(cwd, &cancel), self.local_models(cwd, &cancel));
+        let catalog = if codex.is_ok() {
+            self.models(cwd, &cancel).await
+        } else {
+            catalog("")
+        };
+        let ids: Vec<_> = catalog.iter().map(|entry| &entry.id).collect();
         Ok(json!([
-            {"id":"codex","name":"Codex","models":MODELS,"available":codex.is_ok(),
+            {"id":"codex","name":"Codex","models":ids,"catalog":catalog,"available":codex.is_ok(),
              "detail":codex.err().unwrap_or_else(||"Signed in with ChatGPT. Model access depends on your plan.".into())},
             {"id":"ollama","name":"Ollama","available":ollama.is_ok(),
              "detail":ollama.as_ref().err().map(String::as_str).unwrap_or("Installed models on this host."),
@@ -155,6 +307,7 @@ impl Host {
         cwd: &Path,
         provider: &str,
         model: &str,
+        effort: Option<&str>,
         prompt: &str,
         cancel: &AtomicBool,
     ) -> Result<String, String> {
@@ -163,9 +316,7 @@ impl Host {
         }
         let answer = match provider {
             "codex" => {
-                if !MODELS.contains(&model) {
-                    return Err("Choose a listed Codex model.".into());
-                }
+                self.check_model(cwd, model, effort, cancel).await?;
                 self.chatgpt(cwd, cancel).await?;
                 let mut cmd = self.command("codex", cwd)?;
                 cmd.args([
@@ -208,6 +359,10 @@ impl Host {
                 if model != "default" {
                     cmd.args(["--model", model]);
                 }
+                if let Some(value) = effort {
+                    cmd.arg("-c")
+                        .arg(format!(r#"model_reasoning_effort="{value}""#));
+                }
                 cmd.arg("-");
                 let events = run(cmd, Some(prompt), cancel, TURN).await?;
                 let mut last = None;
@@ -226,6 +381,9 @@ impl Host {
                 last.filter(|_| completed).ok_or(FAILED)?
             }
             "ollama" => {
+                if effort.is_some() {
+                    return Err(INVALID_EFFORT.into());
+                }
                 let installed = self.local_models(cwd, cancel).await?;
                 if !installed.iter().any(|id| id == model) {
                     return Err("Choose an installed local Ollama model.".into());
@@ -286,6 +444,13 @@ async fn run(
     }
     #[cfg(unix)]
     cmd.process_group(0);
+    // Catalogs include per-model prompts and already exceed the ordinary
+    // session stream limit. Keep this exception specific to catalog probes.
+    let output_limit = if cmd.as_std().get_args().take(2).eq(["debug", "models"]) {
+        4 * 1024 * 1024
+    } else {
+        8 * LIMIT
+    };
     let capture_status = cmd
         .as_std()
         .get_args()
@@ -322,7 +487,7 @@ async fn run(
                 None => Ok(Vec::new()),
             }
         };
-        let (_, mut out, err) = tokio::try_join!(send, read(stdout, 8 * LIMIT), diagnostic)?;
+        let (_, mut out, err) = tokio::try_join!(send, read(stdout, output_limit), diagnostic)?;
         if !child.wait().await.map_err(|_| FAILED)?.success() {
             return Err(FAILED.to_string());
         }
@@ -381,9 +546,37 @@ pub fn providers() -> Result<Value, String> {
     blocking(|rt, cwd| rt.block_on(Host::current().discover(cwd)))
 }
 
+// Validate explicit selections before persisting a pending turn. Check again
+// at execution so a changed CLI cannot run a stale or unsupported selection.
+pub(super) fn validate_selection(
+    provider: &str,
+    model: &str,
+    effort: Option<&str>,
+) -> Result<(), String> {
+    match provider {
+        "codex" if effort.is_none() && MODELS.contains(&model) => Ok(()),
+        "codex" => blocking(|rt, cwd| {
+            rt.block_on(Host::current().check_model(cwd, model, effort, &AtomicBool::new(false)))
+        }),
+        "ollama" if effort.is_some() => Err(INVALID_EFFORT.into()),
+        "ollama" if !model.is_empty() && model.len() <= 160 => Ok(()),
+        _ => Err("Choose a valid chat provider and model.".into()),
+    }
+}
+
 pub fn answer(
     provider: &str,
     model: &str,
+    prompt: &str,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    answer_with_effort(provider, model, None, prompt, cancel)
+}
+
+pub(super) fn answer_with_effort(
+    provider: &str,
+    model: &str,
+    effort: Option<&str>,
     prompt: &str,
     cancel: &AtomicBool,
 ) -> Result<String, String> {
@@ -391,7 +584,7 @@ pub fn answer(
         return Err(CANCELLED.into());
     }
     let result = blocking(|rt, cwd| {
-        rt.block_on(Host::current().reply(cwd, provider, model, prompt, cancel))
+        rt.block_on(Host::current().reply(cwd, provider, model, effort, prompt, cancel))
     });
     if cancel.load(Ordering::Relaxed) {
         Err(CANCELLED.into())
@@ -414,6 +607,129 @@ mod tests {
             home: Some(dir.to_owned()),
             codex_home: None,
             ollama: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn refreshed_models_precede_the_bundled_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = fake(
+            dir.path(),
+            "codex",
+            r#"
+case "$*" in
+'debug models') echo '{"models":[{"slug":"gpt-6.3-astra","visibility":"list","display_name":"GPT-6.3-Astra","supported_reasoning_levels":[{"effort":"high"}]}]}';;
+'debug models --bundled') echo '{"models":[{"slug":"older","visibility":"list"}]}';;
+*) exit 1;;
+esac"#,
+        );
+        let rows = host.models(dir.path(), &AtomicBool::new(false)).await;
+        assert_eq!(rows[1].name, "GPT-6.3-Astra");
+        assert_eq!(rows[1].efforts, ["high"]);
+        assert!(!rows.iter().any(|r| r.id == "older"));
+    }
+
+    #[tokio::test]
+    async fn bundled_models_are_filtered_and_effort_is_pinned() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path();
+        let cancel = AtomicBool::new(false);
+        let raw = json!({"models":[
+            {"slug":"gpt-demo","display_name":"GPT Demo","visibility":"list",
+             "instructions":"private".repeat(145000),
+             "supported_reasoning_levels":[{"effort":"max","description":"internal"},{"effort":"medium"},{"effort":"ultra"},{"effort":"medium"},{"effort":"delegation"}],
+             "default_reasoning_level":"medium"},
+            {"slug":"gpt-demo","visibility":"list"},
+            {"slug":"private-model","visibility":"hide"},
+            {"slug":"--unsafe","visibility":"list"},
+            {"slug":"future","visibility":"list","display_name":"unsafe\ntext","default_reasoning_level":"high"}
+        ]});
+        fs::write(cwd.join("catalog.json"), raw.to_string()).unwrap();
+        let host = fake(
+            cwd,
+            "codex",
+            r#"
+case "$*" in
+  'login status') echo 'Logged in using ChatGPT' >&2; exit 0;;
+  'debug models --bundled') /bin/cat catalog.json; exit 0;;
+  exec*) ;;
+  *) exit 1;;
+esac
+case "$*" in *'--model gpt-demo -c model_reasoning_effort="max" -') ;; *) exit 2;; esac
+[ "$(/bin/cat)" = 'prompt' ]
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"Draft"}}'
+echo '{"type":"turn.completed"}'
+"#,
+        );
+        let provider = &host.discover(cwd).await.unwrap()[0];
+        let models = provider["models"].as_array().unwrap();
+        assert_eq!(models[0], "default");
+        assert_eq!(models.len(), MODELS.len() + 2);
+        assert!(MODELS.iter().all(|&id| models.iter().any(|m| m == id)));
+        assert_eq!(
+            provider["catalog"][1],
+            json!({"id":"gpt-demo","name":"GPT Demo","efforts":["medium","max"],"defaultEffort":"medium"})
+        );
+        assert_eq!(
+            provider["catalog"][2],
+            json!({"id":"future","name":"future","efforts":[]})
+        );
+        assert!(!provider.to_string().contains("private"));
+        assert_eq!(
+            host.reply(cwd, "codex", "gpt-demo", Some("max"), "prompt", &cancel)
+                .await
+                .unwrap(),
+            "Draft"
+        );
+        for effort in ["ultra", "delegation", "high", "max\"", ""] {
+            assert_eq!(
+                host.check_model(cwd, "gpt-demo", Some(effort), &cancel)
+                    .await
+                    .unwrap_err(),
+                INVALID_EFFORT
+            );
+        }
+        assert_eq!(
+            host.check_model(cwd, "private-model", None, &cancel)
+                .await
+                .unwrap_err(),
+            INVALID_MODEL
+        );
+        assert_eq!(
+            validate_selection("ollama", "example:latest", Some("low")).unwrap_err(),
+            INVALID_EFFORT
+        );
+    }
+
+    #[tokio::test]
+    async fn old_cli_and_oversized_catalog_fall_back_without_guessing_efforts() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path();
+        let cancel = AtomicBool::new(false);
+        for script in [
+            "exit 1",
+            "echo 'not a catalog'",
+            "/usr/bin/head -c 4300000 /dev/zero",
+        ] {
+            let host = fake(cwd, "codex", script);
+            let result = host.models(cwd, &cancel).await;
+            assert_eq!(
+                result.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+                MODELS
+            );
+            assert!(
+                result
+                    .iter()
+                    .all(|m| m.efforts.is_empty() && m.default_effort.is_none())
+            );
+            host.check_model(cwd, "gpt-5.4", None, &cancel)
+                .await
+                .unwrap();
+            assert!(
+                host.check_model(cwd, "gpt-5.4", Some("low"), &cancel)
+                    .await
+                    .is_err()
+            );
         }
     }
 
@@ -444,13 +760,13 @@ echo '{"type":"turn.completed"}'
         );
         assert_eq!(host.discover(cwd).await.unwrap()[0]["available"], true);
         assert_eq!(
-            host.reply(cwd, "codex", "default", "private prompt", &cancel)
+            host.reply(cwd, "codex", "default", None, "private prompt", &cancel)
                 .await
                 .unwrap(),
             "Final answer"
         );
         assert!(
-            host.reply(cwd, "codex", "--help", "no", &cancel)
+            host.reply(cwd, "codex", "--help", None, "no", &cancel)
                 .await
                 .is_err()
         );
@@ -472,7 +788,14 @@ echo "Logged in using an API key - private" >&2
         assert_eq!(list[0]["available"], false);
         assert!(!list.to_string().contains("private"));
         let denied = host
-            .reply(cwd, "codex", "default", "test", &AtomicBool::new(false))
+            .reply(
+                cwd,
+                "codex",
+                "default",
+                None,
+                "test",
+                &AtomicBool::new(false),
+            )
             .await;
         assert_eq!(denied.unwrap_err(), LOGIN);
         assert!(!cwd.join("unexpected").exists());
@@ -505,7 +828,7 @@ fi
             json!(["example:latest"])
         );
         assert_eq!(
-            host.reply(cwd, "ollama", "example:latest", "test", &cancel)
+            host.reply(cwd, "ollama", "example:latest", None, "test", &cancel)
                 .await
                 .unwrap(),
             "test"
@@ -516,7 +839,7 @@ fi
             ("example:latest", "See /tmp/foo.png"),
         ] {
             assert!(
-                host.reply(cwd, "ollama", model, prompt, &cancel)
+                host.reply(cwd, "ollama", model, None, prompt, &cancel)
                     .await
                     .is_err()
             );

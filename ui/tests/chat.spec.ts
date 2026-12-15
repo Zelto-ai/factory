@@ -15,6 +15,13 @@ const test = base.extend<{ home: { page: Page; cwd: string; url: string } }>({
     writeFileSync(
       join(cwd, 'codex'),
       `#!${process.execPath}
+    if(process.argv[2]==='debug'){
+      console.log(JSON.stringify({models:[
+        {slug:'gpt-6.2-sol',display_name:'GPT-6.2-Sol',visibility:'list',default_reasoning_level:'low',supported_reasoning_levels:[{effort:'low'},{effort:'high'}]},
+        {slug:'hidden',display_name:'Hidden',visibility:'hide'},
+      ]}))
+      process.exit(0)
+    }
     if(process.argv[2]==='login'){console.error('Logged in using ChatGPT');process.exit(0)}
     const prompt=process.getBuiltinModule('fs').readFileSync(0,'utf8')
     if(prompt.startsWith('You are one workflow step.')){
@@ -61,13 +68,17 @@ test('Chat starts at home, revises before apply and opens the new canvas', async
 }) => {
   const file = join(cwd, 'factory.yaml'),
     before = readFileSync(file, 'utf8')
-  await p.getByLabel('Model', { exact: true }).selectOption('gpt-5.4')
+  await p.getByRole('button', { name: /Choose model/ }).click()
+  await p.getByRole('option', { name: /^gpt-5.4$/i }).click()
   await send(p, 'Build a podcast')
   await expect(button(p, 'Apply changes')).toBeVisible()
   await expect(p).toHaveURL(/thread=/)
-  await expect(p.getByLabel('Provider', { exact: true })).toBeDisabled()
+  await p.getByRole('button', { name: /Choose model/ }).click()
+  await button(p, 'Ollama').click()
+  await expect(p.getByText(/This conversation stays with Codex/)).toBeVisible()
+  await p.keyboard.press('Escape')
   await p.reload()
-  await expect(p.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.4')
+  await expect(p.getByRole('button', { name: /Choose model, gpt-5.4$/i })).toBeVisible()
   await expect(button(p, 'Apply changes')).toBeVisible()
   await send(p, 'Revise')
   await expect(p.getByText('Revised.', { exact: true })).toBeVisible()
@@ -167,4 +178,87 @@ test('an owner can authorize a saved agent, review its text and revoke the model
   await button(p, 'Save agent').click()
   await expect(button(p, 'Authorize Codex for new tasks')).toBeEnabled()
   expect((await grants()).granted).toBe(false)
+})
+
+test('model search keeps a draft and stars, handles IME, and sends supported reasoning', async ({
+  home: { page: p, url },
+}) => {
+  const trigger = p.getByRole('button', { name: /Choose model/ })
+  const input = p.getByLabel('Message', { exact: true })
+  await input.fill('Build a podcast')
+  await trigger.click()
+  const search = p.getByRole('combobox', { name: 'Search models' })
+  await expect(search).toBeFocused()
+  await expect(p.getByRole('option', { name: 'Hidden' })).toHaveCount(0)
+  await search.fill('gpt62 sol')
+  await expect(p.getByRole('option')).toHaveCount(1)
+  await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await expect(search).toBeVisible()
+  await button(p, 'Favorite GPT-6.2-Sol').click()
+  await search.press('Escape')
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await button(p, 'Favorites').click()
+  await expect(p.getByRole('option')).toHaveCount(1)
+  await search.press('Enter')
+  await expect(trigger).toContainText('GPT-6.2-Sol')
+  await p.getByRole('button', { name: /Reasoning effort/ }).click()
+  await button(p, 'High').click()
+  await button(p, 'Close model picker').click()
+  await expect(input).toHaveValue('Build a podcast')
+  await button(p, 'Send message').click()
+  await expect(button(p, 'Apply changes')).toBeVisible()
+  await p.reload()
+  await expect(p.getByRole('button', { name: /Reasoning effort, high/i })).toBeVisible()
+  const thread = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('thread')
+  const result = await p.request.post(url + '/api/v1/command', {
+    data: { action: 'chat', workspace: 'studio', request: { operation: 'read', thread } },
+  })
+  expect((await result.json()).turns[0]).toMatchObject({ model: 'gpt-6.2-sol', effort: 'high' })
+  await trigger.click()
+  await button(p, 'Favorites').click()
+  await expect(p.getByRole('option', { name: 'GPT-6.2-Sol' })).toBeVisible()
+})
+
+test('the phone picker fits short screens, handles unavailable providers and keyboard navigation', async ({
+  home: { page: p },
+}) => {
+  await p.setViewportSize({ width: 360, height: 568 })
+  const trigger = p.getByRole('button', { name: /Choose model/ })
+  await trigger.click()
+  const search = p.getByRole('combobox', { name: 'Search models' })
+  await button(p, 'Ollama').click()
+  await expect(p.getByText(/FACTORY_OLLAMA=1/)).toBeVisible()
+  await search.fill('no matches here')
+  await expect(p.getByText('No matching models')).toBeVisible()
+  await search.fill('gpt54')
+  await search.press('ArrowDown')
+  await search.press('Enter')
+  await expect(trigger).toContainText(/5.4-mini/)
+  await trigger.click()
+  await p.setViewportSize({ width: 568, height: 280 })
+  const dialog = p.getByRole('dialog', { name: 'Choose a model' })
+  await expect
+    .poll(async () => {
+      const b = await dialog.boundingBox()
+      return b && b.x >= 0 && b.y >= 0 && b.x + b.width <= 568 && b.y + b.height <= 280
+    })
+    .toBe(true)
+  await button(p, 'Close model picker').click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('the keyboard shortcut opens the model picker without sending or losing a draft', async ({
+  home: { page: p },
+}) => {
+  const editor = p.getByLabel('Message', { exact: true })
+  await editor.fill('Draft')
+  await expect(p.getByRole('button', { name: /Choose model/ })).toBeEnabled()
+  await editor.press('Control+Shift+M')
+  const menu = p.getByRole('dialog', { name: 'Choose a model' })
+  await expect(menu).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(editor).toHaveValue('Draft')
+  await expect(p).not.toHaveURL(/thread=/)
 })

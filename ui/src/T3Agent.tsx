@@ -1,7 +1,32 @@
 import { useEffect, useState } from 'react'
-import { request, type Agent } from './api'
+import { ModePicker } from './PermissionPicker'
+import { LockKeyhole, PenLine, ShieldCheck, ShieldOff } from 'lucide-react'
+import { request, type Agent, type T3RuntimeMode } from './api'
 import { useEditor } from './editor'
 import type { T3Status } from './t3'
+
+export const runtimeModes = {
+  'approval-required': {
+    label: 'Supervised',
+    icon: LockKeyhole,
+    description: 'Ask before running commands or changing files.',
+  },
+  'auto-accept-edits': {
+    label: 'Auto-accept edits',
+    icon: PenLine,
+    description: 'Allow file edits. Ask before other actions.',
+  },
+  auto: {
+    label: 'Auto',
+    icon: ShieldCheck,
+    description: 'Let supported providers approve routine actions.',
+  },
+  'full-access': {
+    label: 'Full access',
+    icon: ShieldOff,
+    description: 'Allow commands and file changes without asking.',
+  },
+} satisfies Record<T3RuntimeMode, { label: string; icon: typeof ShieldOff; description: string }>
 
 type Choice = { id: string; name: string; path?: string }
 
@@ -88,9 +113,13 @@ export function useT3Agent(agent: Agent, owner: boolean) {
   const [providerId, modelId] = modelKey(agent.model)
   const provider = environment?.providers.find((p) => p.id === providerId)
   const model = provider?.models.find((m) => m.id === modelId)
-  const ready = !!project && !!model
+  const mode = agent.runtimeMode ?? 'approval-required'
+  const supported = provider?.supportedRuntimeModes
+  const compatible = !supported?.length || supported.includes(mode)
+  const ready = !!project && !!model && compatible
   return {
     active,
+    target: { environment, project, provider, model, providerId, modelId },
     ready,
     fields: (update: (patch: Partial<Agent>) => void) => (
       <div className="local-model">
@@ -115,19 +144,21 @@ export function useT3Agent(agent: Agent, owner: boolean) {
                   label="Environment"
                   options={environments}
                   selected={environment}
-                  onChange={(environment) => update({ environment, repo: '', model: '' })}
+                  onChange={(environment) =>
+                    update({ environment, runtimeMode: undefined, repo: '', model: '' })
+                  }
                 />
                 <ChoiceField
                   label="Repository"
                   options={environment?.projects ?? []}
                   selected={project}
-                  onChange={(repo) => update({ repo })}
+                  onChange={(repo) => update({ repo, runtimeMode: undefined })}
                 />
                 <ChoiceField
                   label="T3 provider"
                   options={environment?.providers ?? []}
                   selected={provider}
-                  onChange={(id) => update({ model: JSON.stringify([id, '']) })}
+                  onChange={(id) => update({ runtimeMode: undefined, model: JSON.stringify([id, '']) })}
                 />
                 <ChoiceField
                   label="Model"
@@ -135,6 +166,23 @@ export function useT3Agent(agent: Agent, owner: boolean) {
                   selected={model}
                   onChange={(id) => update({ model: JSON.stringify([providerId, id]) })}
                 />
+                <div className="t3-approval">
+                  Approval mode
+                  <ModePicker<T3RuntimeMode>
+                    name="Approval mode"
+                    modes={runtimeModes}
+                    value={mode}
+                    supported={supported}
+                    choose={(runtimeMode) =>
+                      update({ runtimeMode: runtimeMode === 'approval-required' ? undefined : runtimeMode })
+                    }
+                  />
+                  <small>
+                    {compatible
+                      ? runtimeModes[mode].description
+                      : 'Choose a mode supported by this provider.'}
+                  </small>
+                </div>
                 {environment && !environment.projects.length && (
                   <small>No repositories are available in this environment.</small>
                 )}

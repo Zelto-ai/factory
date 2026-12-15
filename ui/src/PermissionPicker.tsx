@@ -24,7 +24,6 @@ const modes = {
     description: 'Save eligible changes automatically. Protected changes still need approval.',
   },
 } satisfies Record<ChatPermission, { label: string; icon: typeof Check; description: string }>
-const options = Object.keys(modes) as ChatPermission[]
 
 export function PermissionPicker({
   value,
@@ -35,6 +34,27 @@ export function PermissionPicker({
   choose: (mode: ChatPermission) => void
   disabled: boolean
 }) {
+  return (
+    <ModePicker modes={modes} value={value} choose={choose} disabled={disabled} name="Edit permissions" />
+  )
+}
+
+export function ModePicker<T extends string>({
+  modes,
+  value,
+  choose,
+  name,
+  disabled = false,
+  supported,
+}: {
+  modes: Record<T, { label: string; icon: typeof Check; description: string }>
+  value: T
+  choose: (value: T) => void
+  name: string
+  disabled?: boolean
+  supported?: string[]
+}) {
+  const options = (Object.keys(modes) as T[]).filter((key) => !supported?.length || supported.includes(key))
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -90,7 +110,7 @@ export function PermissionPicker({
       <button
         ref={trigger}
         type="button"
-        aria-label="Edit permissions"
+        aria-label={name}
         aria-description={label + '. ' + description}
         aria-expanded={open}
         aria-haspopup="listbox"
@@ -116,7 +136,7 @@ export function PermissionPicker({
         className="chat-permissions"
         popover="auto"
         role="listbox"
-        aria-label="Edit permissions"
+        aria-label={name}
         onToggle={(event) => setOpen(event.newState === 'open')}
         onKeyDown={(event) => {
           event.stopPropagation()

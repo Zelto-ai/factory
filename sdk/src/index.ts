@@ -63,6 +63,7 @@ type AuthRequest =
 
 /** Encode selected T3 catalog IDs for an agent. Does not enable or run it. */
 export function t3Selection(ids: {
+  runtimeMode?: import("./types.js").T3RuntimeMode;
   environment: string;
   project: string;
   provider: string;
@@ -70,6 +71,7 @@ export function t3Selection(ids: {
 }) {
   return {
     provider: "t3-connect",
+    ...(ids.runtimeMode ? { runtimeMode: ids.runtimeMode } : {}),
     environment: ids.environment,
     repo: ids.project,
     model: JSON.stringify([ids.provider, ids.model]),

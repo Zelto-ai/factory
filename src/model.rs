@@ -73,6 +73,22 @@ pub struct Factory {
     pub layout: serde_json::Value,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RuntimeMode {
+    #[default]
+    ApprovalRequired,
+    AutoAcceptEdits,
+    Auto,
+    FullAccess,
+}
+
+impl RuntimeMode {
+    pub fn supervised(&self) -> bool {
+        *self == Self::ApprovalRequired
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend(
@@ -94,6 +110,13 @@ pub struct Agent {
     pub repo: String,
     #[serde(default)]
     pub environment: String,
+    /// T3 execution permission requested by this agent. Elevated modes also need a host grant.
+    #[serde(
+        rename = "runtimeMode",
+        default,
+        skip_serializing_if = "RuntimeMode::supervised"
+    )]
+    pub runtime_mode: RuntimeMode,
     #[serde(default)]
     pub watches: Vec<String>,
     #[serde(default)]
@@ -126,6 +149,7 @@ impl Default for Agent {
             model: String::new(),
             repo: String::new(),
             environment: String::new(),
+            runtime_mode: RuntimeMode::default(),
             watches: vec![],
             outputs: vec![],
             approval: false,
@@ -363,6 +387,12 @@ impl Workspace {
                 if a.approval {
                     return Err(format!(
                         "Agent '{}' uses legacy approval. Set review: true on its output boards instead.",
+                        a.id
+                    ));
+                }
+                if !a.runtime_mode.supervised() && a.provider != "t3-connect" {
+                    return Err(format!(
+                        "Only T3 Code agents can select an elevated runtimeMode ('{}').",
                         a.id
                     ));
                 }

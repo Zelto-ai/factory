@@ -2,6 +2,12 @@
 // fields cross this boundary. T3 project objects may include scripts and URLs.
 import { createHash } from "node:crypto";
 
+const runtimeModes = [
+  "approval-required",
+  "auto-accept-edits",
+  "auto",
+  "full-access",
+];
 const text = (value) => typeof value === "string" && value.trim().length > 0;
 
 async function projects(call, environmentId) {
@@ -47,6 +53,13 @@ async function environment(call, id, name, search) {
       name: text(p.displayName)
         ? p.displayName
         : p.driverKind || p.providerInstanceId,
+      ...(Array.isArray(p.supportedRuntimeModes)
+        ? {
+            supportedRuntimeModes: p.supportedRuntimeModes.filter((mode) =>
+              runtimeModes.includes(mode),
+            ),
+          }
+        : {}),
       models: p.models
         .filter((m) => text(m.id))
         .map((m) => ({
@@ -149,6 +162,15 @@ export async function run(call, catalog, params) {
       "Select a current T3 environment, project and model in this workspace.",
     );
   }
+  const runtimeMode = params.runtimeMode ?? "approval-required";
+  if (
+    !runtimeModes.includes(runtimeMode) ||
+    (provider.supportedRuntimeModes &&
+      !provider.supportedRuntimeModes.includes(runtimeMode))
+  )
+    throw Error(
+      "T3 does not support this approval mode. Refresh the connection and choose another mode.",
+    );
   const message = [params.instructions, params.input].filter(text).join("\n\n");
   if (!message.trim() || message.length > 120000)
     throw Error("T3 requires a prompt of 1–120000 characters.");
@@ -170,7 +192,7 @@ export async function run(call, catalog, params) {
     environmentId,
     projectId,
     title: `Factory ${agent} · ${task} · ${attempt}`,
-    runtimeMode: "approval-required",
+    runtimeMode,
     modelSelection: { instanceId: provider.id, model: JSON.parse(model)[1] },
     message,
   });

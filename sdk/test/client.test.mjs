@@ -727,3 +727,9 @@ test("T3 agent settings store catalog IDs without switching the agent on", () =>
     environment: "env", repo: "repo", provider: "t3-connect", model: '["custom:account","org/model"]',
   });
 });
+
+test("T3 selection includes an explicit approval mode", () => {
+  assert.equal(t3Selection({
+    environment: "mac", project: "docs", provider: "claude", model: "opus", runtimeMode: "auto-accept-edits",
+  }).runtimeMode, "auto-accept-edits");
+});

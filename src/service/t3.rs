@@ -160,6 +160,13 @@ fn status(path: &Path) -> Result<Value, String> {
     }
     Ok(result)
 }
+pub(super) fn connection_key(project: &Path, workspace: &str, agent: &Agent) -> Option<String> {
+    let (target, _) = resolve(&file(project, workspace).ok()?, &agent.environment).ok()?;
+    let record: Value = serde_json::from_slice(&std::fs::read(target).ok()?).ok()?;
+    let token = record["token"].as_str()?;
+    Some(hex::encode(Sha256::digest(token.as_bytes())))
+}
+
 pub fn configured(path: &Path, workspace: &str, agent: &Agent) -> bool {
     let Ok(v) = file(path, workspace).and_then(|f| aggregate(&f)) else {
         return false;
@@ -170,9 +177,12 @@ pub fn configured(path: &Path, workspace: &str, agent: &Agent) -> bool {
     rows(&v["environments"]).iter().any(|e| {
         e["id"] == agent.environment
             && rows(&e["projects"]).iter().any(|p| p["id"] == agent.repo)
-            && rows(&e["providers"])
-                .iter()
-                .any(|p| p["id"] == provider && rows(&p["models"]).iter().any(|m| m["id"] == model))
+            && rows(&e["providers"]).iter().any(|p| {
+                p["id"] == provider
+                    && rows(&p["models"]).iter().any(|m| m["id"] == model)
+                    && p.get("supportedRuntimeModes")
+                        .is_none_or(|modes| rows(modes).contains(&json!(agent.runtime_mode)))
+            })
     })
 }
 fn command() -> Command {
@@ -272,7 +282,8 @@ pub async fn execute(
     input: &str,
 ) -> Result<String, String> {
     let cfg = crate::model::Config::load(project)?;
-    let saved = cfg.workspace(&task.workspace)?.agent(&task.agent)?;
+    let ws = cfg.workspace(&task.workspace)?;
+    let saved = ws.agent(&task.agent)?;
     if !saved.enabled
         || json!(saved) != json!(agent)
         || !configured(project, &task.workspace, agent)
@@ -280,7 +291,12 @@ pub async fn execute(
         return Err("Check the saved T3 agent and workspace connection. Submit a new task.".into());
     }
     let (target, environment) = resolve(&file(project, &task.workspace)?, &agent.environment)?;
-    let payload = json!({"operation":"run","file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"input":input,"created":task.created});
+    let connection_key = if agent.runtime_mode.supervised() {
+        None
+    } else {
+        Some(super::grants::authorize_t3(project, ws, task)?)
+    };
+    let payload = json!({"operation":"run","runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"input":input,"created":task.created});
     let mut child = tokio::process::Command::from(command())
         .kill_on_drop(true)
         .spawn()

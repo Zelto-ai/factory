@@ -15,7 +15,7 @@ const test = base.extend<{ studio: Page }>({
   studio: async ({ page }, use, info) => {
     const cwd = info.outputPath('studio')
     mkdirSync(cwd, { recursive: true })
-    const env = { PATH: process.env.PATH, FACTORY_HOOK_INBOX_WEBHOOK: hookSecret }
+    const env = { HOME: cwd, PATH: process.env.PATH, FACTORY_HOOK_INBOX_WEBHOOK: hookSecret }
     execFileSync(binary, ['init'], { cwd, env })
     const child = spawn(binary, ['serve', '--local-no-auth', '--port', '0'], { cwd, env })
     const exit = once(child, 'exit')
@@ -1659,4 +1659,132 @@ test('workspace T3 connections remain independent across approvals, refresh and 
   await expect(secondary).toHaveCount(0)
   await expect(primary).toContainText('Connected')
   expect(operations.at(-1)).toBe('disconnect/Studio 2')
+})
+
+test('T3 approval mode saves to the agent and never grants access implicitly', async ({ studio: p }) => {
+  await p.route('**/api/v1/command', (route) =>
+    route.request().postDataJSON().action === 't3'
+      ? route.fulfill({
+          json: {
+            connected: true,
+            environments: [
+              {
+                id: 'mac',
+                name: 'Studio Mac',
+                projects: [{ id: 'content', name: 'Content', path: '/projects/content' }],
+                providers: [
+                  { id: 'claude', name: 'Claude', models: [{ id: 'opus', name: 'Claude Opus 5.5' }] },
+                ],
+              },
+            ],
+          },
+        })
+      : route.fallback(),
+  )
+  const writer = p
+    .getByTestId('rf__node-agent:writer')
+    .getByRole('button', { name: 'Spec writer', exact: true })
+  await writer.click()
+  await p.getByLabel('Provider', { exact: true }).selectOption('t3-connect')
+  await p.getByLabel('Environment', { exact: true }).selectOption('mac')
+  await p.getByLabel('Repository', { exact: true }).selectOption('content')
+  await p.getByLabel('T3 provider', { exact: true }).selectOption('claude')
+  await p.getByLabel('Model', { exact: true }).selectOption('opus')
+  const mode = button(p, 'Approval mode')
+  await expect(mode).toHaveText('Supervised')
+  await mode.click()
+  await p.getByRole('option', { name: 'Full access', exact: true }).click()
+  await button(p, 'Save agent').click()
+  await expect(button(p, 'Authorize T3 Code for new tasks')).toBeVisible()
+  await expect(button(p, 'Run once')).toBeDisabled()
+  await p.reload()
+  await writer.click()
+  await expect(mode).toHaveText('Full access')
+  await mode.click()
+  await p.getByRole('option', { name: 'Supervised', exact: true }).click()
+  await button(p, 'Save agent').click()
+  await expect(inspector(p)).toHaveCount(0)
+  expect(
+    (await currentWorkspace(p)).factories[0].agents.find((a: { id: string }) => a.id === 'writer')
+      .runtimeMode,
+  ).toBeUndefined()
+})
+
+test('running task shows the captured T3 target, elapsed time and thread search title', async ({
+  studio: p,
+}) => {
+  await p.route('**/api/v1/state', async (route) => {
+    const response = await p.request.get(new URL(p.url()).origin + '/api/v1/state')
+    const json = await response.json()
+    json.providers.push('t3')
+    const workspace = json.config.workspaces[0]
+    const factory = workspace.factories.find((f: { id: string }) => f.id === 'support')
+    const agent = factory.agents.find((a: { id: string }) => a.id === 'writer')
+    Object.assign(agent, {
+      provider: 't3-connect',
+      environment: 'mac',
+      repo: 'content',
+      model: '["claude","opus"]',
+    })
+    const now = Math.floor(Date.now() / 1000) - 82
+    json.tasks = [
+      {
+        id: 'task-42',
+        workspace: workspace.id,
+        agent: agent.id,
+        factory: factory.id,
+        board: '',
+        input: 'Review weekly search performance and draft page improvements.',
+        output: '',
+        error: '',
+        parent: '',
+        feedback: '',
+        created: now,
+        updated: now,
+        status: 'running',
+        attempt: 1,
+        version: 2,
+        snapshot: agent,
+        history: [
+          { at: now, status: 'queued', text: 'Run once' },
+          { at: now, status: 'running', text: agent.id + ' · attempt 1' },
+        ],
+      },
+    ]
+    await route.fulfill({ response, json })
+  })
+  await p.route('**/api/v1/command', (route) =>
+    route.request().postDataJSON().action === 't3'
+      ? route.fulfill({
+          json: {
+            connected: true,
+            environments: [
+              {
+                id: 'mac',
+                name: 'Studio Mac',
+                projects: [{ id: 'content', name: 'Content', path: '/projects/content' }],
+                providers: [
+                  { id: 'claude', name: 'Claude', models: [{ id: 'opus', name: 'Claude Opus 5.5' }] },
+                ],
+              },
+            ],
+          },
+        })
+      : route.fallback(),
+  )
+  await p.reload()
+
+  await p
+    .getByTestId('rf__node-agent:writer')
+    .getByRole('button', { name: 'Spec writer', exact: true })
+    .click()
+  await expect(p.getByLabel('Provider', { exact: true }).locator('option[value="t3"]')).toHaveCount(0)
+  await button(p, 'Runs').click()
+  await p.getByRole('region', { name: 'Agent runs' }).getByRole('button').first().click()
+  const details = p.getByRole('region', { name: 'Run details' })
+  await expect(details).toContainText('Claude Opus 5.5')
+  await expect(details).toContainText('Studio Mac')
+  await expect(details).toContainText('Factory writer · task-42 · 1')
+  await expect(details.locator('time')).toContainText('1m')
+  await expect(button(p, 'Copy thread title')).toBeVisible()
 })

@@ -224,6 +224,33 @@ async fn editors_can_run_and_review_but_only_the_owner_controls_host_commands() 
 }
 
 #[test]
+fn imported_t3_modes_need_owner_authorization() {
+    let (_dir, app) = project();
+    let admin = member("admin");
+    let base = app.execute_as(&admin, Action::State).unwrap()["config"].clone();
+    let mut config = base.clone();
+    let worker = &mut config["workspaces"][0]["factories"][0]["agents"][0];
+    assert!(worker.get("runtimeMode").is_none());
+    worker["provider"] = json!("t3-connect");
+    worker["runtimeMode"] = json!("full-access");
+    denied(call(
+        &app,
+        &admin,
+        json!({"action":"save","base":base,"config":config}),
+    ));
+    denied(call(
+        &app,
+        &admin,
+        json!({"action":"grant_agent","workspace":"studio","agent":"writer","fingerprint":"abc","confirm":true}),
+    ));
+    denied(call(
+        &app,
+        &admin,
+        json!({"action":"agent_grants","workspace":"studio"}),
+    ));
+}
+
+#[test]
 fn membership_actions_update_access_and_prevent_reusing_an_active_workspace_id() {
     let (dir, app) = project();
     let auth = app.auth().unwrap();

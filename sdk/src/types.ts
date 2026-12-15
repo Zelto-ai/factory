@@ -22,7 +22,10 @@ export type Trigger = TriggerInput & {
   channel: string;
 };
 
+export type T3RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+
 export interface Agent {
+  runtimeMode?: T3RuntimeMode;
   id: string;
   name: string;
   instructions: string;
@@ -412,7 +415,7 @@ export type ChatThread = { id: string; title: string; updated: number; provider?
 export type ChatTurn = {id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
 export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 
-export type AgentGrants = { agents: {agent:string;provider:string;model:string;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
+export type AgentGrants = { agents: {agent:string;provider:string;model:string;runtimeMode?:T3RuntimeMode;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
 export type T3Request =
   | { operation: "status"; connection?: never; url?: never }
   /** Omit connection to refresh all connections in this workspace. */
@@ -428,6 +431,7 @@ export type T3Environment = {
   providers: {
     id: string;
     name: string;
+    supportedRuntimeModes?: T3RuntimeMode[];
     models: { id: string; name: string }[];
   }[];
 };

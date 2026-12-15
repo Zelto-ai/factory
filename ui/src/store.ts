@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { request, requestState, type Config, type Snapshot, type Work } from './api'
 
-function fingerprint(config: Config) {
+export function fingerprint(config: unknown) {
   // Serde may reorder metadata. Ignore object key order for undo snapshots.
   return JSON.stringify(config, (_, value) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value

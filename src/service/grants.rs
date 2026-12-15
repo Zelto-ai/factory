@@ -1,4 +1,4 @@
-//! Local-model permissions belong to the operator's host, never to project YAML.
+//! Local-model and elevated T3 permissions belong to the operator's host, never to project YAML.
 //! A claim must match both the saved route and a still-live local SQLite lease.
 use super::Service;
 use crate::{
@@ -18,7 +18,8 @@ use std::{
 
 const PRIVATE: &str =
     "Cannot access the private Factory permission store. Check HOME and its permissions.";
-const STALE: &str = "Local agent permission is missing or stale. Review and authorize the saved agent on this host.";
+const STALE: &str =
+    "Agent permission is missing or stale. Review and authorize the saved agent on this host.";
 const QUEUE: &str = "Only new tasks submitted after authorization can run. Submit a new request instead of retrying old work.";
 const STORAGE: &str = "Cannot verify the queue for this local agent.";
 type Result<T> = std::result::Result<T, String>;
@@ -27,12 +28,19 @@ pub fn is_local(provider: &str) -> bool {
     matches!(provider, "factory-codex" | "factory-ollama")
 }
 
+pub(super) fn needs_grant(a: &Agent) -> bool {
+    is_local(&a.provider) || (a.provider == "t3-connect" && !a.runtime_mode.supervised())
+}
+
 fn validate(ws: &Workspace, agent: &Agent) -> Result<()> {
-    if !is_local(&agent.provider) {
-        return Err("Select a local Codex or Ollama provider.".into());
-    }
     if !agent.enabled {
         return Err("Enable the agent before authorizing it.".into());
+    }
+    if agent.provider == "t3-connect" && !agent.runtime_mode.supervised() {
+        return Ok(());
+    }
+    if !is_local(&agent.provider) {
+        return Err("Select a local Codex or Ollama provider.".into());
     }
     if agent.outputs.is_empty()
         || !agent
@@ -77,6 +85,7 @@ struct Grant {
 }
 
 struct Store {
+    project: PathBuf,
     directory: PathBuf,
     db: PathBuf,
     identity: String,
@@ -111,6 +120,7 @@ impl Store {
         #[cfg(not(unix))]
         let identity = format!("{key}:{:?}", meta.created().map_err(|_| STORAGE)?);
         Ok(Self {
+            project,
             directory: home.join(".config/zelto-factory").join(key),
             db,
             identity,
@@ -162,7 +172,7 @@ impl Store {
 
     // Include every upstream producer and trigger, even across factories.
     // Cosmetic canvas metadata and disconnected workflows don't affect consent.
-    fn profile(&self, ws: &Workspace, agent: &Agent) -> (String, Vec<Value>) {
+    fn profile(&self, ws: &Workspace, agent: &Agent) -> (String, Vec<Value>, Option<String>) {
         let mut producers: HashMap<&str, Vec<&Agent>> = HashMap::new();
         for a in ws.agents() {
             for b in &a.outputs {
@@ -222,13 +232,24 @@ impl Store {
             ])
             .to_string(),
         );
-        (fingerprint, triggers)
+        // A different server can expose identical environment and project IDs.
+        // Bind elevated grants to this authorization, even across reconnects.
+        let connection = if agent.provider == "t3-connect" {
+            super::t3::connection_key(&self.project, &ws.id, agent)
+        } else {
+            None
+        };
+        let fingerprint = match &connection {
+            Some(key) => hash(json!([fingerprint, key]).to_string()),
+            None => fingerprint,
+        };
+        (fingerprint, triggers, connection)
     }
 
     fn list(&self, ws: &Workspace) -> Result<Value> {
         let mut entries = vec![];
-        for a in ws.agents().filter(|a| is_local(&a.provider)) {
-            let (fingerprint, triggers) = self.profile(ws, a);
+        for a in ws.agents().filter(|a| needs_grant(a)) {
+            let (fingerprint, triggers, _) = self.profile(ws, a);
             let stored = self.read(&ws.id, &a.id)?;
             let valid = validate(ws, a);
             let granted = valid.is_ok()
@@ -238,7 +259,7 @@ impl Store {
             let reason = valid
                 .err()
                 .unwrap_or_else(|| if granted { String::new() } else { STALE.into() });
-            entries.push(json!({"agent":a.id,"provider":a.provider,"model":a.model,
+            entries.push(json!({"agent":a.id,"provider":a.provider,"model":a.model,"runtimeMode":a.runtime_mode,
                 "granted":granted,"reason":reason,"fingerprint":fingerprint,"triggers":triggers}));
         }
         Ok(json!({"agents":entries}))
@@ -250,7 +271,7 @@ impl Store {
         }
         let a = ws.agent(id)?;
         validate(ws, a)?;
-        let (fingerprint, _) = self.profile(ws, a);
+        let (fingerprint, _, _) = self.profile(ws, a);
         if expected != fingerprint {
             return Err(STALE.into());
         }
@@ -298,7 +319,7 @@ impl Store {
         }
     }
 
-    fn check(&self, ws: &Workspace, task: &Task) -> Result<()> {
+    fn check(&self, ws: &Workspace, task: &Task) -> Result<Option<String>> {
         let a = ws.agent(&task.agent)?;
         validate(ws, a)?;
         if ws.id != task.workspace
@@ -310,13 +331,14 @@ impl Store {
             || json!(task.snapshot) != json!(a)
             // Tasks remember their routing policy at bind time. A later edit
             // enabling review cannot make an ungated queued task safe.
-            || !a.outputs.iter().all(|id| task.review_outputs.contains(id))
+            || (is_local(&a.provider) && !a.outputs.iter().all(|id| task.review_outputs.contains(id)))
             || (!task.board.is_empty() && !a.watches.contains(&task.board))
         {
             return Err(STALE.into());
         }
         let grant = self.read(&ws.id, &a.id)?.ok_or(STALE)?;
-        if grant.fingerprint != self.profile(ws, a).0 {
+        let (fingerprint, _, connection) = self.profile(ws, a);
+        if grant.fingerprint != fingerprint {
             return Err(STALE.into());
         }
         let db = Connection::open_with_flags(&self.db, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -375,13 +397,13 @@ impl Store {
         if !root {
             return Err(QUEUE.into());
         }
-        Ok(())
+        Ok(connection)
     }
 }
 
 pub(super) fn invalidate_changed(path: &Path, base: &Config, config: &Config) -> Result<()> {
     for ws in &base.workspaces {
-        let mut locals = ws.agents().filter(|a| is_local(&a.provider)).peekable();
+        let mut locals = ws.agents().filter(|a| needs_grant(a)).peekable();
         if locals.peek().is_none() {
             continue;
         }
@@ -393,7 +415,7 @@ pub(super) fn invalidate_changed(path: &Path, base: &Config, config: &Config) ->
             let next = config.workspace(&ws.id).ok().and_then(|new| {
                 new.agent(&agent.id)
                     .ok()
-                    .filter(|a| is_local(&a.provider))
+                    .filter(|a| needs_grant(a))
                     .map(|a| store.profile(new, a).0)
             });
             if next.as_ref() != Some(&previous.fingerprint)
@@ -435,13 +457,27 @@ impl Service {
             return Err("Confirm model use before granting access.".into());
         }
         // Probe outside the edit lock. Revalidate the exact saved profile inside it.
-        let providers = super::chat_provider::providers()?;
+        let local = is_local(&self.config()?.workspace(workspace)?.agent(agent)?.provider);
+        let providers = if local {
+            super::chat_provider::providers()?
+        } else {
+            Value::Null
+        };
         let _guard = self.edit_lock()?;
         let cfg = self.config()?;
         let ws = cfg.workspace(workspace)?;
         let store = Store::host(&self.path)?;
         let worker = ws.agent(agent)?;
         validate(ws, worker)?;
+        if worker.provider == "t3-connect" {
+            if !super::t3::configured(&self.path, workspace, worker) {
+                return Err(
+                    "Choose a connected T3 project, model and supported approval mode.".into(),
+                );
+            }
+            store.grant(ws, agent, fingerprint, confirm)?;
+            return store.list(ws);
+        }
         let id = worker.provider.trim_start_matches("factory-");
         let provider = providers
             .as_array()
@@ -473,7 +509,15 @@ impl Service {
 
 pub fn authorize(project: &Path, task: &Task) -> Result<()> {
     let config = Config::load(project)?;
-    Store::host(project)?.check(config.workspace(&task.workspace)?, task)
+    Store::host(project)?
+        .check(config.workspace(&task.workspace)?, task)
+        .map(|_| ())
+}
+
+pub(super) fn authorize_t3(project: &Path, ws: &Workspace, task: &Task) -> Result<String> {
+    Store::host(project)?
+        .check(ws, task)?
+        .ok_or_else(|| STALE.into())
 }
 
 #[cfg(test)]
@@ -508,6 +552,32 @@ mod tests {
         assert!(review.agent.is_empty());
         rt.decide(&review.workspace, &review.id, "approve", "", review.version)
             .unwrap();
+    }
+
+    #[test]
+    fn t3_grants_pin_permissions_and_do_not_require_an_output() {
+        use crate::model::RuntimeMode;
+        let (_root, store, mut cfg, _rt, _board) = fixture();
+        let ws = &mut cfg.workspaces[0];
+        let writer = &mut ws.factories[1].agents[0];
+        writer.runtime_mode = RuntimeMode::Auto;
+        assert!(ws.validate().is_err());
+        let writer = &mut ws.factories[1].agents[0];
+        writer.provider = "t3-connect".into();
+        writer.outputs.clear();
+        ws.validate().unwrap();
+        let writer = ws.agent("writer").unwrap();
+        assert!(validate(ws, writer).is_ok());
+        let first = store.profile(ws, writer).0;
+        assert_eq!(store.list(ws).unwrap()["agents"][0]["granted"], false);
+        ws.factories[1].agents[0].runtime_mode = RuntimeMode::FullAccess;
+        assert_ne!(store.profile(ws, ws.agent("writer").unwrap()).0, first);
+        ws.factories[1].agents[0].runtime_mode = RuntimeMode::ApprovalRequired;
+        assert_eq!(store.list(ws).unwrap()["agents"], json!([]));
+        let mut encoded = json!(ws.agent("writer").unwrap());
+        assert!(encoded.get("runtimeMode").is_none());
+        encoded["runtimeMode"] = json!("not-a-mode");
+        assert!(serde_json::from_value::<Agent>(encoded).is_err());
     }
 
     #[test]

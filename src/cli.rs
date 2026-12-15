@@ -42,9 +42,9 @@ enum Command {
         #[arg(long)]
         remove: bool,
     },
-    /// Review local model grants and agent fingerprints on this host
+    /// Review local model and elevated T3 grants on this host
     AgentGrants,
-    /// Allow future tasks for the reviewed agent to use this host's model
+    /// Authorize future tasks for the reviewed local or elevated T3 agent
     GrantAgent {
         agent: String,
         #[arg(long)]
@@ -52,7 +52,7 @@ enum Command {
         #[arg(long)]
         confirm: bool,
     },
-    /// Block future local model calls for an agent
+    /// Revoke local model or elevated T3 access for future tasks
     RevokeAgent { agent: String },
     /// Manage this workspace's T3 Connect MCP connections and inspect available settings
     T3 {

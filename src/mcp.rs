@@ -81,12 +81,14 @@ fn description(name: &str) -> &'static str {
             "List and read private builder chats, discover providers, send a request, apply an exact proposal, cancel or delete. Send permission defaults to ask_first. Use plan_only for advice, auto_accept_edits for renames only, or auto_apply for eligible validated changes. Sending uses the local operator subscription or Ollama. Obtain explicit approval before sending, applying or deleting."
         }
         "agent_grants" => {
-            "Read the local model permission status and saved fingerprints for a workspace."
+            "Read permission status and saved fingerprints for local models and elevated T3 agents in a workspace."
         }
         "grant_agent" => {
-            "Allow new work to consume the local subscription or model. Requires the current agent fingerprint and explicit owner confirmation including automated triggers."
+            "Authorize a local model or elevated T3 approval mode for new work. Requires the current agent fingerprint and explicit owner confirmation of permissions including automated triggers."
         }
-        "revoke_agent" => "Revoke future local model calls for the named workspace agent.",
+        "revoke_agent" => {
+            "Revoke future local model or elevated T3 access for the named workspace agent."
+        }
         "connection" => {
             "Read the local read-only MCP client profile. It contains private host paths."
         }

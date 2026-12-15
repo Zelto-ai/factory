@@ -1,0 +1,295 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import { ArrowRight, LoaderCircle, LogOut } from 'lucide-react'
+import './auth.css'
+
+export interface User {
+  id: string
+  name: string
+  email: string
+  owner: boolean
+  roles: Record<string, string>
+}
+type Session = { initialized: boolean; user: User | null; local: boolean }
+type Command =
+  | { action: 'logout' }
+  | { action: 'setup' | 'accept' | 'login'; name?: string; email: string; password: string; token?: string }
+
+const Auth = createContext<{ user: User; logout: () => void; local: boolean } | null>(null)
+export function useAuth() {
+  const auth = useContext(Auth)
+  if (!auth) throw Error('Missing Factory session')
+  return auth
+}
+
+export function useViewer(workspaceId: string) {
+  const { user } = useAuth()
+  const role = user.roles[workspaceId]
+  return !user.owner && role !== 'editor' && role !== 'admin'
+}
+
+async function sessionRequest(command?: Command, signal?: AbortSignal): Promise<Session> {
+  const response = await fetch('/api/v1/session', {
+    method: command ? 'POST' : 'GET',
+    headers: command ? { 'Content-Type': 'application/json' } : undefined,
+    body: command ? JSON.stringify(command) : undefined,
+    cache: 'no-store',
+    signal: signal ?? AbortSignal.timeout(15000),
+  })
+  const result = await response.json()
+  if (!response.ok || result.error) throw Error(result.error || 'Unable to load your session.')
+  return result
+}
+
+function readInvite() {
+  return new URLSearchParams(location.hash.slice(1)).get('invite')
+}
+function clearHash() {
+  history.replaceState(null, '', location.pathname + location.search)
+}
+function explain(error: unknown) {
+  return error instanceof Error ? error.message : 'Unable to reach Factory. Try again.'
+}
+
+export function AuthGate({ children }: { children: ReactNode }) {
+  const [invite, setInvite] = useState(readInvite)
+  const [session, setSession] = useState<Session>()
+  const [attempt, setAttempt] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [existing, setExisting] = useState(false)
+
+  useEffect(() => {
+    function invited(event?: Event) {
+      const token = readInvite()
+      if (token === null) return
+      // Remove the credential before the workspace router sees the URL.
+      event?.stopImmediatePropagation()
+      clearHash()
+      setInvite(token)
+      setExisting(false)
+      setError('')
+    }
+    function unauthorized() {
+      setSession({ initialized: true, user: null, local: false })
+      setError('Your session expired. Sign in again.')
+    }
+    invited()
+    window.addEventListener('hashchange', invited, true)
+    window.addEventListener('factory:unauthorized', unauthorized)
+    return () => {
+      window.removeEventListener('hashchange', invited, true)
+      window.removeEventListener('factory:unauthorized', unauthorized)
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
+    sessionRequest(undefined, signal)
+      .then((state) => {
+        if (!controller.signal.aborted) setSession(state)
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted) setError(explain(reason))
+      })
+    return () => controller.abort()
+  }, [attempt])
+
+  async function authenticate(command: Command) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const state = await sessionRequest(command)
+      if (command.action === 'logout') clearHash()
+      setSession(state)
+      setInvite(null)
+      setExisting(false)
+    } catch (reason) {
+      setError(explain(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (session?.user && invite === null) {
+    return (
+      <Auth.Provider
+        value={{
+          user: session.user,
+          local: session.local,
+          logout: () => void authenticate({ action: 'logout' }),
+        }}
+      >
+        {children}
+        {error && (
+          <div className="toast error" role="alert">
+            {error}
+            <button onClick={() => setError('')}>Dismiss</button>
+          </div>
+        )}
+      </Auth.Provider>
+    )
+  }
+
+  const action = invite !== null ? 'accept' : session?.initialized ? 'login' : 'setup'
+  const creating = action === 'setup' || (action === 'accept' && !existing)
+  const title = { setup: 'Set up Factory', login: 'Sign in', accept: 'Join a workspace' }[action]
+  const submit = { setup: 'Create owner account', login: 'Sign in', accept: 'Accept invitation' }[action]
+  const intro = {
+    setup: 'Create the owner account to manage workspaces and invite your team.',
+    login: 'Enter your account details to open your workspaces.',
+    accept: existing
+      ? 'Sign in with the email address on your invitation.'
+      : 'Create an account using the email address on your invitation.',
+  }[action]
+
+  function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    void authenticate({
+      action,
+      email: String(form.get('email')).trim(),
+      password: String(form.get('password')),
+      ...(action !== 'login' && { name: creating ? String(form.get('name')).trim() : '' }),
+      ...(invite !== null && { token: invite }),
+    })
+  }
+
+  return (
+    <main className="auth-screen">
+      <div className="auth-inner">
+        <img className="auth-brand" src="/assets/factory-dark.svg" alt="Factory" />
+        {!session ? (
+          error ? (
+            <div className="auth-retry">
+              <p role="alert" className="error">
+                {error}
+              </p>
+              <button
+                className="secondary"
+                onClick={() => {
+                  setError('')
+                  setAttempt(attempt + 1)
+                }}
+              >
+                Try again
+              </button>
+            </div>
+          ) : (
+            <div className="row" role="status">
+              <LoaderCircle className="spin" />
+              Loading Factory
+            </div>
+          )
+        ) : (
+          <form key={action} onSubmit={send}>
+            <h1>{title}</h1>
+            <p>{intro}</p>
+            {action === 'accept' && (
+              <button
+                type="button"
+                className="link"
+                disabled={busy}
+                onClick={() => {
+                  setExisting(!existing)
+                  setError('')
+                }}
+              >
+                {existing ? 'Create a new account' : 'I already have an account'}
+              </button>
+            )}
+            {creating && (
+              <label>
+                Name
+                <input
+                  name="name"
+                  maxLength={100}
+                  required
+                  autoComplete="name"
+                  pattern=".*\S.*"
+                  autoFocus
+                />
+              </label>
+            )}
+            <label>
+              Email
+              <input
+                name="email"
+                type="email"
+                required
+                autoComplete="username"
+                autoFocus={!creating}
+                autoCapitalize="none"
+              />
+            </label>
+            <label>
+              Password
+              <input
+                key={creating ? 'new' : 'current'}
+                type="password"
+                name="password"
+                required
+                minLength={12}
+                maxLength={128}
+                autoComplete={creating ? 'new-password' : 'current-password'}
+                aria-describedby={creating ? 'password-length' : undefined}
+              />
+            </label>
+            {creating && <small id="password-length">Use 12 to 128 characters.</small>}
+            {error && (
+              <div className="error" role="alert">
+                {error}
+              </div>
+            )}
+            <button className="primary" type="submit" disabled={busy}>
+              {submit} {busy ? <LoaderCircle className="spin" /> : <ArrowRight />}
+            </button>
+            {action === 'accept' && (
+              <button
+                className="auth-cancel"
+                disabled={busy}
+                type="button"
+                onClick={() => {
+                  setInvite(null)
+                  setError('')
+                }}
+              >
+                {session.user ? 'Back to Factory' : 'Back to sign in'}
+              </button>
+            )}
+          </form>
+        )}
+      </div>
+    </main>
+  )
+}
+
+export function AccountMenu() {
+  const { user, logout, local } = useAuth()
+  const id = useId()
+  if (local) return null
+  return (
+    <>
+      <button className="account-toggle" aria-label="Account menu" title={user.name} popoverTarget={id}>
+        {(user.name.trim() || user.email).match(/^./u)?.[0].toUpperCase()}
+      </button>
+      <div id={id} popover="auto" className="panel account-menu">
+        <strong>{user.name}</strong>
+        <small>{user.email}</small>
+        <hr />
+        <button popoverTarget={id} popoverTargetAction="hide" onClick={logout}>
+          <LogOut /> Log out
+        </button>
+      </div>
+    </>
+  )
+}

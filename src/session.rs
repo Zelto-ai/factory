@@ -79,6 +79,9 @@ async fn invoke_with(
     context: Option<(&Task, &Agent)>,
 ) -> Result<String, String> {
     let mut command = Command::new(argv.first().ok_or("Missing session command.")?);
+    command
+        .env_remove("FACTORY_PASSWORD")
+        .env_remove("FACTORY_EMAIL");
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("FACTORY_HOOK_") {
             command.env_remove(key);

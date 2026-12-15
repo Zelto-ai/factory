@@ -4,17 +4,27 @@ import type {
   Command,
   Config,
   ConfigInput,
+  Credentials,
   FactoryInput,
   ResultFor,
   Revision,
+  Session,
   State,
   Task,
   TaskRef,
   Template,
   WorkspaceInput,
+  WorkspaceRole,
+  WorkspaceUpdate,
 } from "./types.js";
 
 export type * from "./types.js";
+
+type AuthRequest =
+  | ({ action: "setup"; name: string } & Credentials)
+  | ({ action: "login" } & Credentials)
+  | ({ action: "accept"; token: string; name?: string } & Credentials)
+  | { action: "logout" };
 
 export interface FactoryOptions {
   baseUrl?: string;
@@ -82,6 +92,8 @@ export class Factory {
   readonly #url: string;
   readonly #fetch: typeof globalThis.fetch;
   readonly #timeout: number;
+  #token?: string;
+  #identity = 0;
   #cached?: { tag: string; state: State };
 
   constructor(options: FactoryOptions = {}) {
@@ -93,29 +105,41 @@ export class Factory {
     this.#timeout = options.timeoutMs ?? 15_000;
   }
 
-  async #request<T>(command?: Command, signal?: AbortSignal): Promise<T> {
-    const url = this.#url + (command ? "/api/v1/command" : "/api/v1/state");
-    const previous = command ? undefined : this.#cached;
-    const response = await this.#fetch(url, {
+  #reset(token?: string) {
+    this.#identity++;
+    this.#cached = undefined;
+    this.#token = token;
+  }
+
+  async #request<T>(
+    path: "state" | "command" | "session",
+    command?: Command | AuthRequest,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const identity = this.#identity;
+    const previous = path === "state" ? this.#cached : undefined;
+    const headers = new Headers();
+    if (this.#token) headers.set("Authorization", "Bearer " + this.#token);
+    if (command) headers.set("Content-Type", "application/json");
+    if (previous) headers.set("If-None-Match", previous.tag);
+    const response = await this.#fetch(this.#url + "/api/v1/" + path, {
       method: command ? "POST" : "GET",
-      headers: command
-        ? { "Content-Type": "application/json" }
-        : previous
-          ? { "If-None-Match": previous.tag }
-          : undefined,
+      headers,
       body: command ? JSON.stringify(command) : undefined,
       signal: deadline(this.#timeout, signal),
       redirect: "error",
     });
+    if (response.status === 401 && identity === this.#identity) this.#reset();
     if (response.status === 304 && previous) return previous.state as T;
     const body = await response.text();
     let data;
     try {
       data = JSON.parse(body);
     } catch {
-      const message = response.ok
-        ? "Factory returned invalid JSON."
-        : body.slice(0, 240);
+      const message =
+        response.ok || path === "session" || command?.action === "invite"
+          ? "Factory returned invalid JSON."
+          : body.slice(0, 240);
       throw new FactoryError(message || response.statusText, response.status);
     }
     if (!response.ok) {
@@ -124,11 +148,66 @@ export class Factory {
         response.status,
       );
     }
-    if (!command) {
+    if (path === "session" && command && command.action !== "logout") {
+      // Browsers handle HttpOnly cookies automatically. Node fetch exposes
+      // Set-Cookie but has no cookie jar. Only accept Factory's own session.
+      const cookie = response.headers.get("Set-Cookie");
+      const token = cookie?.match(
+        /^factory_session_\d+=([a-f0-9]{64})(?:;|$)/,
+      )?.[1];
+      this.#reset(token);
+    }
+    if (path === "state" && identity === this.#identity) {
       const tag = response.headers.get("ETag");
       this.#cached = tag ? { tag, state: data } : undefined;
     }
     return data;
+  }
+
+  session(signal?: AbortSignal) {
+    return this.#request<Session>("session", undefined, signal);
+  }
+
+  /** Create the instance owner. Available only before initial setup. */
+  setup({ name, email, password }: Credentials & { name: string }) {
+    return this.#request<Session>("session", {
+      action: "setup",
+      name,
+      email,
+      password,
+    });
+  }
+
+  login({ email, password }: Credentials) {
+    return this.#request<Session>("session", {
+      action: "login",
+      email,
+      password,
+    });
+  }
+
+  /** Accept a single-use invitation. New users must supply a display name. */
+  accept({
+    token,
+    name,
+    email,
+    password,
+  }: Credentials & { token: string; name?: string }) {
+    return this.#request<Session>("session", {
+      action: "accept",
+      token,
+      name,
+      email,
+      password,
+    });
+  }
+
+  async logout() {
+    try {
+      return await this.#request<Session>("session", { action: "logout" });
+    } finally {
+      this.#reset();
+    }
   }
 
   /** Raw v1 command with a return type inferred from the action. */
@@ -136,12 +215,14 @@ export class Factory {
     command: C,
     signal?: AbortSignal,
   ): Promise<ResultFor<C>> {
-    return this.#request(command, signal);
+    return this.#request("command", command, signal);
   }
 
   async state(signal?: AbortSignal): Promise<State> {
     // Never let a caller mutate the private snapshot behind the validator.
-    return structuredClone(await this.#request<State>(undefined, signal));
+    return structuredClone(
+      await this.#request<State>("state", undefined, signal),
+    );
   }
 
   schema() {
@@ -165,7 +246,7 @@ export class Factory {
   async edit(
     change: (draft: ConfigInput) => void | Promise<void>,
   ): Promise<Config> {
-    const { config: base } = await this.#request<State>();
+    const { config: base } = await this.#request<State>("state");
     const draft = structuredClone(base);
     await change(draft);
     return this.save(base, draft);
@@ -188,7 +269,7 @@ export class Factory {
   }
 
   async task(ref: TaskRef, signal?: AbortSignal) {
-    const { tasks } = await this.#request<State>(undefined, signal);
+    const { tasks } = await this.#request<State>("state", undefined, signal);
     const task = tasks.find(
       (t) => t.workspace === ref.workspace && t.id === ref.id,
     );
@@ -251,11 +332,59 @@ export class WorkspaceClient {
     this.id = id;
   }
 
-  async #edit(add: (workspace: WorkspaceInput) => void) {
+  async #edit(change: (workspace: WorkspaceInput) => void) {
     const config = await this.#client.edit((draft) =>
-      add(find(draft.workspaces, this.id, "workspace")),
+      change(find(draft.workspaces, this.id, "workspace")),
     );
     return find(config.workspaces, this.id, "workspace");
+  }
+
+  /** Update display details while preserving the workspace ID, boards and factories. */
+  update({ name, logo }: WorkspaceUpdate) {
+    return this.#edit((workspace) => {
+      if (name !== undefined) workspace.name = name;
+      if (logo === null) delete workspace.logo;
+      else if (logo !== undefined) workspace.logo = logo;
+    });
+  }
+
+  members() {
+    return this.#client.command({ action: "members", workspace: this.id });
+  }
+
+  /** Returns a sensitive, one-time token. No email is sent. */
+  invite(email: string, role: WorkspaceRole) {
+    return this.#client.command({
+      action: "invite",
+      workspace: this.id,
+      email,
+      role,
+    });
+  }
+
+  revoke(inviteId: string) {
+    return this.#client.command({
+      action: "revoke",
+      workspace: this.id,
+      id: inviteId,
+    });
+  }
+
+  setRole(userId: string, role: WorkspaceRole) {
+    return this.#client.command({
+      action: "set_role",
+      workspace: this.id,
+      id: userId,
+      role,
+    });
+  }
+
+  removeMember(userId: string) {
+    return this.#client.command({
+      action: "remove_member",
+      workspace: this.id,
+      id: userId,
+    });
   }
 
   async createBoard(board: Board) {
@@ -328,7 +457,10 @@ export class WorkspaceClient {
 
   /** Inspect a workspace on the server without starting any work. */
   doctor(signal?: AbortSignal) {
-    return this.#client.command({ action: "doctor", workspace: this.id }, signal);
+    return this.#client.command(
+      { action: "doctor", workspace: this.id },
+      signal,
+    );
   }
 
   pause() {

@@ -16,18 +16,22 @@ import {
   Play,
   Plus,
   Search,
+  Settings,
   StickyNote,
   Stethoscope,
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { AccountMenu, useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
+import { WorkspaceLogo } from './WorkspaceLogo'
 import { shortcut, useEditor } from './editor'
 import { agentKey, boardKey } from './graph'
 import { needsAttention, Robot, taskTitle } from './Stations'
 
 function WorkspaceMenu() {
   const { snapshot, workspace, open, navigate } = useEditor()
+  const { user } = useAuth()
   const [show, setShow] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -56,7 +60,7 @@ function WorkspaceMenu() {
         aria-expanded={show}
         onClick={() => setShow(!show)}
       >
-        <span className="initial" aria-hidden="true" data-initial={workspace.name[0]?.toUpperCase()} />
+        <WorkspaceLogo workspace={workspace} />
         <span>{workspace.name}</span>
         <ChevronDown />
       </button>
@@ -65,7 +69,7 @@ function WorkspaceMenu() {
           <h2>Workspaces</h2>
           {snapshot.config.workspaces.map((ws) => (
             <button key={ws.id} onClick={() => navigate(ws.id)}>
-              <Layers />
+              <WorkspaceLogo workspace={ws} />
               <span>{ws.name}</span>
               {workspace.id === ws.id && <Check />}
             </button>
@@ -74,12 +78,16 @@ function WorkspaceMenu() {
           <button onClick={() => open({ kind: 'definition' })}>
             <FileJson /> Workspace definition
           </button>
-          <button onClick={() => open({ kind: 'rename', item: 'workspace', id: workspace.id })}>
-            <Pencil /> Rename workspace
-          </button>
-          <button onClick={() => open({ kind: 'create', item: 'workspace' })}>
-            <Plus /> New workspace
-          </button>
+          {(user.owner || user.roles[workspace.id] === 'admin') && (
+            <button onClick={() => open({ kind: 'rename', item: 'workspace', id: workspace.id })}>
+              <Settings /> Workspace settings
+            </button>
+          )}
+          {user.owner && (
+            <button onClick={() => open({ kind: 'create', item: 'workspace' })}>
+              <Plus /> New workspace
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -88,6 +96,9 @@ function WorkspaceMenu() {
 
 export function Header({ toggle, expanded }: { toggle: () => void; expanded: boolean }) {
   const { workspace, factory, paused, offline, command, open, busy, palette, notify } = useEditor()
+  const viewer = useViewer(workspace.id)
+  const { user } = useAuth()
+  const canPause = user.owner || user.roles[workspace.id] === 'admin'
   const canRun = workspace.boards.length > 0 || workspace.factories.some((f) => f.agents.length)
   async function pause() {
     const result = await command(workspace.id, { action: paused ? 'resume' : 'pause' })
@@ -107,14 +118,20 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
       {factory.id && (
         <>
           <span className="slash">/</span>
-          <button
-            className="factory-title"
-            onClick={() => open({ kind: 'rename', item: 'factory', id: factory.id })}
-            title="Rename factory"
-          >
-            <span>{factory.name}</span>
-            <Pencil />
-          </button>
+          {viewer ? (
+            <span className="factory-title">
+              <span>{factory.name}</span>
+            </span>
+          ) : (
+            <button
+              className="factory-title"
+              onClick={() => open({ kind: 'rename', item: 'factory', id: factory.id })}
+              title="Rename factory"
+            >
+              <span>{factory.name}</span>
+              <Pencil />
+            </button>
+          )}
         </>
       )}
       <div className="header-end">
@@ -124,17 +141,24 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
         <div className="pause">
           <span className={'lamp ' + (offline ? 'offline' : paused ? 'paused' : '')} />
           <span role="status">{offline ? 'Offline' : paused ? 'Paused' : 'Live'}</span>
-          <Icon
-            label={paused ? 'Resume workspace' : 'Pause workspace'}
-            disabled={busy || !!offline}
-            onClick={pause}
-          >
-            {paused ? <Play /> : <Pause />}
-          </Icon>
+          {canPause && (
+            <Icon
+              label={paused ? 'Resume workspace' : 'Pause workspace'}
+              disabled={busy || !!offline}
+              onClick={pause}
+            >
+              {paused ? <Play /> : <Pause />}
+            </Icon>
+          )}
         </div>
-        <button className="primary" disabled={!!offline || !canRun} onClick={() => open({ kind: 'run' })}>
-          <Plus /> New task
-        </button>
+        {viewer ? (
+          <span className="viewer-badge">Read only</span>
+        ) : (
+          <button className="primary" disabled={!!offline || !canRun} onClick={() => open({ kind: 'run' })}>
+            <Plus /> New task
+          </button>
+        )}
+        <AccountMenu />
       </div>
     </header>
   )
@@ -142,6 +166,7 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
 
 export function Sidebar({ hide }: { hide: () => void }) {
   const { workspace, factory, panel, open, graph, switchFactory, palette, tasks, panTo } = useEditor()
+  const viewer = useViewer(workspace.id)
   const reviews = tasks.filter(needsAttention)
   return (
     <nav className="sidebar" aria-label="Workspace">
@@ -172,9 +197,11 @@ export function Sidebar({ hide }: { hide: () => void }) {
       <div className="sidebar-scroll">
         <div className="group-title">
           <h2>Factories</h2>
-          <Icon label="New factory" onClick={() => open({ kind: 'create', item: 'factory' })}>
-            <Plus />
-          </Icon>
+          {!viewer && (
+            <Icon label="New factory" onClick={() => open({ kind: 'create', item: 'factory' })}>
+              <Plus />
+            </Icon>
+          )}
         </div>
         {workspace.factories.map((f) => (
           <button
@@ -189,13 +216,15 @@ export function Sidebar({ hide }: { hide: () => void }) {
         ))}
         <div className="group-title">
           <h2>Workspace boards</h2>
-          <Icon
-            label="New board"
-            disabled={!factory.id}
-            onClick={() => open({ kind: 'create', item: 'board' })}
-          >
-            <Plus />
-          </Icon>
+          {!viewer && (
+            <Icon
+              label="New board"
+              disabled={!factory.id}
+              onClick={() => open({ kind: 'create', item: 'board' })}
+            >
+              <Plus />
+            </Icon>
+          )}
         </div>
         {workspace.boards.map((b) => {
           const count = tasks.filter(
@@ -223,9 +252,11 @@ export function Sidebar({ hide }: { hide: () => void }) {
           <>
             <div className="group-title">
               <h2>Agents</h2>
-              <Icon label="New agent" onClick={() => open({ kind: 'create', item: 'agent' })}>
-                <Plus />
-              </Icon>
+              {!viewer && (
+                <Icon label="New agent" onClick={() => open({ kind: 'create', item: 'agent' })}>
+                  <Plus />
+                </Icon>
+              )}
             </div>
             {factory.agents.map((a) => (
               <button
@@ -268,6 +299,8 @@ export function Sidebar({ hide }: { hide: () => void }) {
 
 export function Palette({ close }: { close: () => void }) {
   const { workspace, factory, open, switchFactory, setTool } = useEditor()
+  const { user } = useAuth()
+  const viewer = useViewer(workspace.id)
   const dialog = useRef<HTMLDialogElement>(null)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -281,19 +314,29 @@ export function Palette({ close }: { close: () => void }) {
   }, [active, query])
   type Item = [string, LucideIcon, () => void]
   const items: Item[] = []
-  if (workspace.boards.length || workspace.factories.some((f) => f.agents.length))
+  if (!viewer && (workspace.boards.length || workspace.factories.some((f) => f.agents.length)))
     items.push(['New task', Plus, () => open({ kind: 'run' })])
-  if (factory.id)
+  if (!viewer && factory.id)
     items.push(
       ['Add board', Hash, () => open({ kind: 'create', item: 'board' })],
       ['Add agent', Bot, () => open({ kind: 'create', item: 'agent' })],
       ['Place sticky note', StickyNote, () => setTool('note')],
       ['Draw on canvas', Pencil, () => setTool('pen')],
     )
+  if (!viewer) items.push(['New factory', Factory, () => open({ kind: 'create', item: 'factory' })])
+  if (user.owner) items.push(['New workspace', Layers, () => open({ kind: 'create', item: 'workspace' })])
+  if (user.owner || user.roles[workspace.id] === 'admin')
+    items.push([
+      'Workspace settings',
+      Settings,
+      () => open({ kind: 'rename', item: 'workspace', id: workspace.id }),
+    ])
   items.push(
-    ['New factory', Factory, () => open({ kind: 'create', item: 'factory' })],
-    ['New workspace', Layers, () => open({ kind: 'create', item: 'workspace' })],
-    ['Workspace definition and schema', FileJson, () => open({ kind: 'definition' })],
+    [
+      viewer ? 'Workspace definition' : 'Workspace definition and schema',
+      FileJson,
+      () => open({ kind: 'definition' }),
+    ],
     ['Check workspace', Stethoscope, () => open({ kind: 'doctor' })],
     ['Activity', Activity, () => open({ kind: 'activity' })],
     ['Quick start', CircleHelp, () => open({ kind: 'help' })],
@@ -301,8 +344,12 @@ export function Palette({ close }: { close: () => void }) {
   for (const f of workspace.factories) {
     items.push(['Open ' + f.name, Factory, () => switchFactory(f.id)])
     for (const a of f.agents) {
-      items.push(['Edit ' + a.name, Bot, () => switchFactory(f.id, { kind: 'agent', id: a.id })])
-      items.push(['Run ' + a.name, Play, () => open({ kind: 'run', agent: a.id })])
+      items.push([
+        (viewer ? 'View ' : 'Edit ') + a.name,
+        Bot,
+        () => switchFactory(f.id, { kind: 'agent', id: a.id }),
+      ])
+      if (!viewer) items.push(['Run ' + a.name, Play, () => open({ kind: 'run', agent: a.id })])
     }
   }
   for (const b of workspace.boards)
@@ -311,7 +358,7 @@ export function Palette({ close }: { close: () => void }) {
   const create = /^(?:new|add|create) (board|channel|agent|factory|workspace|task) (.+)$/i.exec(
     query.trim(),
   )
-  if (create) {
+  if (create && !viewer) {
     const item = create[1].toLowerCase()
     const name = create[2].trim()
     if ((item === 'board' || item === 'channel') && factory.id)
@@ -326,7 +373,7 @@ export function Palette({ close }: { close: () => void }) {
         Bot,
         () => open({ kind: 'create', item: 'agent', name }),
       ])
-    if (item === 'factory' || item === 'workspace')
+    if (item === 'factory' || (item === 'workspace' && user.owner))
       filtered.unshift([
         'New ' + item + ' “' + name + '”',
         Layers,
@@ -355,7 +402,9 @@ export function Palette({ close }: { close: () => void }) {
           <Search />
           <input
             type="text"
-            placeholder="Find a command or type “Add board drafts”"
+            placeholder={
+              viewer ? 'Find a board, agent or factory' : 'Find a command or type “Add board drafts”'
+            }
             autoFocus
             role="combobox"
             aria-label="Search commands"

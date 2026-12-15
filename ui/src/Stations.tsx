@@ -1,3 +1,4 @@
+import { useViewer } from './Auth'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { ArrowUpRight, Clock3, Hash, Inbox, Pause, Play, Plus, ShieldCheck, Webhook } from 'lucide-react'
 import type { Agent, Board, Task, Trigger } from './api'
@@ -29,6 +30,7 @@ export function needsAttention(task: Task) {
 
 function BoardCard({ board }: { board: Board }) {
   const { workspace, factory, tasks, panel, open, switchFactory } = useEditor()
+  const viewer = useViewer(workspace.id)
   const shared = peers(workspace, board.id, factory.id)
   const queue = tasks.filter((t) => t.board === board.id)
   const active = queue.filter((t) => !['completed', 'rejected'].includes(t.status))
@@ -48,16 +50,18 @@ function BoardCard({ board }: { board: Board }) {
         >
           {board.name}
         </button>
-        <Icon
-          label={'New task in ' + board.name}
-          className="nodrag"
-          onClick={(e) => {
-            e.stopPropagation()
-            open({ kind: 'run', board: board.id })
-          }}
-        >
-          <Plus />
-        </Icon>
+        {!viewer && (
+          <Icon
+            label={'New task in ' + board.name}
+            className="nodrag"
+            onClick={(e) => {
+              e.stopPropagation()
+              open({ kind: 'run', board: board.id })
+            }}
+          >
+            <Plus />
+          </Icon>
+        )}
       </div>
       {preview ? (
         <>
@@ -158,6 +162,7 @@ function TriggerTags({ owner, triggers }: { owner: TriggerOwner; triggers?: Trig
 
 function TriggerBadge({ t, owner }: { t: Trigger; owner: TriggerOwner }) {
   const { snapshot, workspace, open } = useEditor()
+  const viewer = useViewer(workspace.id)
   const next = snapshot.schedules.find(
     (entry) => entry.workspace === workspace.id && entry.trigger === t.id,
   )?.next
@@ -171,7 +176,11 @@ function TriggerBadge({ t, owner }: { t: Trigger; owner: TriggerOwner }) {
     <button
       type="button"
       aria-label={
-        'Edit ' + t.kind + ' trigger ' + t.id + (t.kind === 'schedule' ? ' · ' + scheduleLabel(t.cron) : '')
+        (viewer ? 'View ' : 'Edit ') +
+        t.kind +
+        ' trigger ' +
+        t.id +
+        (t.kind === 'schedule' ? ' · ' + scheduleLabel(t.cron) : '')
       }
       onClick={(e) => {
         e.stopPropagation()
@@ -188,7 +197,8 @@ function TriggerBadge({ t, owner }: { t: Trigger; owner: TriggerOwner }) {
 }
 
 function AgentDisc({ agent }: { agent: Agent }) {
-  const { panel, tasks, open, paused } = useEditor()
+  const { panel, tasks, open, paused, workspace } = useEditor()
+  const viewer = useViewer(workspace.id)
   const work = tasks.filter((t) => t.agent === agent.id)
   const attention = work.find(needsAttention)
   const running = work.some((t) => t.status === 'running')
@@ -206,17 +216,19 @@ function AgentDisc({ agent }: { agent: Agent }) {
       <div className="orb">
         <Robot seed={agent.id} />
       </div>
-      <Icon
-        className="play-agent nodrag"
-        label={'Run ' + agent.name + ' once'}
-        disabled={!agent.enabled || paused}
-        onClick={(e) => {
-          e.stopPropagation()
-          open({ kind: 'run', agent: agent.id, input: schedule?.task })
-        }}
-      >
-        <Play fill="currentColor" />
-      </Icon>
+      {!viewer && (
+        <Icon
+          className="play-agent nodrag"
+          label={'Run ' + agent.name + ' once'}
+          disabled={!agent.enabled || paused}
+          onClick={(e) => {
+            e.stopPropagation()
+            open({ kind: 'run', agent: agent.id, input: schedule?.task })
+          }}
+        >
+          <Play fill="currentColor" />
+        </Icon>
+      )}
       <div className="agent-name">
         <button
           className="node-title"

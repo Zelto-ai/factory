@@ -1,6 +1,8 @@
 //! Local control plane. Publish only an individual signed hook via a reverse proxy.
+mod accounts;
+use accounts::Accounts;
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     body::Bytes,
     extract::{DefaultBodyLimit, Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode, header},
@@ -21,8 +23,18 @@ type ApiError = (StatusCode, Json<Value>);
 fn bad(error: String) -> ApiError {
     (StatusCode::BAD_REQUEST, Json(json!({"error":error})))
 }
-async fn state(State(app): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
-    state_response(&app, &headers, now())
+async fn state(
+    State(app): State<Shared>,
+    Extension(accounts): Extension<Accounts>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let user = accounts.require(&headers)?;
+    if user.owner {
+        return state_response(&app, &headers, now());
+    }
+    let mut body = app.state().map_err(bad)?;
+    Service::filter_state(&user, &mut body);
+    Ok(Json(body).into_response())
 }
 
 fn state_response(app: &Service, headers: &HeaderMap, at: i64) -> Result<Response, ApiError> {
@@ -49,10 +61,19 @@ fn state_response(app: &Service, headers: &HeaderMap, at: i64) -> Result<Respons
 }
 async fn command(
     State(app): State<Shared>,
+    Extension(accounts): Extension<Accounts>,
+    headers: HeaderMap,
     body: Result<Json<Action>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
+    let user = accounts.require(&headers)?;
     let Json(action) = body.map_err(|e| (e.status(), Json(json!({"error":e.body_text()}))))?;
-    app.execute(action).map(Json).map_err(bad)
+    app.execute_as(&user, action).map(Json).map_err(|e| {
+        if e.starts_with("Forbidden") {
+            (StatusCode::FORBIDDEN, Json(json!({"error":e})))
+        } else {
+            bad(e)
+        }
+    })
 }
 async fn hook(
     State(app): State<Shared>,
@@ -117,7 +138,7 @@ async fn local(State(port): State<u16>, req: axum::extract::Request, next: Next)
     res
 }
 
-fn router(app: Shared, port: u16) -> Router {
+fn router(app: Shared, port: u16, accounts: Accounts) -> Router {
     let api = Router::new()
         .route("/", get(crate::editor::file))
         .route("/fonts.txt", get(crate::editor::file))
@@ -131,9 +152,16 @@ fn router(app: Shared, port: u16) -> Router {
             }),
         )
         .route("/assets/{name}", get(crate::editor::file))
+        .route(
+            "/api/v1/session",
+            get(accounts::session)
+                .post(accounts::authenticate)
+                .layer(DefaultBodyLimit::max(8192)),
+        )
         .route("/api/v1/state", get(state))
         .route("/api/v1/command", post(command))
         .layer(DefaultBodyLimit::max(12 * 1024 * 1024))
+        .layer(Extension(accounts))
         .layer(middleware::from_fn_with_state(port, local));
     let hooks = Router::new()
         .route("/hooks/{workspace}/{trigger}", post(hook))
@@ -170,18 +198,24 @@ async fn scheduler(app: Shared) {
     }
 }
 
-pub async fn serve(service: Service, port: u16, workers: u8) -> Result<(), String> {
+pub async fn serve(
+    service: Service,
+    port: u16,
+    workers: u8,
+    local_no_auth: bool,
+) -> Result<(), String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|e| format!("Could not bind port {port}: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let accounts = Accounts::new(&service, port, local_no_auth)?;
     let app = Arc::new(service);
     for _ in 0..workers {
         tokio::spawn(worker(app.clone()));
     }
     tokio::spawn(scheduler(app.clone()));
     eprintln!("Factory is ready at http://127.0.0.1:{port}");
-    axum::serve(listener, router(app, port))
+    axum::serve(listener, router(app, port, accounts))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

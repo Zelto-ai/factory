@@ -1,8 +1,9 @@
 //! All operator actions enter here, including those issued over stdio.
+mod access;
 mod doctor;
 use crate::{
     engine::Sessions,
-    model::{Config, MAX_BYTES, render},
+    model::{Config, MAX_BYTES, Workspace, render},
     runtime::Runtime,
     session, triggers,
 };
@@ -33,10 +34,13 @@ impl Template {
         }
     }
 
-    fn report(self) -> Result<Value, String> {
-        let config = Config::parse(self.definition())?;
+    pub fn workspace(self) -> Result<Workspace, String> {
         // Config::validate requires at least one workspace.
-        Ok(json!({"workspace": config.workspaces[0]}))
+        Ok(Config::parse(self.definition())?.workspaces.remove(0))
+    }
+
+    fn report(self) -> Result<Value, String> {
+        Ok(json!({"workspace": self.workspace()?}))
     }
 }
 
@@ -46,6 +50,27 @@ pub enum Action {
     State,
     Template {
         template: Template,
+    },
+    Members {
+        workspace: String,
+    },
+    Invite {
+        workspace: String,
+        email: String,
+        role: String,
+    },
+    Revoke {
+        workspace: String,
+        id: String,
+    },
+    SetRole {
+        workspace: String,
+        id: String,
+        role: String,
+    },
+    RemoveMember {
+        workspace: String,
+        id: String,
     },
     Doctor {
         workspace: String,
@@ -180,11 +205,11 @@ impl Service {
             return Err("Factory definition exceeds 4 MiB.".into());
         }
         // Serialize read / compare / rename across server and CLI processes.
-        let lock = fs::File::create(self.directory.join("edit.lock")).map_err(err)?;
-        lock.lock().map_err(err)?;
+        let _lock = self.edit_lock()?;
         if json!(self.config()?) != json!(base) {
             return Err("Factory changed on disk. Reload before saving.".into());
         }
+        self.check_workspace_ids(&base, &config)?;
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap()).map_err(err)?;
         file.write_all(data.as_bytes()).map_err(err)?;
         file.as_file()
@@ -260,6 +285,31 @@ impl Service {
         match action {
             State => self.state(),
             Template { template } => template.report(),
+            Members { workspace } => self.membership(&workspace, |auth| auth.members(&workspace)),
+            Invite {
+                workspace,
+                email,
+                role,
+            } => self.membership(&workspace, |auth| {
+                let token = auth.invite(&workspace, &email, &role)?;
+                Ok(json!({"token":token}))
+            }),
+            Revoke { workspace, id } => self.membership(&workspace, |auth| {
+                auth.revoke(&workspace, &id)?;
+                Ok(json!({"ok":true}))
+            }),
+            SetRole {
+                workspace,
+                id,
+                role,
+            } => self.membership(&workspace, |auth| {
+                auth.set_role(&workspace, &id, &role)?;
+                Ok(json!({"ok":true}))
+            }),
+            RemoveMember { workspace, id } => self.membership(&workspace, |auth| {
+                auth.remove(&workspace, &id)?;
+                Ok(json!({"ok":true}))
+            }),
             Doctor { workspace } => self.doctor(self.config()?.workspace(&workspace)?),
             Schema => Ok(json!(schemars::schema_for!(Config))),
             Validate { config } => {

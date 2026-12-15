@@ -28,7 +28,7 @@ try {
             secret_env: FACTORY_HOOK_INBOX_SLACK
             enabled: true`));
   run("pause", "-w", "studio");
-  server = spawn(bin, ["serve", "--port", "0"], options);
+  server = spawn(bin, ["serve", "--local-no-auth", "--port", "0"], options);
   const signal = AbortSignal.timeout(15000);
   const [ready] = await once(createInterface({ input: server.stderr }), "line", { signal });
   assert.match(ready, /^Factory is ready at /);

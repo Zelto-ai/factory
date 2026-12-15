@@ -29,7 +29,7 @@ def check(binary, duration):
         slots = set()
         round_id = 0
         while True:
-            with subprocess.Popen([binary, 'serve', '--port', '0'], cwd=directory, env=env,
+            with subprocess.Popen([binary, 'serve', '--local-no-auth', '--port', '0'], cwd=directory, env=env,
                                   stderr=subprocess.PIPE, text=True) as server:
                 try:
                     message = server.stderr.readline().strip()

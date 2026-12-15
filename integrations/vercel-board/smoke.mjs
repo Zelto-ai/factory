@@ -43,7 +43,7 @@ async function waitFor(read) {
 
 try {
   await copyFile(join(root, "examples/support/factory.yaml"), join(cwd, "factory.yaml"));
-  const server = start(binary, ["serve", "--port", "0"], ["ignore", "inherit", "pipe"]);
+  const server = start(binary, ["serve", "--local-no-auth", "--port", "0"], ["ignore", "inherit", "pipe"]);
   const lines = createInterface({ input: server.stderr, signal });
   let port;
   lines.on("line", (line) => {

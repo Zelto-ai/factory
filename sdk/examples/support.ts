@@ -7,6 +7,7 @@ export async function support(client: Factory) {
   await client.createWorkspace({
     id,
     name: "SDK support demo",
+    logo: "gate",
     boards: [
       { id: "inbox", name: "Support inbox" },
       { id: "specs", name: "Approved specs" },

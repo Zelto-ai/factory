@@ -47,18 +47,23 @@ def check(exe, cwd, env, read_only):
             report = call("doctor", workspace="studio")
             assert report["workspace"] == "studio" and report["checks"]
             assert all(check["level"] == "ok" for check in report["checks"])
+            assert not call("members", workspace="studio")["invites"]
             if read_only:
-                assert len(tools) == 7
+                assert len(tools) == 8
                 attack = {"name": "factory_state", "arguments": {"action": "pause", "workspace": "studio"}}
                 rpc("tools/call", attack)
                 assert "error" in rpc("tools/call", {"name": "factory_pause", "arguments": {"workspace": "studio"}})
                 assert not call("state")["paused"]
-                print("Read-only MCP  →  7 tools, writes blocked", flush=True)
+                print("Read-only MCP  →  8 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 17
+            assert len(tools) == 22
+            attempted = rpc("tools/call", {"name": "factory_invite", "arguments": {
+                "workspace": "studio", "email": "qa@example.org", "role": "viewer"}})
+            assert attempted["result"]["isError"]  # owner setup is required first
+            assert not call("members", workspace="studio")["invites"]
             config = copy.deepcopy(base)
             config["workspaces"].append({
-                "id": "qa", "name": "QA", "boards": [{"id": "issues", "name": "Issues"}],
+                "id": "qa", "name": "QA", "logo": "orbit", "boards": [{"id": "issues", "name": "Issues"}],
                 "factories": [{"id": "triage", "name": "Triage", "agents": [{
                     "id": "scout", "name": "Scout", "watches": ["issues"],
                     "instructions": "Reproduce {{input}}", "approval": True,
@@ -66,6 +71,7 @@ def check(exe, cwd, env, read_only):
             })
             assert call("validate", config=config)["valid"]
             call("save", config=config, base=base)
+            assert call("state")["config"]["workspaces"][-1]["logo"] == "orbit"
             print("Factory MCP    →  validated and saved the QA workspace", flush=True)
             result = call("simulate", workspace="qa", agent="scout", input="the blank CSV")
             assert result["output"] == "Reproduce the blank CSV"

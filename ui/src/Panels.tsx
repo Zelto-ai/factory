@@ -1,3 +1,5 @@
+import { useViewer } from './Auth'
+import type { Agent, Trigger } from './api'
 import { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
@@ -18,8 +20,7 @@ import { Diagnostics } from './Diagnostics'
 import { DefinitionPanel } from './DefinitionPanel'
 import { AgentPanel } from './AgentPanel'
 import { BoardTriggers } from './BoardTriggers'
-import { request, type Board, type Factory, type Named, type Template, type Workspace } from './api'
-import { describe } from './store'
+import type { Board, Factory, Named } from './api'
 import { Icon, Inspector, Submit } from './controls'
 import { shortcut, useEditor, type Panel } from './editor'
 import {
@@ -34,7 +35,7 @@ import {
   type Annotation,
   type Wire,
 } from './graph'
-import { stationName } from './Stations'
+import { scheduleLabel, stationName } from './Stations'
 import { ActivityPanel, BoardTasks, RunPanel, TaskPanel } from './Tasks'
 
 const items = { board: Hash, factory: FactoryIcon, agent: Bot, workspace: Layers }
@@ -57,45 +58,20 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   const id = panel.kind === 'rename' ? panel.id : (newId ?? uniqueId(name, list, panel.item))
   const title = (panel.kind === 'create' ? 'New ' : 'Rename ') + panel.item
   const available = workspace.boards.filter((b) => !graph.nodes.has(boardKey(b.id)))
-  const [template, setTemplate] = useState<Template | 'blank'>('blank')
-  const [starter, setStarter] = useState<Workspace>()
-  const [error, setError] = useState('')
-  const edited = name !== initial || newId !== undefined || template !== 'blank'
-  useEffect(() => {
-    if (template === 'blank') return
-    const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
-    request<{ workspace: Workspace }>({ action: 'template', template }, signal)
-      .then(({ workspace }) => {
-        if (!controller.signal.aborted) setStarter(workspace)
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted) setError(describe(reason))
-      })
-    return () => controller.abort()
-  }, [template])
-  const unavailable = template !== 'blank' && !starter
+  const edited = name !== initial || newId !== undefined
   useEffect(() => {
     dirty(edited)
     return () => dirty(false)
   }, [dirty, edited])
   async function submit(existing?: Board) {
-    if (unavailable) return
+    if (panel.item === 'workspace') return
     const point = panel.kind === 'create' && panel.at ? panel.at : nextPosition()
     const label = name.trim()
     const item = panel.item
-    const ok = await change((f, ws, config) => {
+    const ok = await change((f, ws) => {
       if (panel.kind === 'rename') {
-        const target =
-          panel.item === 'workspace'
-            ? ws
-            : panel.item === 'factory'
-              ? f
-              : ws.boards.find((b) => b.id === panel.id)
+        const target = panel.item === 'factory' ? f : ws.boards.find((b) => b.id === panel.id)
         if (target) target.name = label
-      } else if (item === 'workspace') {
-        const source = starter ?? { boards: [], factories: [newFactory('main', 'Main')] }
-        config.workspaces.push({ ...source, id, name: label })
       } else if (item === 'factory') {
         ws.factories.push(newFactory(id, label))
       } else if (item === 'board') {
@@ -122,7 +98,6 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
     if (!ok) return
     dirty(false)
     if (panel.kind === 'rename') open(panel.item === 'board' ? { kind: 'board', id } : undefined)
-    else if (item === 'workspace') navigate(id, starter?.factories[0]?.id ?? 'main')
     else if (item === 'factory') navigate(workspace.id, id)
     else {
       const key = existing?.id || id
@@ -158,39 +133,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
               <small>Use lowercase letters, numbers, underscores and hyphens.</small>
             </label>
           )}
-          {panel.kind === 'create' && panel.item === 'workspace' && (
-            <>
-              <label>
-                Start with
-                <select
-                  value={template}
-                  onChange={(e) => {
-                    setStarter(undefined)
-                    setError('')
-                    setTemplate(e.target.value as Template | 'blank')
-                  }}
-                >
-                  <option value="blank">Blank</option>
-                  <option value="content">Content</option>
-                  <option value="support">Support</option>
-                </select>
-              </label>
-              {error ? (
-                <div role="alert" className="error">
-                  {error}
-                </div>
-              ) : (
-                <p role="status">
-                  {template === 'blank'
-                    ? 'One empty factory. Add your own boards and agents.'
-                    : starter
-                      ? starter.factories.map((f) => f.name).join(' → ')
-                      : 'Loading starter…'}
-                </p>
-              )}
-            </>
-          )}
-          <Submit disabled={!name.trim() || name === initial || unavailable}>
+          <Submit disabled={!name.trim() || name === initial}>
             {panel.kind === 'create' ? 'Create ' + panel.item : 'Save name'}
           </Submit>
         </section>
@@ -212,8 +155,82 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   )
 }
 
+function TriggerSummary({ triggers = [], selected }: { triggers?: Trigger[]; selected?: string }) {
+  if (!triggers.length)
+    return (
+      <section>
+        <p>No triggers configured.</p>
+      </section>
+    )
+  return (
+    <>
+      {triggers.map((trigger) => (
+        <section key={trigger.id}>
+          <details open={selected === trigger.id || triggers.length === 1}>
+            <summary>
+              {trigger.id} · {trigger.enabled ? 'Enabled' : 'Paused'}
+            </summary>
+            <p>
+              {trigger.kind === 'schedule'
+                ? scheduleLabel(trigger.cron) + ' · ' + trigger.timezone
+                : trigger.kind === 'slack'
+                  ? 'Slack · ' + trigger.channel
+                  : 'Webhook'}
+            </p>
+            {trigger.task && <pre>{trigger.task}</pre>}
+          </details>
+        </section>
+      ))}
+    </>
+  )
+}
+
+function AgentSummary({ agent, trigger }: { agent: Agent; trigger?: string }) {
+  const { workspace, open } = useEditor()
+  return (
+    <Inspector title={agent.name} icon={<Bot />}>
+      <section>
+        <p>
+          {agent.provider} · {agent.enabled ? 'Enabled' : 'Paused'} ·{' '}
+          {agent.approval ? 'Human review' : 'Automatic'}
+        </p>
+        {agent.instructions && (
+          <div>
+            <h3>Instructions</h3>
+            <pre>{agent.instructions}</pre>
+          </div>
+        )}
+      </section>
+      {(['watches', 'outputs'] as const).map(
+        (key) =>
+          agent[key].length > 0 && (
+            <section key={key}>
+              <h3>{key === 'watches' ? 'Watches' : 'Sends work to'}</h3>
+              {agent[key].map((id) => (
+                <button className="resource" key={id} onClick={() => open({ kind: 'board', id })}>
+                  <Hash />
+                  {workspace.boards.find((board) => board.id === id)?.name || id}
+                  <ArrowUpRight />
+                </button>
+              ))}
+            </section>
+          ),
+      )}
+      {agent.triggers.length > 0 && (
+        <>
+          <section>
+            <h3>Triggers</h3>
+          </section>
+          <TriggerSummary triggers={agent.triggers} selected={trigger} />
+        </>
+      )}
+    </Inspector>
+  )
+}
+
 function BoardPanel({ board, trigger }: { board: Board; trigger?: string }) {
   const { workspace, factory, open, graph, change, nextPosition, switchFactory, panTo } = useEditor()
+  const viewer = useViewer(workspace.id)
   const key = boardKey(board.id)
   const visible = graph.nodes.has(key)
   const shared = peers(workspace, board.id, factory.id)
@@ -238,9 +255,11 @@ function BoardPanel({ board, trigger }: { board: Board; trigger?: string }) {
       title={board.name}
       icon={<Hash />}
       actions={
-        <Icon label="Rename board" onClick={() => open({ kind: 'rename', item: 'board', id: board.id })}>
-          <Pencil />
-        </Icon>
+        !viewer && (
+          <Icon label="Rename board" onClick={() => open({ kind: 'rename', item: 'board', id: board.id })}>
+            <Pencil />
+          </Icon>
+        )
       }
     >
       <div className="tabs">
@@ -261,10 +280,14 @@ function BoardPanel({ board, trigger }: { board: Board; trigger?: string }) {
         </button>
       </div>
       {trigger !== undefined ? (
-        <BoardTriggers board={board} initial={trigger} />
+        viewer ? (
+          <TriggerSummary triggers={board.triggers} selected={trigger} />
+        ) : (
+          <BoardTriggers board={board} initial={trigger} />
+        )
       ) : (
         <>
-          {!visible && factory.id && (
+          {!viewer && !visible && factory.id && (
             <section>
               <button className="secondary" onClick={toggle}>
                 <Plus />
@@ -289,7 +312,7 @@ function BoardPanel({ board, trigger }: { board: Board; trigger?: string }) {
               ))}
             </section>
           )}
-          {visible && (
+          {!viewer && visible && (
             <section>
               <button className="danger subtle" onClick={toggle}>
                 <Trash2 /> Remove from canvas
@@ -303,7 +326,8 @@ function BoardPanel({ board, trigger }: { board: Board; trigger?: string }) {
 }
 
 function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation' }> }) {
-  const { graph, snapshot, change, open, dirty } = useEditor()
+  const { graph, snapshot, change, open, dirty, workspace } = useEditor()
+  const viewer = useViewer(workspace.id)
   const [base] = useState(snapshot.config)
   const station = graph.nodes.get(annotationKey(panel.id ?? ''))
   const current = station?.type === 'annotation' ? station.annotation : undefined
@@ -314,6 +338,15 @@ function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation'
     dirty(text !== initial)
     return () => dirty(false)
   }, [text, initial, dirty])
+  if (viewer)
+    return (
+      <Inspector
+        title={type === 'pen' ? 'Drawing' : type === 'text' ? 'Text' : 'Sticky note'}
+        icon={<StickyNote />}
+      >
+        <section>{type === 'pen' ? <p>Freehand drawing on the canvas.</p> : <pre>{initial}</pre>}</section>
+      </Inspector>
+    )
   async function save(remove = false) {
     const ok = await change((f) => {
       if (current && remove) removeStation(f, annotationKey(current.id))
@@ -371,7 +404,8 @@ function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation'
 }
 
 function WirePanel({ wire }: { wire: Wire }) {
-  const { graph, change, open } = useEditor()
+  const { graph, change, open, workspace } = useEditor()
+  const viewer = useViewer(workspace.id)
   const from = graph.nodes.get(wire.from),
     to = graph.nodes.get(wire.to)
   if (!from || !to) return null
@@ -396,16 +430,36 @@ function WirePanel({ wire }: { wire: Wire }) {
             ? 'Each completed task creates a new task on this board.'
             : 'The agent can claim tasks from this board.'}
         </p>
-        <button className="danger subtle" onClick={remove}>
-          <Unplug />
-          Disconnect
-        </button>
+        {!viewer && (
+          <button className="danger subtle" onClick={remove}>
+            <Unplug />
+            Disconnect
+          </button>
+        )}
       </section>
     </Inspector>
   )
 }
 
 function HelpPanel() {
+  const { workspace } = useEditor()
+  if (useViewer(workspace.id))
+    return (
+      <Inspector title="Quick start" icon={<CircleHelp />}>
+        <section>
+          <h3>Explore this workspace</h3>
+          <p>
+            You have read-only access. Select a board to browse its tasks or an agent to see its
+            instructions and connections.
+          </p>
+          <p>
+            Open Activity to search across factories. Follow Handoffs in a task to see where the work went
+            next.
+          </p>
+          <p>Use {shortcut} K to search commands, F to fit the canvas, and Escape to close a panel.</p>
+        </section>
+      </Inspector>
+    )
   return (
     <Inspector title="Quick start" icon={<CircleHelp />}>
       <section className="help">
@@ -465,6 +519,9 @@ function HelpPanel() {
 
 export function Panels({ panel }: { panel: Panel }) {
   const { factory, workspace, tasks } = useEditor()
+  const viewer = useViewer(workspace.id)
+  if (viewer && (panel.kind === 'run' || panel.kind === 'rename' || panel.kind === 'create'))
+    return <HelpPanel />
   switch (panel.kind) {
     case 'create':
     case 'rename':
@@ -476,6 +533,14 @@ export function Panels({ panel }: { panel: Panel }) {
     case 'doctor':
       return <Diagnostics />
     case 'definition':
+      if (viewer)
+        return (
+          <Inspector title="Workspace definition" icon={<Layers />}>
+            <section>
+              <pre>{JSON.stringify(workspace, null, 2)}</pre>
+            </section>
+          </Inspector>
+        )
       return <DefinitionPanel />
     case 'wire':
       return <WirePanel wire={panel.wire} />
@@ -490,6 +555,7 @@ export function Panels({ panel }: { panel: Panel }) {
     }
     case 'agent': {
       const agent = factory.agents.find((a) => a.id === panel.id)
+      if (agent && viewer) return <AgentSummary agent={agent} trigger={panel.trigger} />
       if (agent) return <AgentPanel agent={agent} trigger={panel.trigger} />
       break
     }

@@ -9,6 +9,7 @@ export interface Config {
   workspaces: Workspace[]
 }
 export interface Workspace extends Named {
+  logo?: string
   boards: Board[]
   factories: Factory[]
 }
@@ -87,6 +88,10 @@ export type Work =
 
 export type Template = 'content' | 'support'
 type Command =
+  | { action: 'members'; workspace: string }
+  | { action: 'invite'; workspace: string; email: string; role: string }
+  | { action: 'set_role'; workspace: string; id: string; role: string }
+  | { action: 'revoke' | 'remove_member'; workspace: string; id: string }
   | { action: 'template'; template: Template }
   | { action: 'schema' }
   | { action: 'validate'; config: Config }
@@ -115,6 +120,7 @@ export async function requestState(etag: string | null) {
 }
 
 async function decode<T>(response: Response): Promise<T> {
+  if (response.status === 401) window.dispatchEvent(new Event('factory:unauthorized'))
   if (!response.ok) {
     const message = await response.text()
     let detail

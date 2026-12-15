@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { request, type Config, type Snapshot, type Work } from './api'
+import { request, requestState, type Config, type Snapshot, type Work } from './api'
 
 function fingerprint(config: Config) {
   // Serde may reorder metadata. Ignore object key order for undo snapshots.
@@ -22,6 +22,7 @@ export function useFactory() {
   const [busy, setBusy] = useState(false)
   const inflight = useRef(false)
   const serial = useRef(0)
+  const etag = useRef<string | null>(null)
   const past = useRef<Config[]>([])
   const future = useRef<Config[]>([])
   const expected = useRef<string | undefined>(undefined)
@@ -36,9 +37,17 @@ export function useFactory() {
   const refresh = useCallback(async () => {
     const id = ++serial.current
     try {
-      const next = await request<Snapshot>()
+      const response = await requestState(etag.current)
       if (id !== serial.current) return
+      if (!response) {
+        setOffline('')
+        return
+      }
+      const next = response.snapshot
       const revision = fingerprint(next.config)
+      // Associate validators only with accepted responses. A late pre-edit
+      // poll must never cause a newer post-edit snapshot to be skipped.
+      etag.current = response.etag
       // Undo must never overwrite edits from the CLI or another browser.
       if (expected.current !== revision) {
         past.current = []
@@ -47,7 +56,7 @@ export function useFactory() {
       }
       setSnapshot((old) => {
         if (!old || fingerprint(old.config) !== revision) return next
-        if (JSON.stringify(old) === JSON.stringify(next)) return old
+        if (!response.etag && JSON.stringify(old) === JSON.stringify(next)) return old
         return { ...next, config: old.config }
       })
       setOffline('')

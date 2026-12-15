@@ -6,7 +6,7 @@ import { needsAttention, Robot } from './Stations'
 
 // At phone widths, a fitted graph can be smaller than comfortable tap targets.
 // This companion list follows the graph order without changing saved positions.
-export function MobileOverview() {
+export function MobileOverview({ inert }: { inert: boolean }) {
   const { graph, open, tasks, workspace } = useEditor()
   const [expanded, setExpanded] = useState(true)
   const entries = [...graph.nodes]
@@ -14,7 +14,7 @@ export function MobileOverview() {
     .sort(([a], [b]) => graph.auto[a].x - graph.auto[b].x || graph.auto[a].y - graph.auto[b].y)
   if (!entries.length) return null
   return (
-    <div className="overview">
+    <div className="overview" inert={inert}>
       <button className="overview-head" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         Factory contents {expanded ? <ChevronDown /> : <ChevronUp />}
       </button>

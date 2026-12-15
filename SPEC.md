@@ -2,7 +2,7 @@
 
 See [factory.yaml](factory.yaml) for a complete sample. Run `factory schema` to generate JSON Schema from the Rust types. Run `factory validate` as well to check references, cron expressions and cycles.
 
-A definition contains `version: 1` and a nonempty list of `workspaces`. Each workspace contains an ID, a display name, boards and factories. Each board has an ID and name. Each factory has an ID, name, agents and optional JSON-compatible layout. Positions and annotations never control execution.
+A definition contains `version: 1` and a nonempty list of `workspaces`. Each workspace contains an ID, a display name, boards and factories. Each board has an ID, name and optional triggers. A board trigger places an unassigned task on the shared queue. An agent trigger assigns the task directly. Both use the same trigger schema and ID namespace. Each factory has an ID, name, agents and optional JSON-compatible layout. Positions and annotations never control execution.
 
 Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Workspace IDs are unique across the document. Within a workspace each resource kind has its own ID namespace. Agent and trigger IDs must be unique even across factories. Keep IDs stable across edits. Rename the display name to change what users see.
 

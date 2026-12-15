@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { DefinitionPanel } from './DefinitionPanel'
 import { AgentPanel } from './AgentPanel'
+import { BoardTriggers } from './BoardTriggers'
 import type { Board, Factory, Named } from './api'
 import { Icon, Inspector, Submit } from './controls'
 import { shortcut, useEditor, type Panel } from './editor'
@@ -158,7 +159,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   )
 }
 
-function BoardPanel({ board }: { board: Board }) {
+function BoardPanel({ board, trigger }: { board: Board; trigger?: string }) {
   const { workspace, factory, open, graph, change, nextPosition, switchFactory, panTo } = useEditor()
   const key = boardKey(board.id)
   const visible = graph.nodes.has(key)
@@ -189,37 +190,60 @@ function BoardPanel({ board }: { board: Board }) {
         </Icon>
       }
     >
-      {!visible && factory.id && (
-        <section>
-          <button className="secondary" onClick={toggle}>
-            <Plus />
-            Add to canvas
-          </button>
-        </section>
-      )}
-      <BoardTasks board={board.id} />
-      {shared.length > 0 && (
-        <section>
-          <h3>Shared with</h3>
-          {shared.map((peer) => (
-            <button
-              key={peer.id}
-              className="resource"
-              onClick={() => switchFactory(peer.id, { kind: 'board', id: board.id })}
-            >
-              <FactoryIcon />
-              {peer.name}
-              <ArrowUpRight />
-            </button>
-          ))}
-        </section>
-      )}
-      {visible && (
-        <section>
-          <button className="danger subtle" onClick={toggle}>
-            <Trash2 /> Remove from canvas
-          </button>
-        </section>
+      <div className="tabs">
+        <button
+          type="button"
+          aria-pressed={trigger === undefined}
+          onClick={() => open({ kind: 'board', id: board.id })}
+        >
+          Tasks
+        </button>
+        <button
+          type="button"
+          aria-pressed={trigger !== undefined}
+          onClick={() => open({ kind: 'board', id: board.id, trigger: trigger ?? '' })}
+        >
+          Triggers
+          {!!board.triggers?.length && <span>{board.triggers.length}</span>}
+        </button>
+      </div>
+      {trigger !== undefined ? (
+        <BoardTriggers board={board} initial={trigger} />
+      ) : (
+        <>
+          {!visible && factory.id && (
+            <section>
+              <button className="secondary" onClick={toggle}>
+                <Plus />
+                Add to canvas
+              </button>
+            </section>
+          )}
+          <BoardTasks board={board.id} />
+          {shared.length > 0 && (
+            <section>
+              <h3>Shared with</h3>
+              {shared.map((peer) => (
+                <button
+                  key={peer.id}
+                  className="resource"
+                  onClick={() => switchFactory(peer.id, { kind: 'board', id: board.id })}
+                >
+                  <FactoryIcon />
+                  {peer.name}
+                  <ArrowUpRight />
+                </button>
+              ))}
+            </section>
+          )}
+          {visible && (
+            <section>
+              <button className="danger subtle" onClick={toggle}>
+                <Trash2 /> Remove from canvas
+              </button>
+            </section>
+          )}
+        </>
       )}
     </Inspector>
   )
@@ -355,7 +379,10 @@ function HelpPanel() {
           Share a board by adding it to a second factory in the same workspace. One eligible agent claims
           each task. Use separate output boards for parallel work.
         </p>
-        <p>Open an agent’s Triggers tab to configure a schedule, webhook or Slack event.</p>
+        <p>
+          Open Triggers on a board or agent to configure a schedule, webhook or Slack event. A board trigger
+          feeds a shared queue. An agent trigger starts that agent directly.
+        </p>
         <p>
           Open Commands and type <b>Add board drafts</b>, <b>Add agent editor</b> or{' '}
           <b>New task Review changes</b> to start with the name filled in.
@@ -367,6 +394,8 @@ function HelpPanel() {
           ['B / A', 'Board / Agent'],
           ['N / T / P', 'Note / Text / Draw'],
           ['F', 'Fit canvas'],
+          ['Enter', 'Inspect focused item'],
+          ['Arrows', 'Move focused item'],
           [shortcut + ' Z', 'Undo'],
           [shortcut + ' ⇧ Z', 'Redo'],
           ['Esc', 'Close or cancel'],
@@ -411,7 +440,7 @@ export function Panels({ panel }: { panel: Panel }) {
     }
     case 'board': {
       const board = workspace.boards.find((b) => b.id === panel.id)
-      if (board) return <BoardPanel board={board} />
+      if (board) return <BoardPanel board={board} trigger={panel.trigger} />
       break
     }
   }

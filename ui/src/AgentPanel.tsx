@@ -71,7 +71,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       }
     >
       <form
-        className="agent-form"
+        className="settings-form"
         onSubmit={(e) => {
           e.preventDefault()
           void save()
@@ -195,7 +195,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
             initial={trigger}
             triggers={value.triggers}
             setTriggers={(triggers) => update({ triggers })}
-            agentId={agent.id}
+            owner={{ kind: 'agent', id: agent.id }}
           />
         </div>
         <footer>

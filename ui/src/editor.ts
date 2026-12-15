@@ -4,12 +4,13 @@ import type { Point, Wire, stations } from './graph'
 import type { useFactory } from './store'
 
 export type Tool = 'select' | 'pan' | 'agent' | 'board' | 'note' | 'text' | 'pen'
+export type TriggerOwner = { kind: 'board' | 'agent'; id: string }
 export type Panel =
   | { kind: 'create'; item: 'workspace' | 'factory' | 'board' | 'agent'; at?: Point; name?: string }
   | { kind: 'rename'; item: 'factory' | 'workspace' | 'board'; id: string }
   | { kind: 'annotation'; id?: string; type?: 'note' | 'text'; at?: Point }
-  | { kind: 'agent'; id: string; trigger?: string }
-  | { kind: 'board' | 'task'; id: string }
+  | (TriggerOwner & { trigger?: string })
+  | { kind: 'task'; id: string }
   | { kind: 'wire'; wire: Wire }
   | { kind: 'run'; agent?: string; board?: string; input?: string }
   | { kind: 'activity' | 'help' | 'definition' }

@@ -2,7 +2,7 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { ArrowUpRight, Clock3, Hash, Inbox, Pause, Play, Plus, ShieldCheck, Webhook } from 'lucide-react'
 import type { Agent, Board, Task, Trigger } from './api'
 import { statusText } from './api'
-import { useEditor } from './editor'
+import { useEditor, type TriggerOwner } from './editor'
 import { peers, type Annotation, type Station } from './graph'
 import { Icon } from './controls'
 
@@ -35,6 +35,7 @@ function BoardCard({ board }: { board: Board }) {
   return (
     <div className={'board-node' + (panel?.kind === 'board' && panel.id === board.id ? ' selected' : '')}>
       <Handles />
+      <TriggerTags owner={{ kind: 'board', id: board.id }} triggers={board.triggers} />
       <div className="board-top">
         <Hash />
         <button
@@ -141,7 +142,19 @@ export function scheduleLabel(cron: string) {
   return interval ? 'Every ' + interval[1] + ' min' : cron
 }
 
-function TriggerBadge({ t, agent }: { t: Trigger; agent: string }) {
+function TriggerTags({ owner, triggers }: { owner: TriggerOwner; triggers?: Trigger[] }) {
+  if (!triggers?.length) return null
+  return (
+    <div className="trigger-tags">
+      {triggers.slice(0, 3).map((t) => (
+        <TriggerBadge t={t} key={t.id} owner={owner} />
+      ))}
+      {triggers.length > 3 && <span className="trigger-badge">+{triggers.length - 3}</span>}
+    </div>
+  )
+}
+
+function TriggerBadge({ t, owner }: { t: Trigger; owner: TriggerOwner }) {
   const { snapshot, workspace, open } = useEditor()
   const next = snapshot.schedules.find(
     (entry) => entry.workspace === workspace.id && entry.trigger === t.id,
@@ -155,10 +168,12 @@ function TriggerBadge({ t, agent }: { t: Trigger; agent: string }) {
   return (
     <button
       type="button"
-      aria-label={'Edit ' + t.kind + ' trigger ' + t.id}
+      aria-label={
+        'Edit ' + t.kind + ' trigger ' + t.id + (t.kind === 'schedule' ? ' · ' + scheduleLabel(t.cron) : '')
+      }
       onClick={(e) => {
         e.stopPropagation()
-        open({ kind: 'agent', id: agent, trigger: t.id })
+        open({ ...owner, trigger: t.id })
       }}
       className={'trigger-badge nodrag' + (!t.enabled ? ' inactive' : '')}
       title={title + (t.enabled ? (next ? ' · Next ' + new Date(next).toLocaleString() : '') : ' · Paused')}
@@ -184,12 +199,7 @@ function AgentDisc({ agent }: { agent: Agent }) {
         (running ? ' running' : '')
       }
     >
-      <div className="agent-tags">
-        {agent.triggers.slice(0, 3).map((t) => (
-          <TriggerBadge t={t} key={t.id} agent={agent.id} />
-        ))}
-        {agent.triggers.length > 3 && <span className="trigger-badge">+{agent.triggers.length - 3}</span>}
-      </div>
+      <TriggerTags owner={{ kind: 'agent', id: agent.id }} triggers={agent.triggers} />
       <Handles />
       <div className="orb">
         <Robot seed={agent.id} />

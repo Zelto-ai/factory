@@ -8,6 +8,7 @@ use crate::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::Write,
@@ -68,6 +69,14 @@ pub struct Decision {
     pub version: u64,
     #[serde(default)]
     pub text: String,
+}
+
+pub enum StateRead {
+    Unchanged(String),
+    Fresh {
+        body: Value,
+        revision: Option<String>,
+    },
 }
 
 pub struct Service {
@@ -139,11 +148,45 @@ impl Service {
     }
 
     pub fn state(&self) -> Result<Value, String> {
-        let cfg = self.config()?;
+        self.snapshot(self.config()?, now())
+    }
+
+    /// A repeat poll can skip YAML parsing and task history entirely. Use the
+    /// exact same file bytes and clock tick for the validator and the body.
+    pub fn conditional_state(
+        &self,
+        current: i64,
+        matches: impl FnOnce(&str) -> bool,
+    ) -> Result<StateRead, String> {
+        let definition = fs::read(&self.path).map_err(err)?;
+        let before = self.runtime.revision()?;
+        let mut revision = before.as_ref().map(|version| {
+            let mut hash = Sha256::new();
+            hash.update(version.as_bytes());
+            hash.update([0]);
+            // Five-field schedules can advance even when nobody writes.
+            hash.update(current.div_euclid(60).to_be_bytes());
+            hash.update(&definition);
+            hex::encode(hash.finalize())
+        });
+        if let Some(tag) = revision.as_ref()
+            && matches(tag)
+        {
+            return Ok(StateRead::Unchanged(tag.clone()));
+        }
+        let body = self.snapshot(Config::parse(&definition)?, current)?;
+        // An update during the read may span multiple SQLite queries. The
+        // client can display that snapshot but must revalidate from scratch.
+        if before.is_some() && self.runtime.revision()? != before {
+            revision = None;
+        }
+        Ok(StateRead::Fresh { body, revision })
+    }
+
+    fn snapshot(&self, cfg: Config, current: i64) -> Result<Value, String> {
         let mut schedules = vec![];
         let mut providers = vec!["mock", "manual"];
         providers.extend(self.sessions.keys().map(String::as_str));
-        let current = now();
         for ws in &cfg.workspaces {
             for (_, t) in ws.triggers().filter(|(_, t)| t.kind == "schedule") {
                 let times = triggers::preview(&t.cron, &t.timezone, current, 1)?;
@@ -239,7 +282,7 @@ impl Service {
             if paused.contains(&ws.id) {
                 continue;
             }
-            for (_, t) in ws.triggers().filter(|(a, _)| a.enabled) {
+            for (_, t) in ws.triggers().filter(|(dest, _)| dest.enabled()) {
                 if let Some(slot) = triggers::due(t, at) {
                     let input = if t.task.is_empty() {
                         "Scheduled run"

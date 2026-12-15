@@ -13,6 +13,7 @@ const LEASE_SECS: i64 = 150;
 
 pub struct SqliteBoard {
     db: Mutex<Connection>,
+    instance: String,
 }
 
 fn storage(error: rusqlite::Error) -> String {
@@ -56,7 +57,15 @@ impl SqliteBoard {
         }
         db.execute_batch(include_str!("schema.sql"))
             .map_err(storage)?;
-        Ok(Self { db: Mutex::new(db) })
+        // Counters are local to this connection. A restart must invalidate
+        // validators issued before the new connection opened.
+        let instance = db
+            .query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))
+            .map_err(storage)?;
+        Ok(Self {
+            db: Mutex::new(db),
+            instance,
+        })
     }
 
     fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
@@ -79,6 +88,20 @@ impl SqliteBoard {
 }
 
 impl BoardProvider for SqliteBoard {
+    fn revision(&self) -> Result<Option<String>> {
+        let db = self.connection()?;
+        // data_version tracks commits from other connections only. The
+        // complementary total_changes counter covers this connection's writes.
+        let external: i64 = db
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .map_err(storage)?;
+        Ok(Some(format!(
+            "{}:{external}:{}",
+            self.instance,
+            db.total_changes()
+        )))
+    }
+
     fn submit(&self, task: Task, key: Option<&str>) -> Result<Task> {
         if key.is_some_and(|k| k.trim().is_empty() || k.len() > 1024) {
             return Err("Provide a nonempty request key up to 1024 bytes.".into());

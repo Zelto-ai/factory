@@ -12,7 +12,9 @@ export interface Workspace extends Named {
   boards: Board[]
   factories: Factory[]
 }
-export type Board = Named
+export interface Board extends Named {
+  triggers?: Trigger[]
+}
 export interface Factory extends Named {
   agents: Agent[]
   layout: Layout | null
@@ -91,13 +93,26 @@ type Command =
   | { action: 'pause' | 'resume'; workspace: string }
   | (Work & { workspace: string })
 
-export async function request<T>(command?: Command, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(command ? '/api/v1/command' : '/api/v1/state', {
-    method: command ? 'POST' : 'GET',
-    headers: command ? { 'Content-Type': 'application/json' } : {},
-    body: command ? JSON.stringify(command) : undefined,
+export async function request<T>(command: Command, signal?: AbortSignal): Promise<T> {
+  const response = await fetch('/api/v1/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(command),
     signal: signal ?? AbortSignal.timeout(15000),
   })
+  return decode(response)
+}
+
+export async function requestState(etag: string | null) {
+  const response = await fetch('/api/v1/state', {
+    headers: etag ? { 'If-None-Match': etag } : {},
+    signal: AbortSignal.timeout(15000),
+  })
+  if (response.status === 304 && etag) return null
+  return { etag: response.headers.get('ETag'), snapshot: await decode<Snapshot>(response) }
+}
+
+async function decode<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const message = await response.text()
     let detail

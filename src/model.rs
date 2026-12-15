@@ -32,6 +32,25 @@ pub struct Workspace {
 pub struct Board {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<Trigger>,
+}
+
+/// An agent trigger assigns work immediately. A board trigger leaves it open
+/// for the first eligible subscriber, even when the board has no watchers yet.
+#[derive(Clone, Copy)]
+pub enum Destination<'a> {
+    Board(&'a Board),
+    Agent(&'a Agent),
+}
+
+impl Destination<'_> {
+    pub fn enabled(self) -> bool {
+        match self {
+            Self::Board(_) => true,
+            Self::Agent(a) => a.enabled,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default, JsonSchema)]
@@ -207,9 +226,15 @@ impl Workspace {
             .find(|a| a.id == id)
             .ok_or_else(|| format!("Unknown agent '{id}' in workspace '{}'.", self.id))
     }
-    pub fn triggers(&self) -> impl Iterator<Item = (&Agent, &Trigger)> {
-        self.agents()
-            .flat_map(|a| a.triggers.iter().map(move |t| (a, t)))
+    pub fn triggers(&self) -> impl Iterator<Item = (Destination<'_>, &Trigger)> {
+        let directed = self
+            .agents()
+            .flat_map(|a| a.triggers.iter().map(move |t| (Destination::Agent(a), t)));
+        let shared = self
+            .boards
+            .iter()
+            .flat_map(|b| b.triggers.iter().map(move |t| (Destination::Board(b), t)));
+        directed.chain(shared)
     }
     pub fn validate(&self) -> Result<(), String> {
         let mut boards = HashSet::new();
@@ -246,15 +271,15 @@ impl Workspace {
                         }
                     }
                 }
-                for t in &a.triggers {
-                    register(&mut triggers, "trigger", &t.id, &t.kind)?;
-                    triggers::validate(t).map_err(|e| format!("Trigger '{}': {e}", t.id))?;
-                }
                 // Use a bipartite graph so the memory cost stays linear in the wire count.
                 for b in &a.watches {
                     successors.entry(b).or_default().push(&a.id);
                 }
             }
+        }
+        for (_, t) in self.triggers() {
+            register(&mut triggers, "trigger", &t.id, &t.kind)?;
+            triggers::validate(t).map_err(|e| format!("Trigger '{}': {e}", t.id))?;
         }
         // Mark an agent ready once all its input boards have been visited.
         let mut remaining = HashMap::new();
@@ -322,7 +347,7 @@ pub fn render(agent: &Agent, input: &str) -> Result<String, String> {
 mod tests {
     use super::*;
     fn sample() -> Config {
-        Config::parse(include_bytes!("../factory.yaml")).unwrap()
+        Config::parse(include_bytes!("../examples/support/factory.yaml")).unwrap()
     }
     #[test]
     fn isolation_and_shared_boards() {

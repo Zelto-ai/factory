@@ -1,5 +1,6 @@
 /** IDs resolve within one workspace, including boards shared by factories. */
 export interface Board {
+  triggers?: TriggerInput[];
   id: string;
   name: string;
 }

@@ -5,7 +5,7 @@ use std::{fs, process::Command};
 fn sandbox() -> (tempfile::TempDir, Service) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("factory.yaml");
-    fs::write(&path, include_str!("../factory.yaml")).unwrap();
+    fs::write(&path, include_str!("../examples/support/factory.yaml")).unwrap();
     let app = Service::open(&path).unwrap();
     (dir, app)
 }
@@ -170,4 +170,32 @@ fn scoped_work_and_human_task_guidance_preserve_the_json_contract() {
     assert!(!plan.contains("#specs · terminal board"));
     assert!(cli(&["tasks", "-w", "studio"]).contains("#resolved · terminal board"));
     assert!(cli(&["tasks", "-w", "studio", id]).contains("Handoffs"));
+}
+
+#[tokio::test]
+async fn board_schedule_waits_for_a_consumer_and_agent_triggers_are_still_directed() {
+    let (_dir, app) = sandbox();
+    let mut cfg = app.config().unwrap();
+    let ws = &mut cfg.workspaces[0];
+    let mut source = ws.factories[0].agents[0].triggers[0].clone();
+    source.enabled = true;
+    source.cron = "* * * * *".into();
+    ws.boards[0].triggers.push(source);
+    assert!(ws.validate().unwrap_err().contains("Duplicate trigger"));
+    ws.boards[0].triggers[0].id = "dispatch".into();
+    ws.factories[0].agents[0].enabled = false;
+    cfg.validate().unwrap();
+    app.schedule(&cfg, 1800000000).unwrap();
+    app.schedule(&cfg, 1800000001).unwrap();
+    let all = app.runtime.tasks().unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].board, "inbox");
+    assert!(all[0].snapshot.is_none());
+    assert_eq!(all[0].history[0].text, "Schedule · dispatch");
+    assert!(!app.runtime.tick(&cfg, &app.sessions).await.unwrap());
+    cfg.workspaces[0].factories[0].agents[0].enabled = true;
+    assert!(app.runtime.tick(&cfg, &app.sessions).await.unwrap());
+    let task = app.runtime.task("studio", &all[0].id).unwrap();
+    assert_eq!(task.agent, "writer");
+    assert_eq!(task.attempt, 1);
 }

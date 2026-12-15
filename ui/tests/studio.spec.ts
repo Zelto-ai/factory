@@ -3,8 +3,10 @@ import { spawn, execFileSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { mkdirSync } from 'node:fs'
+import { createHmac, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 
+const hookSecret = randomUUID()
 const binary = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
 
 // Exercise the actual embedded build, API and worker. Every test starts with
@@ -13,7 +15,7 @@ const test = base.extend<{ studio: Page }>({
   studio: async ({ page }, use, info) => {
     const cwd = info.outputPath('studio')
     mkdirSync(cwd, { recursive: true })
-    const env = { PATH: process.env.PATH }
+    const env = { PATH: process.env.PATH, FACTORY_HOOK_INBOX_WEBHOOK: hookSecret }
     execFileSync(binary, ['init'], { cwd, env })
     const child = spawn(binary, ['serve', '--port', '0'], { cwd, env })
     const exit = once(child, 'exit')
@@ -70,7 +72,7 @@ test('review, revisions and cross-factory handoff', async ({ studio: p }) => {
 })
 
 test('command palette, custom schedule, webhook, pause and persistence', async ({ studio: p }) => {
-  await button(p, 'Commands').click()
+  await button(p, /^Commands/).click()
   await p.getByRole('combobox', { name: 'Search commands' }).fill('Edit Spec writer')
   await p.keyboard.press('Enter')
   await button(p, /Triggers/).click()
@@ -130,7 +132,7 @@ test('create a factory, attach a shared board, edit a manual agent and annotate'
   await expect(p.getByTestId('rf__node-board:resolved')).toBeVisible()
   await expect(inspector(p).getByRole('button', { name: 'Engineering' })).toBeVisible()
   await button(p, 'Close panel').click()
-  await button(p, 'Commands').click()
+  await button(p, /^Commands/).click()
   await p.getByRole('combobox', { name: 'Search commands' }).fill('Add agent Reviewer')
   await p.keyboard.press('Enter')
   await expect(p.getByRole('textbox', { name: 'Name' })).toHaveValue('Reviewer')
@@ -226,4 +228,115 @@ test('trigger badges open the correct editor and new Slack intake starts paused'
   await expect(p.getByRole('switch', { name: 'Enable slack' })).not.toBeChecked()
   await button(p, 'Save agent').click()
   await expect(button(p, 'Edit slack trigger writer-slack')).toBeVisible()
+})
+
+test('a signed event reaches a shared board exactly once, then the agent claims it', async ({
+  studio: p,
+}) => {
+  await button(p, 'Pause workspace').click()
+  await p
+    .getByTestId('rf__node-board:inbox')
+    .getByRole('button', { name: 'Support inbox', exact: true })
+    .click()
+  await button(p, 'Triggers').click()
+  await button(p, 'Webhook').click()
+  await expect(p.getByLabel('Signing secret variable')).toHaveValue('FACTORY_HOOK_INBOX_WEBHOOK')
+  await p.getByRole('switch', { name: 'Enable webhook' }).check()
+  await button(p, 'Save triggers').click()
+  await expect(button(p, 'Edit webhook trigger inbox-webhook')).toBeVisible()
+
+  const url = new URL('/hooks/studio/inbox-webhook', p.url()).toString()
+  const data = JSON.stringify({ id: 'support-407', text: 'Fix the invoice template' })
+  const timestamp = String(Math.floor(Date.now() / 1000))
+  const signature = createHmac('sha256', hookSecret)
+    .update(timestamp + '.studio.inbox-webhook.' + data)
+    .digest('hex')
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Factory-Timestamp': timestamp,
+    'X-Factory-Signature': 'sha256=' + signature,
+  }
+  const response = await p.request.post(url, { data, headers })
+  expect(response.ok()).toBeTruthy()
+  const redelivery = await p.request.post(url, { data, headers })
+  expect(await redelivery.json()).toEqual(await response.json())
+  const task = inspector(p).getByRole('button', { name: /Fix the invoice template/ })
+  await expect(task).toHaveCount(1)
+  await task.click()
+  await expect(
+    inspector(p).getByText('Webhook · inbox-webhook', { exact: true }).filter({ visible: true }),
+  ).toBeVisible()
+  await expect(inspector(p).getByText('Queued', { exact: true })).toBeVisible()
+  await button(p, 'Resume workspace').click()
+  await expect(p.getByLabel('Review draft')).toHaveValue(/Fix the invoice template/)
+})
+
+test('schedule on a shared board appears in both factories and validates IDs across agents', async ({
+  studio: p,
+}) => {
+  await p
+    .getByTestId('rf__node-board:specs')
+    .getByRole('button', { name: 'Approved specs', exact: true })
+    .click()
+  await button(p, 'Triggers').click()
+  await button(p, 'Schedule').click()
+  await p.getByLabel('Trigger ID').fill('morning')
+  await button(p, 'Save triggers').click()
+  await expect(p.getByRole('alert')).toContainText('Duplicate trigger')
+  await p.getByLabel('Trigger ID').fill('weekly')
+  await p.getByLabel('Repeat').selectOption({ label: 'Mondays at 9 AM' })
+  await button(p, 'Save triggers').click()
+  await expect(button(p, /Edit schedule trigger weekly/)).toBeVisible()
+  await inspector(p).getByRole('button', { name: 'Engineering' }).click()
+  await expect(p.getByTestId('rf__node-agent:developer')).toBeVisible()
+  await button(p, /Edit schedule trigger weekly/).click()
+  await expect(p.getByLabel('Trigger ID')).toHaveValue('weekly')
+  await button(p, 'Remove trigger').click()
+  await button(p, 'Save triggers').click()
+  await expect(button(p, /Edit schedule trigger weekly/)).toHaveCount(0)
+})
+
+test('workspace and factory survive reload and stale links never fall through to Studio', async ({
+  studio: p,
+}) => {
+  await button(p, 'Workspace Studio').click()
+  await button(p, 'Sandbox').click()
+  await expect(p).toHaveURL(/#workspace=sandbox&factory=playground$/)
+  await p.reload()
+  await expect(button(p, 'Workspace Sandbox')).toBeVisible()
+  await button(p, 'New task').click()
+  await expect(inspector(p).getByRole('combobox')).toHaveValue('inbox')
+  await expect(inspector(p).getByText(/No enabled agent/)).toBeVisible()
+  await button(p, 'Close panel').click()
+  await p.goBack()
+  await expect(button(p, 'Workspace Studio')).toBeVisible()
+  const origin = new URL(p.url()).origin
+  await p.goto(origin + '/#workspace=removed&factory=support')
+  await expect(p.getByRole('heading', { name: 'Workspace unavailable' })).toBeVisible()
+  await expect(button(p, 'New task')).toHaveCount(0)
+  await p.goto(origin + '/#workspace=sandbox&factory=support')
+  await expect(p.getByRole('heading', { name: 'Factory unavailable' })).toBeVisible()
+  await p.getByRole('button', { name: /Open Sandbox/ }).click()
+  await expect(button(p, 'Workspace Sandbox')).toBeVisible()
+})
+
+test('keyboard users can inspect, move, edit and return to canvas nodes', async ({ studio: p }) => {
+  const agent = p.getByTestId('rf__node-agent:writer')
+  await agent.focus()
+  await p.keyboard.press('Enter')
+  await expect(inspector(p).getByRole('heading', { name: 'Spec writer' })).toBeFocused()
+  await p.keyboard.press('Escape')
+  await expect(agent).toBeFocused()
+  const old = await agent.boundingBox()
+  await p.keyboard.press('Shift+ArrowUp')
+  await expect.poll(async () => (await agent.boundingBox())!.y).toBeLessThan(old!.y - 22)
+  await expect(button(p, 'Undo')).toBeEnabled()
+  await button(p, 'Sticky note (N)').focus()
+  await p.keyboard.press('Space')
+  await expect(p.getByLabel('Annotation text')).toBeFocused()
+  await p.keyboard.press('Escape')
+  const wire = p.getByTestId('rf__edge-board:inbox-agent:writer')
+  await wire.focus()
+  await p.keyboard.press('Enter')
+  await expect(button(p, 'Disconnect')).toBeVisible()
 })

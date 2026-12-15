@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { board } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
-import { inspect, options, processNext } from "./bridge.mjs";
+import { factoryApi, inspect, options, processNext } from "./bridge.mjs";
 
 function setup() {
   const team = board({ backend: local({ memory: true }) });
@@ -165,4 +165,20 @@ test("does not accept prefix subscriptions or ambiguous credentials", () => {
     () => options([...args, "support", "--local", "dir", "--remote", "General"]),
     /Usage/,
   );
+});
+
+test("polls with the last accepted ETag and never sends it on submissions", async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    requests.push(new Headers(init.headers).get("If-None-Match"));
+    if (init.method === "POST") return Response.json({ id: "case" });
+    if (requests.length === 2) return new Response(null, { status: 304 });
+    return Response.json({ paused: [requests.length] }, { headers: { ETag: 'W/"abc"' } });
+  });
+  const api = factoryApi("4141", new AbortController().signal);
+  assert.deepEqual(await api.state(), { paused: [1] });
+  assert.deepEqual(await api.state(), { paused: [1] });
+  await api.enqueue({ workspace: "studio" });
+  assert.deepEqual(await api.state(), { paused: [4] });
+  assert.deepEqual(requests, [null, 'W/"abc"', null, 'W/"abc"']);
 });

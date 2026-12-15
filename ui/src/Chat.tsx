@@ -22,6 +22,7 @@ import { useReloadDraft } from './drafts'
 import { Icon } from './controls'
 import { describe } from './store'
 import { Artifacts, reportTitle } from './Artifacts'
+import { useCliInstall } from './CliInstall'
 import { chat, type ChatState, type ChatTurn, type ChatProvider, type ChatPermission } from './chat-api'
 import { PermissionPicker } from './PermissionPicker'
 import { ModelPicker } from './ModelPicker'
@@ -202,6 +203,7 @@ function OwnerChat({
   const [allProviders, setProviders] = useState<ChatProvider[]>()
   const [providerError, setProviderError] = useState('')
   const [reload, setReload] = useState(0)
+  const installCli = useCliInstall(() => setReload((n) => n + 1))
   const [choice, choose] = useState(() => preference(storageKey))
   // OwnerChat remounts for a new user or workspace. Never carry a mode across conversations.
   const [selection, setSelection] = useState<{ thread?: string; mode: ChatPermission }>()
@@ -670,6 +672,7 @@ function OwnerChat({
                   />
                   <ModelPicker
                     providers={providers ?? []}
+                    installCli={installCli}
                     provider={provider}
                     model={model}
                     effort={effort}
@@ -711,8 +714,9 @@ function OwnerChat({
                       (missing
                         ? 'This model is no longer listed on the host. Choose another model to send your message.'
                         : provider?.detail) ||
-                      'To get started, install Codex CLI and run codex login on the Factory host.'}
+                      'Choose a provider in the model picker to get started.'}
                   </p>
+                  {!providerError && provider && !provider.available && installCli(provider)}
                   {disconnected && (
                     <button className="link" onClick={() => openSettings(disconnected)}>
                       {connectionNames[disconnected]} connection settings

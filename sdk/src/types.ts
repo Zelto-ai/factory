@@ -469,7 +469,7 @@ export type ChatRequest =
     ));
 export type ChatThread = { id: string; title: string; updated: number; provider?: string; model?: string; status?: ChatTurn['status']; factory?: string };
 export type ChatTurn = {artifacts?:Artifact[];id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
-export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
+export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;installCli?:"codex"|"claude";connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;runtimeMode?:T3RuntimeMode;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
 export type AgentConnectionProvider = "cursor" | "orca" | "hermes";
@@ -549,6 +549,7 @@ export type Command =
   | { action: "template"; template: Template }
   | { action: "doctor"; workspace: string }
   | { action: "state" }
+  | { action: "install_cli"; client: "codex" | "claude" }
   | { action: "install_agent"; client: "codex" | "claude" | "t3"; write?: boolean }
   | { action: "connection" }
   | { action: "schema" }
@@ -589,6 +590,7 @@ interface Results {
   board_sync: BoardResult;
   update: UpdateStatus;
   listener: ListenerResult;
+  install_cli: { client: "codex" | "claude"; installed: boolean; path: string };
   install_agent: { name: string; skill: string; verified: boolean; registered: boolean; server: { command: string; args: string[] } };
   connection: { mcpServers: Record<string, { command: string; args: string[] }> };
   schema: Record<string, unknown>;

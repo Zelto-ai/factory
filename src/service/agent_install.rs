@@ -145,7 +145,12 @@ struct Setup<'a> {
 
 impl Setup<'_> {
     fn command(&self, program: &str) -> Command {
-        let mut cmd = Command::new(program);
+        let binary = super::cli_install::find(
+            program,
+            &env::var_os("PATH").unwrap_or_default(),
+            env::var_os("HOME").as_deref().map(Path::new),
+        );
+        let mut cmd = Command::new(binary.unwrap_or_else(|| program.into()));
         cmd.current_dir(self.cwd)
             .env_remove("OPENROUTER_API_KEY")
             .kill_on_drop(true)

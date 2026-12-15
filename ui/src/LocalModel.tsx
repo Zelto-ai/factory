@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { request, type Agent } from './api'
+import { useCliInstall } from './CliInstall'
 import { chat, type ChatProvider } from './chat-api'
 import { useEditor } from './editor'
 import { isConnection, localProviders } from './providers'
@@ -37,6 +38,7 @@ export function LocalModel({
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [refresh, reload] = useState(0)
+  const installCli = useCliInstall(() => reload((n) => n + 1))
   const name = localProviders[agent.provider].split(' · ')[0]
   const providerId = agent.provider.slice('factory-'.length)
   const connection = isConnection(providerId) ? providerId : undefined
@@ -160,6 +162,7 @@ export function LocalModel({
           {!(connection && host === null) && !host?.available && (
             <small>{host?.detail ?? 'Checking this host…'}</small>
           )}
+          {host && !host.available && installCli(host)}
           {connection && (
             <>
               <button type="button" className="secondary" onClick={() => reload((n) => n + 1)}>

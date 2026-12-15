@@ -183,7 +183,9 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  13 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 44
+            assert len(tools) == 45
+            cli_schema = next(t["inputSchema"] for t in tools if t["name"] == "factory_install_cli")
+            assert cli_schema["properties"]["client"]["enum"] == ["codex", "claude"]
             agent = call("agent_connection", workspace="studio", provider="cursor", operation="status")
             assert agent["id"] == "cursor" and not agent["connected"]
             status = subprocess.check_output([exe, "agent-connection", "cursor", "-w", "studio", "--json"],

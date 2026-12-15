@@ -565,3 +565,22 @@ fn personal_pictures_follow_live_memberships_and_leave_no_message_copy() {
             .is_none()
     );
 }
+
+#[test]
+fn host_cli_installation_is_owner_only_and_never_accepts_an_install_command() {
+    let (_dir, app) = project();
+    for client in ["codex", "claude"] {
+        denied(call(
+            &app,
+            &member("admin"),
+            json!({"action":"install_cli","client":client}),
+        ));
+    }
+    for invalid in [
+        json!({"action":"install_cli","client":"t3"}),
+        json!({"action":"install_cli","client":"codex","command":"something"}),
+        json!({"action":"install_cli","client":"claude","url":"https://example.org"}),
+    ] {
+        assert!(serde_json::from_value::<Action>(invalid).is_err());
+    }
+}

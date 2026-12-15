@@ -1,3 +1,4 @@
+import { ImageNode } from './CanvasImage'
 import { useViewer } from './Auth'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { ArrowUpRight, Clock3, Hash, Inbox, Pause, Play, Plus, ShieldCheck, Webhook } from 'lucide-react'
@@ -12,6 +13,7 @@ export const sides = [Position.Top, Position.Right, Position.Bottom, Position.Le
 export function stationName(station: Station) {
   if (station.type === 'agent') return station.agent.name
   if (station.type === 'board') return station.board.name
+  if (station.annotation.type === 'image') return station.annotation.alt || 'Image'
   if (station.annotation.type === 'pen') return 'Drawing'
   return station.annotation.text
 }
@@ -263,6 +265,7 @@ function AgentDisc({ agent }: { agent: Agent }) {
 }
 
 function AnnotationNode({ item }: { item: Annotation }) {
+  if (item.type === 'image') return <ImageNode item={item} />
   if (item.type === 'pen') {
     const width = Math.max(...item.points.map((p) => p[0])) + 6
     const height = Math.max(...item.points.map((p) => p[1])) + 6

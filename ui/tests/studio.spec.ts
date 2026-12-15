@@ -525,3 +525,200 @@ test('Factory header uses the full wordmark and a compact Gate mark on phones', 
   const icon = await p.request.get(new URL(favicon!, p.url()).href)
   expect(icon.headers()['content-type']).toContain('image/svg+xml')
 })
+
+async function raster(p: Page, format = 'png') {
+  const data = await p.evaluate((format) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 2000
+    canvas.height = 1000
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fac969'
+    ctx.fillRect(100, 100, 1800, 800)
+    return canvas.toDataURL('image/' + format).split(',')[1]
+  }, format)
+  return { name: 'Example.' + format, mimeType: 'image/' + format, buffer: Buffer.from(data, 'base64') }
+}
+
+test('image toolbar imports transparent raster, supports resizing, alt text, deletion and undo', async ({
+  studio: p,
+}) => {
+  const file = await raster(p)
+  const dialog = p.waitForEvent('filechooser')
+  await button(p, 'Add image').click()
+  await (await dialog).setFiles(file)
+  const image = p.locator('.canvas-image img')
+  await expect(image).toHaveAttribute('alt', 'Example')
+  await expect(image).toHaveAttribute('width', '300')
+  const details = await image.evaluate(async (el: HTMLImageElement) => {
+    await el.decode()
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.drawImage(el, 0, 0)
+    return {
+      width: el.naturalWidth,
+      height: el.naturalHeight,
+      alpha: ctx.getImageData(0, 0, 1, 1).data[3],
+      bytes: atob(el.src.split(',')[1]).length,
+    }
+  })
+  expect(details).toMatchObject({ width: 1600, height: 800, alpha: 0 })
+  expect(details.bytes).toBeLessThanOrEqual(512 * 1024)
+  await image.click()
+  await p.getByLabel('Alt text').fill('Support workflow sketch')
+  await p.getByLabel('Width', { exact: true }).fill('240')
+  await button(p, 'Save image').click()
+  await expect(image).toHaveAttribute('width', '240')
+  await expect(image).toHaveAttribute('height', '120')
+  await p.reload()
+  await expect(image).toHaveAttribute('alt', 'Support workflow sketch')
+  await image.click()
+  await button(p, 'Delete image').click()
+  await expect(image).toHaveCount(0)
+  await button(p, 'Undo').click()
+  await expect(image).toHaveAttribute('alt', 'Support workflow sketch')
+})
+
+test('dropped JPEG can be dragged and resized from the corner on the canvas', async ({ studio: p }) => {
+  const file = await raster(p, 'jpeg')
+  const canvas = p.locator('.canvas')
+  const drop = await p.evaluateHandle(
+    ({ name, mimeType, src }) => {
+      const files = new DataTransfer()
+      files.items.add(
+        new File([Uint8Array.from(atob(src), (c) => c.charCodeAt(0))], name, { type: mimeType }),
+      )
+      return files
+    },
+    { name: file.name, mimeType: file.mimeType, src: file.buffer.toString('base64') },
+  )
+  const rect = (await canvas.boundingBox())!
+  const clientX = rect.x + rect.width * 0.59,
+    clientY = rect.y + rect.height * 0.25
+  await canvas.dispatchEvent('dragover', { dataTransfer: drop, clientX, clientY })
+  await expect(p.getByText('Drop an image here')).toBeVisible()
+  await canvas.dispatchEvent('drop', { dataTransfer: drop, clientX, clientY })
+  const image = canvas.locator('.canvas-image img')
+  await expect(image).toBeVisible()
+  const before = (await image.boundingBox())!
+  expect(before.x + before.width / 2).toBeCloseTo(clientX, -1)
+  await p.mouse.move(clientX, clientY)
+  await p.mouse.down()
+  await p.mouse.move(clientX + 50, clientY + 50, { steps: 10 })
+  await p.mouse.up()
+  await expect.poll(async () => (await image.boundingBox())!.x).toBeGreaterThan(before.x + 35)
+  await expect(button(p, 'Undo')).toBeEnabled()
+  const handle = (await button(p, 'Resize image').boundingBox())!
+  const x = handle.x + handle.width / 2,
+    y = handle.y + handle.height / 2
+  await p.mouse.move(x, y)
+  await p.mouse.down()
+  await p.mouse.move(x + 60, y + 30, { steps: 8 })
+  await p.mouse.up()
+  await expect.poll(async () => Number(await image.getAttribute('width'))).toBeGreaterThan(320)
+  const width = Number(await image.getAttribute('width'))
+  expect(Math.abs(width - 2 * Number(await image.getAttribute('height')))).toBeLessThanOrEqual(1)
+  await p.reload()
+  await expect(image).toHaveAttribute('width', String(width))
+})
+
+test('clipboard image paste ignores editable fields and accepts a local WebP on the canvas', async ({
+  studio: p,
+}) => {
+  const file = await raster(p, 'webp')
+  async function paste() {
+    await p.evaluate((src) => {
+      const files = new DataTransfer()
+      files.items.add(
+        new File([Uint8Array.from(atob(src), (c) => c.charCodeAt(0))], 'Copy.webp', { type: 'image/webp' }),
+      )
+      document.activeElement!.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: files, bubbles: true, cancelable: true }),
+      )
+    }, file.buffer.toString('base64'))
+  }
+  await button(p, 'New task').click()
+  await p.getByRole('textbox', { name: 'Task' }).focus()
+  await paste()
+  await expect(p.locator('.canvas-image')).toHaveCount(0)
+  await button(p, 'Close panel').click()
+  await paste()
+  await expect(p.locator('.canvas-image img')).toHaveAttribute('alt', 'Copy')
+  await expect(p.locator('.canvas-image')).toHaveCount(1)
+})
+
+test('mobile image toolbar fits and rejects SVG files disguised as PNG', async ({ studio: p }) => {
+  await p.setViewportSize({ width: 320, height: 740 })
+  const toolbar = p.getByRole('group', { name: 'Canvas tools' })
+  await expect(button(p, 'Add image')).toBeVisible()
+  expect(await toolbar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await p
+    .getByLabel('Canvas image file')
+    .setInputFiles({ name: 'unsafe.png', mimeType: 'image/png', buffer: Buffer.from('<svg/>') })
+  await expect(p.getByRole('alert')).toContainText('Choose a local JPG, PNG or WebP image')
+  await expect(p.locator('.canvas-image')).toHaveCount(0)
+  await p.getByLabel('Canvas image file').setInputFiles(await raster(p))
+  await expect(p.locator('.canvas-image img')).toBeVisible()
+})
+
+test('large canvas images are compressed; full YAML reports a recovery path without a phantom image', async ({
+  studio: p,
+}) => {
+  const bytes = await p.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 1600
+    const ctx = c.getContext('2d')!
+    const pixels = ctx.createImageData(c.width, c.height)
+    let seed = 123
+    for (let n = 0; n < pixels.data.length; n++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      pixels.data[n] = n % 4 === 3 ? 255 : seed >>> 24
+    }
+    ctx.putImageData(pixels, 0, 0)
+    return c.toDataURL('image/jpeg', 0.96).split(',')[1]
+  })
+  const buffer = Buffer.from(bytes, 'base64')
+  expect(buffer.length).toBeGreaterThan(512 * 1024)
+  const field = p.getByLabel('Canvas image file')
+  await field.setInputFiles({ name: 'Texture.jpg', mimeType: 'image/jpeg', buffer })
+  const image = p.locator('.canvas-image img')
+  await expect(image).toHaveAttribute('alt', 'Texture')
+  expect(
+    await image.evaluate((el: HTMLImageElement) => atob(el.src.split(',')[1]).length),
+  ).toBeLessThanOrEqual(512 * 1024)
+  await p.route('**/api/v1/command', (r) =>
+    r.fulfill({ status: 400, json: { error: 'Factory definition exceeds 4 MiB.' } }),
+  )
+  await field.setInputFiles(await raster(p))
+  await expect(p.getByRole('alert')).toContainText('Remove an image')
+  await expect(image).toHaveCount(1)
+  await expect(image).toHaveAttribute('alt', 'Texture')
+})
+
+test('viewers can inspect existing images without import or edit controls', async ({ studio: p }) => {
+  await p.getByLabel('Canvas image file').setInputFiles(await raster(p))
+  const image = p.locator('.canvas-image img')
+  await expect(image).toBeVisible()
+  await p.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      json: {
+        initialized: true,
+        local: false,
+        user: {
+          id: 'guest',
+          name: 'Guest',
+          email: 'guest@example.test',
+          owner: false,
+          roles: { studio: 'viewer' },
+        },
+      },
+    }),
+  )
+  await p.reload()
+  await expect(p.getByText('Read only')).toBeVisible()
+  await expect(button(p, 'Add image')).toHaveCount(0)
+  await expect(p.getByLabel('Canvas image file')).toHaveCount(0)
+  await expect(button(p, 'Resize image')).toHaveCount(0)
+  await image.click()
+  await expect(inspector(p).getByRole('img', { name: 'Example' })).toBeVisible()
+  await expect(button(p, 'Delete image')).toHaveCount(0)
+  await expect(p.getByLabel('Alt text')).toHaveCount(0)
+})

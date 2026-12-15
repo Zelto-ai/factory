@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -260,3 +260,16 @@ test(
     await assert.rejects(privateWs.removeMember(initial.user.id));
   },
 );
+
+test("SDK image edits preserve existing canvas annotations", async (t) => {
+  const client = await server(t);
+  await client.createWorkspace(await client.template("support"));
+  const studio = client.workspace("studio");
+  const src = "data:image/png;base64," + (await readFile(new URL("../../ui/public/assets/app-blue-32.png", import.meta.url))).toString("base64");
+  const image = { src, alt: "Gate", x: 20, y: -25, width: 200, height: 200 };
+  const update = await studio.setImage("support", "logo", image);
+  assert.equal(update.factories[0].layout.annotations.at(-1).alt, "Gate");
+  await assert.rejects(studio.setImage("support", "start", image), /already in use/);
+  const removed = await studio.setImage("support", "logo", null);
+  assert.deepEqual(removed.factories[0].layout.annotations.map((item) => item.id), ["start"]);
+});

@@ -171,3 +171,17 @@ await video.enqueue("topics", "What happens when a webhook retries?");
 ```
 
 The [content workflow](../examples/content/README.md) waits for two reviews. Its agents use mock templates until you configure providers.
+
+## Add a reference image
+
+Supply a [bounded PNG, JPEG or WebP](../SPEC.md#canvas-images). The SDK keeps other annotations intact. Use the same ID to replace the image or pass null to remove it.
+
+```ts
+const studio = client.workspace("studio");
+await studio.setImage("support", "flow", {
+  src: `data:image/png;base64,${pngBase64}`,
+  alt: "Support handoff",
+  x: 340, y: -210, width: 300, height: 160,
+});
+await studio.setImage("support", "flow", null);
+```

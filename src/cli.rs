@@ -1,3 +1,4 @@
+mod image;
 mod workspace;
 use clap::{Parser, Subcommand};
 use factory::{
@@ -31,6 +32,11 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Manage inline images in a factory's canvas layout
+    Image {
+        #[command(subcommand)]
+        command: image::Image,
+    },
     /// Open the original factory.json pipeline editor on port 4141
     Legacy,
     /// Serve Factory tools over MCP stdio (use serve separately for background workers)
@@ -354,6 +360,9 @@ async fn execute(cli: &Cli) -> Output {
             let ws = selected
                 .or_else(|| (config.workspaces.len() == 1).then(|| &config.workspaces[0]))
                 .ok_or("Select a workspace with -w <id>. See factory plan.")?;
+            if let Command::Image { command } = &cli.command {
+                return image::execute(cli, &config, &ws.id, command);
+            }
             if matches!(cli.command, Command::Doctor) {
                 let report = Service::execute_at(
                     &cli.config,

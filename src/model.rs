@@ -1,4 +1,5 @@
 //! Portable factory format. All references are workspace-local, including triggers.
+pub mod image;
 pub mod logo;
 use crate::triggers;
 use schemars::JsonSchema;
@@ -274,6 +275,7 @@ impl Workspace {
             incoming.insert(b.id.as_str(), 0usize);
         }
         for f in &self.factories {
+            image::validate(&f.layout)?;
             register(&mut factories, "factory", &f.id, &f.name)?;
             for a in &f.agents {
                 register(&mut agents, "agent", &a.id, &a.name)?;

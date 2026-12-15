@@ -1,5 +1,6 @@
 import type {
   AgentInput,
+  CanvasImage,
   Board,
   Command,
   Config,
@@ -397,6 +398,32 @@ export class WorkspaceClient {
       (w.factories ??= []).push(factory),
     );
     return find(workspace.factories, factory.id, "factory");
+  }
+
+  /** Insert or update one image by ID, or remove it with null. */
+  setImage(factoryId: string, id: string, image: Omit<CanvasImage, "id"> | null) {
+    return this.#edit((workspace) => {
+      const factory = find(workspace.factories ?? [], factoryId, "factory");
+      const layout = (factory.layout ??= {});
+      if (typeof layout !== "object" || Array.isArray(layout))
+        throw new FactoryError("Expected a layout object.");
+      const value = layout as { annotations?: unknown[] };
+      const items = (value.annotations ??= []);
+      if (!Array.isArray(items)) throw new FactoryError("Expected an annotations array.");
+      const index = items.findIndex((item) =>
+        !!item && typeof item === "object" && "id" in item && item.id === id
+      );
+      if (index >= 0 && (items[index] as {type?:unknown}).type !== "image")
+        throw new FactoryError("The annotation ID is already in use.");
+      if (image === null) {
+        if (index < 0) throw new FactoryError("Unknown image.");
+        items.splice(index, 1);
+      } else {
+        const next = { ...image, type: "image", id };
+        if (index < 0) items.push(next);
+        else items[index] = next;
+      }
+    });
   }
 
   async createAgent(factoryId: string, agent: AgentInput) {

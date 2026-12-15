@@ -24,3 +24,18 @@ Automatic cycles, duplicate wires, missing boards and unknown fields are errors.
 ## Workspace identity
 
 An optional `logo` is a preset name (gate, orbit, layers, spark, film or wave) or a base64 PNG data URL up to 96 KiB decoded and 256 × 256 pixels. Omit it for initials. Existing files need no migration. Membership and credentials stay in the private instance database. Copying a workspace to another instance never copies access grants.
+
+## Canvas images
+
+Use **Add image**, paste an image from the clipboard, or drag a file onto the canvas. Upload one PNG, JPEG or WebP at a time. The editor downsizes large files and encodes them locally. Move the image by dragging it, resize from the lower corner, or click it to change the width and alt text. Undo applies to images too.
+
+Images are references for people on the canvas. They are not sent to agents as task input. Anyone with access to the definition or its Git history can see them.
+
+Each entry in `layout.annotations` uses a unique `id`, `type: image`, center coordinates `x` and `y`, integer `width` and `height` from 1 to 1600, `alt` up to 500 characters, and an inline `src` data URL. Use PNG, JPEG or WebP up to 512 KiB decoded and 1600 pixels per side. Remote links and SVG are not supported. The entire definition remains limited to 4 MiB. When using MCP, edit the annotation array on a copy of the latest state and use `factory_validate` and `factory_save` with the original base.
+
+```sh
+factory image add -w studio support diagram.png --id flow --alt "Support handoff" --x 340 --y -210
+factory image update -w studio support flow --width 420
+factory image list -w studio support
+factory image remove -w studio support flow
+```

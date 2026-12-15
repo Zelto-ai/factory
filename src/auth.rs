@@ -1,5 +1,6 @@
 //! Private identity store. The service authorizes the caller before it changes a
 //! workspace. This module owns credentials, immutable ownership and token lifetimes.
+mod picture;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use rand::{RngCore, rngs::OsRng};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -17,6 +18,8 @@ use std::{
 pub struct User {
     pub id: String,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     pub email: String,
     pub owner: bool,
     pub roles: HashMap<String, String>,
@@ -27,6 +30,8 @@ pub struct User {
 pub(crate) struct ChannelMember {
     pub id: String,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     #[serde(skip)]
     pub role: String,
 }
@@ -154,6 +159,10 @@ impl Auth {
               password_hash TEXT NOT NULL, owner INTEGER NOT NULL CHECK(owner IN (0,1))
             );
             CREATE UNIQUE INDEX IF NOT EXISTS single_owner ON users(owner) WHERE owner=1;
+            CREATE TABLE IF NOT EXISTS pictures(
+              user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+              revision TEXT NOT NULL, png BLOB NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS sessions(
               token_hash BLOB PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
             );
@@ -226,6 +235,11 @@ impl Auth {
     }
 
     pub fn login(&self, email: &str, password: &str) -> Result<String> {
+        let id = self.authenticate(email, password)?;
+        self.write(|db| session(db, &id))
+    }
+
+    pub(crate) fn authenticate(&self, email: &str, password: &str) -> Result<String> {
         let email = normalized_email(email).map_err(|_| INVALID)?;
         let found = account(&*self.lock()?, &email)?;
         let Some((id, hash)) = found else {
@@ -238,7 +252,7 @@ impl Auth {
         if !verify(password, &hash) {
             return Err(INVALID.into());
         }
-        self.write(|db| session(db, &id))
+        Ok(id)
     }
 
     pub fn user(&self, token: &str) -> Result<Option<User>> {
@@ -246,7 +260,7 @@ impl Auth {
         let tx = db.transaction().map_err(storage)?;
         let Some(mut user) = tx
             .query_row(
-                "SELECT u.id,u.name,u.email,u.owner FROM users u
+                "SELECT u.id,u.name,u.email,u.owner,p.revision FROM users u LEFT JOIN pictures p ON p.user_id=u.id
             JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=?1 AND s.expires>unixepoch()",
                 [digest(token)],
                 |row| {
@@ -255,6 +269,7 @@ impl Auth {
                         name: row.get(1)?,
                         email: row.get(2)?,
                         owner: row.get(3)?,
+                        picture: row.get(4)?,
                         roles: HashMap::new(),
                     })
                 },
@@ -297,8 +312,8 @@ impl Auth {
     pub(crate) fn channel_members(&self, workspace: &str) -> Result<Vec<ChannelMember>> {
         self.lock()?
             .prepare(
-                "SELECT u.id,u.name,CASE WHEN u.owner THEN 'owner' ELSE m.role END
-             FROM users u LEFT JOIN memberships m ON m.user_id=u.id AND m.workspace=?1
+                "SELECT u.id,u.name,CASE WHEN u.owner THEN 'owner' ELSE m.role END,p.revision
+             FROM users u LEFT JOIN pictures p ON p.user_id=u.id LEFT JOIN memberships m ON m.user_id=u.id AND m.workspace=?1
              WHERE u.owner OR m.role IS NOT NULL ORDER BY u.owner DESC,u.name,u.id",
             )
             .map_err(storage)?
@@ -307,6 +322,7 @@ impl Auth {
                     id: r.get(0)?,
                     name: r.get(1)?,
                     role: r.get(2)?,
+                    picture: r.get(3)?,
                 })
             })
             .map_err(storage)?
@@ -319,8 +335,8 @@ impl Auth {
         let tx = db.transaction().map_err(storage)?;
         let members = tx
             .prepare(
-                "SELECT u.id,u.name,u.email,CASE WHEN u.owner THEN 'owner' ELSE m.role END
-             FROM users u LEFT JOIN memberships m ON m.user_id=u.id AND m.workspace=?1
+                "SELECT u.id,u.name,u.email,CASE WHEN u.owner THEN 'owner' ELSE m.role END,p.revision
+             FROM users u LEFT JOIN pictures p ON p.user_id=u.id LEFT JOIN memberships m ON m.user_id=u.id AND m.workspace=?1
              WHERE u.owner OR m.role IS NOT NULL ORDER BY u.owner DESC,u.email",
             )
             .map_err(storage)?
@@ -330,6 +346,7 @@ impl Auth {
                     "name": r.get::<_, String>(1)?,
                     "email": r.get::<_, String>(2)?,
                     "role": r.get::<_, String>(3)?,
+                    "picture": r.get::<_,Option<String>>(4)?,
                 }))
             })
             .map_err(storage)?

@@ -69,7 +69,8 @@ async fn command(
     let Json(action) = body.map_err(|e| (e.status(), Json(json!({"error":e.body_text()}))))?;
     let result = if matches!(
         action,
-        Action::InstallAgent { .. }
+        Action::Profile { .. }
+            | Action::InstallAgent { .. }
             | Action::Listener { .. }
             | Action::BoardSync { .. }
             | Action::Messages { .. }
@@ -173,6 +174,10 @@ fn router(app: Shared, port: u16, accounts: Accounts) -> Router {
             get(accounts::session)
                 .post(accounts::authenticate)
                 .layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/pictures/{workspace}/{user}/{revision}",
+            get(accounts::picture),
         )
         .route("/api/v1/state", get(state))
         .route("/api/v1/command", post(command))

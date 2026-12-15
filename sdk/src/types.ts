@@ -172,6 +172,7 @@ export interface ChannelMessage {
   id: number;
   thread: number | null;
   author: string;
+  picture?: string;
   name: string;
   text: string;
   task: string | null;
@@ -249,7 +250,7 @@ export interface Channels {
   available: Task[];
   assigned: Task[];
   others: Task[];
-  members: { id: string; name: string }[];
+  members: { id: string; name: string; picture?: string }[];
 }
 
 export interface ReviewInbox {
@@ -293,7 +294,17 @@ export type Template = "content" | "support";
 
 export type WorkspaceRole = "admin" | "editor" | "viewer";
 
+export interface Profile {
+  id: string;
+  name: string;
+  /** Opaque revision. Null when the account uses initials. */
+  picture: string | null;
+  /** Static PNG data URL, included only on an explicit read. */
+  image?: string;
+}
+
 export interface User {
+  picture?: string;
   id: string;
   name: string;
   email: string;
@@ -315,6 +326,7 @@ export interface Credentials {
 export interface WorkspaceMembers {
   subscriptions: { board: string; user: string }[];
   members: (Pick<User, "id" | "name" | "email"> & {
+    picture: string | null;
     role: WorkspaceRole | "owner";
   })[];
   invites: {
@@ -397,6 +409,7 @@ export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
 export type Command =
+  | { action: "profile"; picture?: string; expected_account?: string }
   | {action:"agent_grants";workspace:string;base?:Workspace}
   | {action:"grant_agent";workspace:string;agent:string;fingerprint:string;confirm:boolean}
   | {action:"revoke_agent";workspace:string;agent:string}
@@ -470,6 +483,7 @@ interface Results {
   subscribe: BoardSubscription;
   unsubscribe: BoardSubscription;
   members: WorkspaceMembers;
+  profile: Profile;
   invite: { token: string };
   revoke: { ok: true };
   set_role: { ok: true };

@@ -19,6 +19,7 @@ fn member(role: &str) -> User {
         name: "Member".into(),
         email: "member@example.org".into(),
         owner: false,
+        picture: None,
         roles: [("studio".into(), role.into())].into(),
     }
 }
@@ -298,4 +299,145 @@ fn membership_actions_update_access_and_prevent_reusing_an_active_workspace_id()
     .unwrap();
     assert!(reader().roles.is_empty());
     remove().unwrap();
+}
+
+#[test]
+fn personal_pictures_follow_live_memberships_and_leave_no_message_copy() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (dir, app) = project();
+    let auth = app.auth().unwrap();
+    let password = "A test passphrase for profiles";
+    let owner = auth
+        .user(&auth.setup("Owner", "owner@example.org", password).unwrap())
+        .unwrap()
+        .unwrap();
+    let joined = |workspace: &str, email: &str, role: &str| {
+        let invite = auth.invite(workspace, email, role).unwrap();
+        let token = auth.accept(&invite, "Member", email, password).unwrap();
+        auth.user(&token).unwrap().unwrap()
+    };
+    let editor = joined("studio", "editor@example.org", "editor");
+    let reader = joined("studio", "reader@example.org", "viewer");
+    let stranger = joined("other", "stranger@example.org", "viewer");
+    let png = include_bytes!("../ui/public/assets/app-blue-32.png");
+    let inline = |data: &[u8]| format!("data:image/png;base64,{}", STANDARD.encode(data));
+    let mut original = png.to_vec();
+    original.extend_from_slice(b"not for other members");
+    let upload = |user: &User, picture: &str| {
+        call(&app, user, json!({"action":"profile","picture":picture}))
+    };
+    let get = |user: &User| call(&app, user, json!({"action":"profile"})).unwrap();
+    assert!(
+        serde_json::from_value::<Action>(json!({"action":"profile","id":editor.id,"picture":""}))
+            .is_err()
+    );
+    assert!(
+        call(
+            &app,
+            &reader,
+            json!({"action":"profile","picture":inline(png),"expected_account":editor.id})
+        )
+        .is_err()
+    );
+    assert!(get(&reader)["picture"].is_null());
+    assert!(get(&editor)["picture"].is_null());
+    assert!(upload(&reader, &inline(png)).is_ok());
+    assert!(get(&owner)["picture"].is_null());
+    assert!(upload(&editor, &inline(&original)).is_ok());
+    let profile = get(&editor);
+    let revision = profile["picture"].as_str().unwrap();
+    let bytes = auth
+        .picture(&reader.id, "studio", &editor.id, revision)
+        .unwrap()
+        .unwrap();
+    assert!(bytes.starts_with(b"\x89PNG"));
+    assert!(!bytes.windows(21).any(|s| s == b"not for other members"));
+    assert_eq!(profile["image"], inline(&bytes));
+    assert!(
+        auth.picture(&stranger.id, "studio", &editor.id, revision)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        auth.picture(&owner.id, "other", &editor.id, revision)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        auth.picture(&editor.id, "-", &editor.id, revision)
+            .unwrap()
+            .is_some()
+    );
+    for invalid in [
+        "gate".into(),
+        "/private/path".into(),
+        "https://example.org/me.png".into(),
+        "data:image/svg+xml;base64,PHN2Zy8+".into(),
+        inline(&png[..36]),
+        inline(&vec![0; 96 * 1024 + 1]),
+        inline(include_bytes!("../ui/public/assets/app-blue.png")),
+    ] {
+        assert!(upload(&editor, &invalid).is_err());
+    }
+    assert_eq!(get(&editor)["picture"], revision);
+    let message=call(&app,&editor,json!({"action":"discussion","workspace":"studio","request":{"operation":"post","board":"inbox","text":"Hello"}})).unwrap();
+    assert_eq!(message["message"]["picture"], revision);
+    let messages = || {
+        call(
+            &app,
+            &reader,
+            json!({"action":"messages","workspace":"studio","board":"inbox"}),
+        )
+        .unwrap()["messages"]
+            .clone()
+    };
+    assert_eq!(messages()[0]["picture"], revision);
+    let next = upload(&editor, &inline(png)).unwrap();
+    let replacement = next["picture"].as_str().unwrap();
+    assert_ne!(revision, replacement);
+    assert!(
+        auth.picture(&reader.id, "studio", &editor.id, revision)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(messages()[0]["picture"], replacement);
+    assert_eq!(
+        Service::open(&dir.path().join("factory.yaml"))
+            .unwrap()
+            .execute_as(
+                &editor,
+                Action::Profile {
+                    picture: None,
+                    expected_account: None
+                }
+            )
+            .unwrap()["picture"],
+        replacement
+    );
+    assert!(!app.state().unwrap().to_string().contains(replacement));
+    auth.remove("studio", &editor.id).unwrap();
+    assert!(messages()[0].get("picture").is_none());
+    assert!(
+        auth.picture(&reader.id, "studio", &editor.id, replacement)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        auth.picture(
+            &editor.id,
+            "studio",
+            &reader.id,
+            get(&reader)["picture"].as_str().unwrap()
+        )
+        .unwrap()
+        .is_none()
+    );
+    assert_eq!(get(&editor)["picture"], replacement);
+    assert!(upload(&editor, "").unwrap()["picture"].is_null());
+    assert!(get(&editor).get("image").is_none());
+    assert!(
+        auth.picture(&editor.id, "-", &editor.id, replacement)
+            .unwrap()
+            .is_none()
+    );
 }

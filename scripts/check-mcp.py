@@ -19,7 +19,7 @@ def setup_owner(exe, cwd, env):
             line = server.stderr.readline()
             url = re.search(r"http://127\.0\.0\.1:\d+", line).group()
             body = {"action": "setup", "name": "Owner", "email": "owner@example.org",
-                    "password": secrets.token_urlsafe(24)}
+                    "password": env["FACTORY_PASSWORD"]}
             req = urllib.request.Request(url + "/api/v1/session", json.dumps(body).encode(),
                                          {"Content-Type": "application/json", "Origin": url})
             http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -114,6 +114,7 @@ if sys.argv[1] == 'bridge.mjs':
 
 
 def check(exe, cwd, env, read_only):
+    env = dict(env, FACTORY_EMAIL="owner@example.org", FACTORY_PASSWORD=secrets.token_urlsafe(24))
     args = [exe, "mcp"] + (["--read-only"] if read_only else [])
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, cwd=cwd, env=env) as proc:
@@ -160,6 +161,7 @@ def check(exe, cwd, env, read_only):
             assert not call("members", workspace="studio")["invites"]
             if read_only:
                 assert len(tools) == 13
+                assert all(t["name"] != "factory_profile" for t in tools)
                 names = {tool["name"] for tool in tools}
                 assert {"factory_reviews", "factory_channels", "factory_messages"} <= names
                 assert "factory_discussion" not in names
@@ -178,7 +180,9 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  13 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 39
+            assert len(tools) == 40
+            assert "factory_profile" in {tool["name"] for tool in tools}
+            assert rpc("tools/call", {"name":"factory_profile","arguments":{}})["result"]["isError"]
             if os.name == "posix":
                 listener_contract(exe, cwd, call)
             assert call("chat", workspace="studio",request={"operation":"list"})["threads"] == []
@@ -211,6 +215,14 @@ def check(exe, cwd, env, read_only):
                                         capture_output=True, check=True, timeout=10)
                 return json.loads(result.stdout)
 
+            avatar = Path(__file__).resolve().parents[1] / "ui/public/assets/app-blue-32.png"
+            picture = cli("profile", "--image", str(avatar))
+            assert picture["id"] == owner and picture["picture"]
+            profile = call("profile")
+            assert profile["picture"] == picture["picture"] and profile["image"].startswith("data:image/png;base64,")
+            assert call("profile", picture="")["picture"] is None
+            assert cli("profile")["picture"] is None
+            print("Profile        →  CLI upload, MCP read and removal", flush=True)
             assert cli("subscribe", "issues")["user"] == owner
             assert call("subscribe", workspace="qa", board="issues", user=owner)["subscribed"]
             submitted = call("enqueue", workspace="qa", board="issues", input="the blank CSV")

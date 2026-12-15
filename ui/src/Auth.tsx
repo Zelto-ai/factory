@@ -3,18 +3,23 @@ import {
   useContext,
   useEffect,
   useId,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { ArrowRight, LoaderCircle, LogOut } from 'lucide-react'
+import { ArrowRight, LoaderCircle, LogOut, Camera, Trash2 } from 'lucide-react'
 import './auth.css'
+import { request } from './api'
+import { Portrait } from './Portrait'
+import { resizeSquare } from './WorkspaceLogo'
 
 export interface User {
   id: string
   name: string
   email: string
   owner: boolean
+  picture?: string
   roles: Record<string, string>
 }
 type Session = { initialized: boolean; user: User | null; local: boolean }
@@ -22,7 +27,12 @@ type Command =
   | { action: 'logout' }
   | { action: 'setup' | 'accept' | 'login'; name?: string; email: string; password: string; token?: string }
 
-const Auth = createContext<{ user: User; logout: () => void; local: boolean } | null>(null)
+const Auth = createContext<{
+  user: User
+  logout: () => void
+  local: boolean
+  savePicture: (picture: string) => Promise<void>
+} | null>(null)
 export function useAuth() {
   const auth = useContext(Auth)
   if (!auth) throw Error('Missing Factory session')
@@ -143,7 +153,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', refresh)
       controller.abort()
     }
-  }, [session?.user?.id, session?.local, busy, invite])
+  }, [session?.user?.id, session?.user?.picture, session?.local, busy, invite])
 
   async function authenticate(command: Command) {
     if (busy) return
@@ -163,12 +173,25 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (session?.user && invite === null) {
+    const account = session.user.id
     return (
       <Auth.Provider
-        key={session.user.id}
+        key={account}
         value={{
           user: session.user,
           local: session.local,
+          savePicture: async (picture) => {
+            const result = await request<{ id: string; picture: string | null }>({
+              action: 'profile',
+              expected_account: account,
+              picture,
+            })
+            setSession((old) =>
+              old?.user?.id === result.id
+                ? { ...old, user: { ...old.user, picture: result.picture ?? undefined } }
+                : old,
+            )
+          },
           logout: () => void authenticate({ action: 'logout' }),
         }}
       >
@@ -317,19 +340,138 @@ export function AuthGate({ children }: { children: ReactNode }) {
 }
 
 export function AccountMenu() {
-  const { user, logout, local } = useAuth()
+  const { user, logout, local, savePicture } = useAuth()
   const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const [draft, setDraft] = useState<string>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState('')
+  const generation = useRef(0)
   if (local) return null
+  const initial = (user.name.trim() || user.email).match(/^./u)?.[0].toUpperCase()
+  const avatar = (
+    <Portrait id={user.id} picture={user.picture}>
+      {initial}
+    </Portrait>
+  )
+  function reset() {
+    generation.current++
+    setDraft(undefined)
+    setError('')
+    setSaved('')
+  }
+  async function upload(file: File) {
+    const current = generation.current
+    setBusy(true)
+    setError('')
+    setSaved('')
+    try {
+      if (file.size > 16 * 1024 * 1024) throw Error('Choose an image under 16 MiB.')
+      const data = await resizeSquare(file, 'cover')
+      if (generation.current === current) setDraft(data)
+    } catch (e) {
+      if (generation.current === current) setError(explain(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function apply() {
+    if (draft === undefined || busy) return
+    const current = generation.current
+    setBusy(true)
+    setError('')
+    try {
+      await savePicture(draft)
+      if (generation.current === current) {
+        setSaved(draft ? 'Picture saved' : 'Picture removed')
+        setDraft(undefined)
+      }
+    } catch (e) {
+      if (generation.current === current) setError(explain(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <>
       <button className="account-toggle" aria-label="Account menu" title={user.name} popoverTarget={id}>
-        {(user.name.trim() || user.email).match(/^./u)?.[0].toUpperCase()}
+        {avatar}
       </button>
-      <div id={id} popover="auto" className="panel account-menu">
-        <strong>{user.name}</strong>
-        <small>{user.email}</small>
+      <div
+        id={id}
+        popover="auto"
+        className="panel account-menu"
+        onToggle={(e) => {
+          if (e.newState === 'closed') reset()
+        }}
+      >
+        <div className="account-heading">
+          <span className="account-preview" aria-hidden="true">
+            {draft === undefined ? (
+              avatar
+            ) : draft ? (
+              <img className="portrait" alt="" src={draft} />
+            ) : (
+              initial
+            )}
+          </span>
+          <div>
+            <strong>{user.name}</strong>
+            <small>{user.email}</small>
+          </div>
+        </div>
+        <input
+          type="file"
+          hidden
+          ref={input}
+          aria-label="Profile picture file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0]
+            e.currentTarget.value = ''
+            if (file) void upload(file)
+          }}
+        />
+        <button disabled={busy} onClick={() => input.current?.click()}>
+          <Camera />
+          {user.picture || draft ? 'Change picture' : 'Upload picture'}
+        </button>
+        {user.picture && draft === undefined && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              reset()
+              setDraft('')
+            }}
+          >
+            <Trash2 />
+            Remove picture
+          </button>
+        )}
+        {error && (
+          <small className="profile-error" role="alert">
+            {error}
+          </small>
+        )}
+        {saved && <small role="status">{saved}</small>}
+        {draft !== undefined && (
+          <>
+            <small>
+              {draft ? 'Visible in all your workspaces.' : 'Use initials in all your workspaces?'}
+            </small>
+            <div className="profile-save">
+              <button className="secondary" disabled={busy} onClick={reset}>
+                Cancel
+              </button>
+              <button className="primary" disabled={busy} onClick={() => void apply()}>
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </>
+        )}
         <hr />
-        <button popoverTarget={id} popoverTargetAction="hide" onClick={logout}>
+        <button disabled={busy} popoverTarget={id} popoverTargetAction="hide" onClick={logout}>
           <LogOut /> Log out
         </button>
       </div>

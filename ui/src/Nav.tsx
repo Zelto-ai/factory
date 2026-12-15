@@ -136,10 +136,13 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
             : factory.name || workspace.name}{' '}
         · Factory
       </h1>
-      <picture className="brand">
-        <source media="(max-width: 880px)" srcSet="/assets/mark-dark.svg" />
-        <img src="/assets/factory-dark.svg" alt="Factory" />
-      </picture>
+      <div className="brand">
+        <picture>
+          <source media="(max-width: 880px)" srcSet="/assets/mark-dark.svg" />
+          <img src="/assets/factory-dark.svg" alt="Factory" />
+        </picture>
+        <span className="beta-label">beta</span>
+      </div>
       <Icon aria-expanded={expanded} label="Toggle sidebar" onClick={toggle}>
         <PanelLeft />
       </Icon>

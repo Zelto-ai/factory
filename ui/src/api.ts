@@ -91,6 +91,7 @@ export type Work =
 
 export type Template = 'content' | 'support'
 type Command =
+  | { action: 'profile'; picture: string; expected_account: string }
   | {
       action: 'messages'
       workspace: string

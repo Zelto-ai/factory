@@ -53,6 +53,9 @@ fn description(name: &str) -> &'static str {
         "unsubscribe" => {
             "Remove a board from the owner's or specified member's review inbox. Does not change tasks or approval requirements."
         }
+        "profile" => {
+            "Read or change only the account authenticated by FACTORY_EMAIL and FACTORY_PASSWORD. Never request credentials in tool arguments. Omit picture to read, pass a static inline PNG data URL up to 96 KiB and 256 × 256 to set, or an empty string to remove. Obtain explicit consent before changing."
+        }
         "members" => {
             "List workspace members and outstanding invitations. Keep personal information private."
         }
@@ -216,7 +219,7 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 39);
+    assert_eq!(all.len(), 40);
     assert_eq!(tools(true).len(), 13);
     for tool in all {
         assert_eq!(tool.input_schema["type"], "object");

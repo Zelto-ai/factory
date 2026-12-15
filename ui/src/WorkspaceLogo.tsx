@@ -27,7 +27,7 @@ export function WorkspaceLogo({ workspace }: { workspace: Pick<Workspace, 'name'
   )
 }
 
-async function resize(file: File) {
+export async function resizeSquare(file: File, fit: 'contain' | 'cover') {
   // Verify the container before decoding, including when a file has been renamed.
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer())
   const signature = String.fromCharCode(...bytes)
@@ -45,7 +45,7 @@ async function resize(file: File) {
     canvas.width = canvas.height = 128
     const context = canvas.getContext('2d')
     if (!context) throw Error('Image resizing is unavailable in this browser.')
-    const scale = 128 / Math.max(bitmap.width, bitmap.height)
+    const scale = 128 / (fit === 'cover' ? Math.min : Math.max)(bitmap.width, bitmap.height)
     const width = bitmap.width * scale
     const height = bitmap.height * scale
     context.imageSmoothingQuality = 'high'
@@ -79,7 +79,7 @@ export function LogoPicker({ name, value, onChange, onPending }: PickerProps) {
     setPending(true)
     onPending(true)
     try {
-      const data = await resize(file)
+      const data = await resizeSquare(file, 'contain')
       if (input.current) select(data)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to load that image.')

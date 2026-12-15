@@ -33,6 +33,15 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Show or change your profile picture (requires FACTORY_EMAIL and FACTORY_PASSWORD)
+    Profile {
+        /// Static PNG up to 96 KiB and 256 × 256 pixels
+        #[arg(long, value_name = "FILE", conflicts_with = "remove")]
+        image: Option<PathBuf>,
+        /// Remove your current profile picture
+        #[arg(long)]
+        remove: bool,
+    },
     /// Review local model grants and agent fingerprints on this host
     AgentGrants,
     /// Allow future tasks for the reviewed agent to use this host's model
@@ -390,6 +399,42 @@ pub async fn run() -> Result<(), String> {
 type Output = Result<(Value, String), String>;
 async fn execute(cli: &Cli) -> Output {
     match &cli.command {
+        Command::Profile { image, remove } => {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            use std::io::Read;
+            let picture = if let Some(path) = image {
+                let mut bytes = vec![];
+                std::fs::File::open(path)
+                    .map_err(|e| format!("Cannot open profile picture: {e}"))?
+                    .take(factory::model::logo::MAX_PNG_BYTES as u64 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| format!("Cannot read profile picture: {e}"))?;
+                Some(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
+            } else {
+                remove.then(String::new)
+            };
+            let value = Service::execute_at(
+                &cli.config,
+                Action::Profile {
+                    picture,
+                    expected_account: None,
+                },
+            )?;
+            let status = if *remove {
+                "picture removed"
+            } else if image.is_some() {
+                "picture saved"
+            } else if value["picture"].is_string() {
+                "picture set"
+            } else {
+                "using initials"
+            };
+            let plain = format!(
+                "{} · {status}",
+                display_text(value["name"].as_str().unwrap_or_default())
+            );
+            return Ok((value, plain));
+        }
         Command::Serve {
             port,
             workers,

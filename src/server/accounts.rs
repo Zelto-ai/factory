@@ -62,6 +62,7 @@ impl Accounts {
                 name: "Local operator".into(),
                 email: String::new(),
                 owner: true,
+                picture: None,
                 roles: Default::default(),
             })),
             Some(_) if token.is_empty() => Ok(None),
@@ -165,4 +166,30 @@ pub(super) async fn authenticate(
         accounts.cookie
     );
     Ok(([(header::SET_COOKIE, cookie)], accounts.status(&token)?).into_response())
+}
+
+pub(super) async fn picture(
+    Extension(accounts): Extension<Accounts>,
+    headers: HeaderMap,
+    Path((workspace, target, revision)): Path<(String, String, String)>,
+) -> Result<Response, ApiError> {
+    let caller = accounts.require(&headers)?;
+    let missing = || reject(StatusCode::NOT_FOUND, "Picture unavailable.");
+    let auth = accounts.auth.as_ref().ok_or_else(missing)?;
+    let png = auth
+        .picture(&caller.id, &workspace, &target, &revision)
+        .map_err(bad)?
+        .ok_or_else(missing)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (
+                header::HeaderName::from_static("cross-origin-resource-policy"),
+                "same-origin",
+            ),
+        ],
+        png,
+    )
+        .into_response())
 }

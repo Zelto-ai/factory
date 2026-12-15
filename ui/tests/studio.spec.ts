@@ -375,3 +375,74 @@ test('phone command palette opens checks and links to a failing trigger', async 
   await errors.getByRole('button', { name: 'trigger/ticket' }).click()
   await expect(p.getByLabel('Signing secret variable')).toHaveValue('FACTORY_HOOK_TICKET')
 })
+
+test('a concurrent decision preserves unsent review text without allowing stale approval', async ({
+  studio: p,
+}) => {
+  await button(p, 'New task').click()
+  await p.getByRole('textbox', { name: 'Task' }).fill('Invoice export')
+  await button(p, 'Add task').click()
+  await p.getByLabel('Review draft').fill('My unsubmitted fix')
+  await button(p, 'Request changes').click()
+  await p.getByLabel('What should change?').fill('Also check the date column')
+  const {
+    tasks: [task],
+  } = await (await p.request.get(new URL(p.url()).origin + '/api/v1/state')).json()
+  const response = await p.request.post(new URL(p.url()).origin + '/api/v1/command', {
+    data: {
+      action: 'changes',
+      task: task.id,
+      workspace: task.workspace,
+      version: task.version,
+      text: 'Check refunds',
+    },
+  })
+  expect(response.ok()).toBe(true)
+  await expect(p.getByRole('alert').filter({ hasText: 'This task changed' })).toBeVisible()
+  await expect(p.getByLabel('Unsent draft', { exact: true })).toHaveValue('My unsubmitted fix')
+  await expect(p.getByLabel('Unsent feedback', { exact: true })).toHaveValue('Also check the date column')
+  await expect(button(p, 'Send feedback')).toHaveCount(0)
+  await expect(button(p, 'Approve')).toHaveCount(0)
+  p.once('dialog', (dialog) => dialog.dismiss())
+  await button(p, 'Discard edits and view latest').click()
+  await expect(p.getByLabel('Unsent draft', { exact: true })).toBeVisible()
+  p.once('dialog', (dialog) => dialog.accept())
+  await button(p, 'Discard edits and view latest').click()
+  await expect(p.getByLabel('Review draft')).toHaveValue(/Check refunds/)
+  await p.getByLabel('Review draft').fill('Approved with refund check')
+  await button(p, 'Approve').click()
+  await expect(button(p, /Approved specs.*Engineering/)).toBeVisible()
+  await expect(p.getByLabel('Unsent draft', { exact: true })).toHaveCount(0)
+})
+
+test('a manual answer remains recoverable when someone else answers first', async ({ studio: p }) => {
+  await p
+    .getByTestId('rf__node-agent:writer')
+    .getByRole('button', { name: 'Spec writer', exact: true })
+    .click()
+  await p.getByLabel('Provider').selectOption('manual')
+  await button(p, 'Save agent').click()
+  await expect(inspector(p)).toHaveCount(0)
+  await button(p, 'New task').click()
+  await p.getByRole('textbox', { name: 'Task' }).fill('Invoice export')
+  await button(p, 'Add task').click()
+  await p.getByLabel('Your answer').fill('My local answer')
+  const origin = new URL(p.url()).origin
+  const {
+    tasks: [task],
+  } = await (await p.request.get(origin + '/api/v1/state')).json()
+  const response = await p.request.post(origin + '/api/v1/command', {
+    data: {
+      action: 'answer',
+      workspace: task.workspace,
+      task: task.id,
+      version: task.version,
+      text: 'Other answer',
+    },
+  })
+  expect(response.ok()).toBe(true)
+  await expect(p.getByLabel('Unsent answer', { exact: true })).toHaveValue('My local answer')
+  await expect(inspector(p).getByText('Other answer', { exact: true }).first()).toBeVisible()
+  await expect(button(p, 'Submit answer')).toHaveCount(0)
+  await expect(button(p, 'Approve')).toHaveCount(0)
+})

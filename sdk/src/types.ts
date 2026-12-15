@@ -187,7 +187,19 @@ export interface WorkspaceMembers {
   }[];
 }
 
+type BoardTarget = {scope:string;remote:string;channel:string};
+export type BoardRequest =
+  | {operation: "setup" | "status"}
+  | {operation: "inspect"; scope:string; remote:string; channel?:string}
+  | (BoardTarget & {operation:"create";apply?:boolean} & (
+    | {provider:"slack"; slack_channel:string; slack_workspace?:string}
+    | {provider:"linear"|"github"|"jira"|"raw"; connector:string}))
+  | (BoardTarget & {operation:"remove";id:string;apply?:boolean});
+export type NativeSync = {id:string;channel:string;state:string;reason?:string;accept?:string;connect?:{connector:string};slack?:{channel:string;workspace?:string}};
+export type BoardResult = {operation:string;installed?:boolean;node?:boolean;npm?:boolean;version?:string;result?:string;identity?:string;channels?:string[];syncs?:NativeSync[];sync?:NativeSync;plan?:Record<string,unknown>;warning?:string};
+
 export type Command =
+  | {action:"board_sync";request:BoardRequest}
   | { action: "members"; workspace: string }
   | { action: "invite"; workspace: string; email: string; role: WorkspaceRole }
   | { action: "revoke" | "remove_member"; workspace: string; id: string }
@@ -224,6 +236,7 @@ export type Command =
 
 interface Results {
   state: State;
+  board_sync: BoardResult;
   install_agent: { name: string; skill: string; verified: boolean; registered: boolean; server: { command: string; args: string[] } };
   connection: { mcpServers: Record<string, { command: string; args: string[] }> };
   schema: Record<string, unknown>;

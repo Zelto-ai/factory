@@ -50,6 +50,7 @@ async function waitFor(read) {
 
 try {
   await copyFile(join(root, "examples/support/factory.yaml"), join(cwd, "factory.yaml"));
+  const operator = process.argv.includes("--factory-cli");
   const anonymous = process.argv.includes("--local-no-auth");
   const flags = anonymous ? ["--local-no-auth"] : [];
   const server = start(binary, ["serve", ...flags, "--port", "0"], ["ignore", "inherit", "pipe"]);
@@ -87,8 +88,7 @@ try {
   const state = async () =>
     (await fetch(base + "/state", { signal, headers, redirect: "error" })).json();
   await waitFor(() => state().catch(() => null));
-  const { task } = await team.tasks.create("support", "CSV export drops the last row.");
-  console.log("Board · queued support ticket", task.id);
+  const text = "CSV export drops the last row.";
   const launch = () =>
     start(
       process.execPath,
@@ -96,8 +96,6 @@ try {
         join(import.meta.dirname, "bridge.mjs"),
         "--local",
         "board",
-        "--port",
-        port,
         "--channel",
         "support",
         "--workspace",
@@ -106,19 +104,44 @@ try {
         "inbox",
         "--publish",
         "resolved=done",
-        "--once",
+        ...(operator
+          ? ["--factory-bin", binary, "--config", join(cwd, "factory.yaml"), "--sync-source", "linear"]
+          : ["--port", port, "--once"]),
       ],
-      "inherit",
-      credentials,
+      operator ? ["ignore", "pipe", "inherit"] : "inherit",
+      operator ? {} : credentials,
     );
-  let bridge = launch();
+  let task, bridge;
+  if (operator) {
+    await team.register({ watch: {}, sync: [{ key: "linear", platform: "linear" }] });
+    bridge = launch();
+    const output = createInterface({ input: bridge.stdout, signal });
+    const [line] = await once(output, "line", { signal });
+    assert.match(line, /Watching new synced roots/);
+    const { message } = await team.syncImport({
+      op: "post",
+      author: { id: "linear:user:U1", handle: "mock", name: "Alex", avatar: null, isBot: false },
+      from: "linear",
+      channel: "support",
+      text,
+      origin: {
+        channel: "linear:ENG", thread: "linear:ENG:123", subthread: null, message: "123", context: null,
+      },
+    });
+    task = { id: message, text };
+    console.log("Board · imported synthetic Linear issue", task.id);
+  } else {
+    ({ task } = await team.tasks.create("support", text));
+    console.log("Board · queued support ticket", task.id);
+    bridge = launch();
+  }
   const review = await waitFor(async () =>
     (await state()).tasks.find((t) => t.status === "review"),
   );
   assert.equal((await team.thread(task.id)).message.task.state, "claimed");
   assert.equal((await team.tasks.list({ channel: "done" })).tasks.length, 0);
   console.log("Factory · reviewing spec, source claimed, output empty");
-  if (!anonymous) {
+  if (!anonymous && !operator) {
     // Expire only the bridge's session in the disposable test project.
     const db = new DatabaseSync(join(cwd, ".factory", "auth.sqlite3"));
     try {
@@ -151,6 +174,10 @@ try {
   });
   assert.equal(approval.ok, true);
   console.log("Factory · approved, Engineering can start");
+  if (operator) {
+    await waitFor(async () => (await team.thread(task.id)).message.task?.state === "completed");
+    bridge.kill("SIGTERM");
+  }
   const [exit] = await once(bridge, "exit", { signal });
   assert.equal(exit, 0);
   assert.equal((await state()).tasks.filter((t) => t.board === "inbox").length, 1);

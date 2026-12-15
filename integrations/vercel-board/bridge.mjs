@@ -1,5 +1,7 @@
 // Optional sidecar. Local SQLite remains the authority for Factory execution.
 import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { isAbsolute } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { board } from "@vercel/board";
@@ -9,6 +11,59 @@ const lease = 120;
 const digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
 class AccessError extends Error {}
+
+// A trusted host can operate its own project without a browser account. The
+// binary and project are operator choices, never values from a Board message.
+export function factoryCli(binary, config, signal) {
+  async function request(body) {
+    signal.throwIfAborted();
+    const input = JSON.stringify(body);
+    if (Buffer.byteLength(input) > 1024 * 1024) throw Error("Factory command exceeds 1 MiB.");
+    const timeout = AbortSignal.timeout(15_000);
+    const child = spawn(binary, ["--config", config, "--json", "command"], {
+      stdio: ["pipe", "pipe", "ignore"],
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        FACTORY_SESSIONS: process.env.FACTORY_SESSIONS,
+      },
+      signal: AbortSignal.any([signal, timeout]),
+      killSignal: "SIGKILL",
+    });
+    const chunks = [];
+    let size = 0;
+    const limit = 64 * 1024 * 1024;
+    const code = await new Promise((resolve, reject) => {
+      child.once("error", () => {
+        if (signal.aborted) reject(signal.reason);
+        else if (timeout.aborted) reject(Error("Factory command timed out."));
+        else reject(new AccessError("Cannot launch Factory. Check --factory-bin."));
+      });
+      child.once("close", resolve);
+      child.stdout.once("error", () => reject(Error("Cannot read the Factory response.")));
+      child.stdout.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > limit) child.kill("SIGKILL");
+        else chunks.push(chunk);
+      });
+      child.stdin.once("error", () => reject(Error("Cannot send the Factory command.")));
+      child.stdin.end(input);
+    });
+    signal.throwIfAborted();
+    if (size > limit) throw Error("Factory response exceeds 64 MiB.");
+    if (code !== 0) throw Error(`Factory ${body.action} failed. Check the local project and binary.`);
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      throw Error("Factory returned an invalid command response.");
+    }
+  }
+  return {
+    state: () => request({ action: "state" }),
+    enqueue: ({ workspace, board, input, key }) =>
+      request({ action: "enqueue", workspace, board, input, key }),
+  };
+}
 
 export function factoryApi(port, signal) {
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
@@ -215,15 +270,52 @@ export async function processNext({ team, api, route, signal, pollMs = 2000 }) {
   }
 }
 
+// A sync imports messages, not tasks. Start at the head on each launch and
+// leave the durable one-task-per-thread constraint to Board. Re-reading a
+// partially processed page is safe even if another importer won the race.
+export async function watchSource({ team, api, route, signal, source }) {
+  const channel = team.channel(route.channel);
+  let { cursor } = await channel.messages({ limit: 1 });
+  return async function poll() {
+    if (!checkRoute(await api.state(), route)) return "paused";
+    const page = await channel.messages({ after: cursor, limit: 100 });
+    let promoted = 0;
+    for (const message of page.messages) {
+      signal.throwIfAborted();
+      if (
+        message.channel !== route.channel ||
+        message.from !== source ||
+        message.re !== null ||
+        message.deleted ||
+        message.task ||
+        !message.text.trim()
+      ) continue;
+      try {
+        await team.tasks.create({ re: message.id });
+        promoted++;
+      } catch (error) {
+        if (!["already_a_task", "message_deleted"].includes(error.code)) throw error;
+      }
+    }
+    cursor = page.cursor;
+    return promoted ? `Promoted ${promoted} synced thread(s).` : "idle";
+  };
+}
+
 const usage = `Usage: node bridge.mjs --channel support --workspace studio --board inbox
-    [--publish resolved=done] [--port 4141] [--once]
-    [--local .factory/board | --remote General]
+    [--publish resolved=done] [--once]
+    [--port 4141 | --factory-bin factory --config /path/to/factory.yaml]
+    [--local .factory/board | --remote General [--scope my-team]]
+    [--sync-source <exact message.from key>]
 
 Default: local Board, two workers. --once claims at most one task and waits
 for its outcome. Repeat --publish to map additional terminal boards.
-Supply FACTORY_EMAIL and FACTORY_PASSWORD through the environment.`;
+--sync-source also makes tasks of new synced roots while running. Use a
+trusted channel. With --remote specify --scope. Incompatible with --once.
+For HTTP supply FACTORY_EMAIL and FACTORY_PASSWORD through the environment.
+--factory-bin and --config use local operator rights instead.`;
 
-export function options(args) {
+export function options(args, env = process.env) {
   const { values } = parseArgs({
     args,
     options: {
@@ -231,25 +323,44 @@ export function options(args) {
       workspace: { type: "string" },
       board: { type: "string" },
       publish: { type: "string", multiple: true },
-      port: { type: "string", default: "4141" },
+      port: { type: "string" },
+      "factory-bin": { type: "string" },
+      config: { type: "string" },
       remote: { type: "string" },
+      scope: { type: "string" },
+      "sync-source": { type: "string" },
       local: { type: "string" },
       once: { type: "boolean" },
       help: { type: "boolean" },
     },
   });
   if (values.help) return { help: true };
-  const { channel, workspace, board, remote, local } = values;
+  const binary = values["factory-bin"];
+  if (binary !== undefined || values.config !== undefined) {
+    if (!binary?.trim() || !values.config || !isAbsolute(values.config))
+      throw Error("Supply --factory-bin and an absolute --config path together.");
+    if (values.port !== undefined || env.FACTORY_EMAIL !== undefined || env.FACTORY_PASSWORD !== undefined)
+      throw Error("Remove --port, FACTORY_EMAIL and FACTORY_PASSWORD for local operator mode.");
+  }
+  const { channel, workspace, board, remote, local, scope, "sync-source": source } = values;
   const isChannel = (s) => s && s.length <= 2048 && /^[a-z0-9_-]+(\/[a-z0-9_-]+)*$/.test(s);
   if (!workspace || !board || !isChannel(channel)) throw Error(usage);
   if (remote !== undefined && (local !== undefined || !remote.trim())) throw Error(usage);
+  if (scope !== undefined && (!remote || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(scope)))
+    throw Error(usage);
+  if (source !== undefined) {
+    if (values.once) throw Error("--sync-source watches new threads. Remove --once.");
+    if (remote && !scope) throw Error("Choose the Vercel team with --scope for automatic intake.");
+    if (!/^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?$/.test(source) || source === "board")
+      throw Error("Use an exact sync key from the imported message's from field.");
+  }
   const publish = new Map();
   for (const pair of values.publish ?? []) {
     const [source, target, ...rest] = pair.split("=");
     if (!source || !isChannel(target) || rest.length || publish.has(source)) throw Error(usage);
     publish.set(source, target);
   }
-  return { ...values, route: { channel, workspace, board, publish } };
+  return { ...values, port: values.port ?? "4141", binary, source, route: { channel, workspace, board, publish } };
 }
 
 async function main() {
@@ -260,9 +371,11 @@ async function main() {
   const stop = new AbortController();
   const { signal } = stop;
   for (const name of ["SIGINT", "SIGTERM"]) process.once(name, () => stop.abort());
-  const api = factoryApi(opts.port, signal);
+  const api = opts.binary
+    ? factoryCli(opts.binary, opts.config, signal)
+    : factoryApi(opts.port, signal);
   try {
-    await api.login(process.env.FACTORY_EMAIL, process.env.FACTORY_PASSWORD);
+    await api.login?.(process.env.FACTORY_EMAIL, process.env.FACTORY_PASSWORD);
   } finally {
     delete process.env.FACTORY_EMAIL;
     delete process.env.FACTORY_PASSWORD;
@@ -271,19 +384,25 @@ async function main() {
     checkRoute(await api.state(), opts.route);
     await runWorkers(opts, api, stop);
   } finally {
-    await api.logout();
+    await api.logout?.();
   }
 }
 
 async function runWorkers(opts, api, stop) {
   const { signal } = stop;
   const team = opts.remote
-    ? board({ name: opts.remote, ensure: false })
+    ? board({ name: opts.remote, team: opts.scope, ensure: false })
     : board({ backend: local({ dir: opts.local ?? ".factory/board" }) });
-  async function worker() {
+  const context = { team, api, route: opts.route, signal };
+  const jobs = Array.from({ length: opts.once ? 1 : 2 }, () => () => processNext(context));
+  if (opts.source) {
+    jobs.push(await watchSource({ ...context, source: opts.source }));
+    console.log(`Watching new synced roots from ${opts.source} in ${opts.channel}.`);
+  }
+  async function worker(next) {
     while (!signal.aborted) {
       try {
-        const status = await processNext({ team, api, route: opts.route, signal });
+        const status = await next();
         if (opts.once || !["idle", "paused"].includes(status)) console.log(status);
         if (opts.once) {
           if (status === "failed") process.exitCode = 1;
@@ -302,7 +421,7 @@ async function runWorkers(opts, api, stop) {
     }
   }
   // Wait for both workers to release outstanding claims before signing out.
-  const results = await Promise.allSettled(Array.from({ length: opts.once ? 1 : 2 }, worker));
+  const results = await Promise.allSettled(jobs.map(worker));
   const failed = results.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;
 }

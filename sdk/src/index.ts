@@ -2,6 +2,7 @@ import type {
   AgentInput,
   CanvasImage,
   Board,
+  BoardRequest,
   Command,
   Config,
   ConfigInput,
@@ -92,7 +93,7 @@ function delay(ms: number, signal: AbortSignal) {
 export class Factory {
   readonly #url: string;
   readonly #fetch: typeof globalThis.fetch;
-  readonly #timeout: number;
+  readonly #timeout: number | undefined;
   #token?: string;
   #identity = 0;
   #cached?: { tag: string; state: State };
@@ -103,7 +104,7 @@ export class Factory {
       "",
     );
     this.#fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
-    this.#timeout = options.timeoutMs ?? 15_000;
+    this.#timeout = options.timeoutMs;
   }
 
   #reset(token?: string) {
@@ -127,7 +128,7 @@ export class Factory {
       method: command ? "POST" : "GET",
       headers,
       body: command ? JSON.stringify(command) : undefined,
-      signal: deadline(this.#timeout, signal),
+      signal: deadline(this.#timeout ?? (command?.action === "board_sync" ? 150_000 : command?.action === "install_agent" ? 60_000 : 15_000), signal),
       redirect: "error",
     });
     if (response.status === 401 && identity === this.#identity) this.#reset();
@@ -234,6 +235,10 @@ export class Factory {
   /** Installs a local skill and configures the owner's MCP client. */
   installAgent(client: "codex" | "claude" | "t3", write = false) {
     return this.command({ action: "install_agent", client, write });
+  }
+
+  boardSync(request: BoardRequest) {
+    return this.command({action:"board_sync",request});
   }
 
   schema() {

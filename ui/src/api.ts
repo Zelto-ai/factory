@@ -94,6 +94,7 @@ type Command =
   | { action: 'revoke' | 'remove_member'; workspace: string; id: string }
   | { action: 'template'; template: Template }
   | { action: 'install_agent'; client: 'codex' | 'claude' | 't3'; write: boolean }
+  | { action: 'board_sync'; request: Record<string, unknown> }
   | { action: 'connection' }
   | { action: 'schema' }
   | { action: 'validate'; config: Config }

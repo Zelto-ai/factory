@@ -19,7 +19,7 @@ jobs:
           node-version: 24
       - name: Check the Vercel Board bridge against a local board
         working-directory: integrations/vercel-board
-        run: npm ci && npm test && npm run smoke
+        run: npm ci && npm test && npm run smoke && npm run smoke -- --factory-cli
       - run: python3 scripts/check-mcp.py
       - run: node scripts/check-slack.mjs
       - name: Check the TypeScript SDK against the Rust server
@@ -35,3 +35,6 @@ jobs:
         run: npx playwright install --with-deps chromium && npm run test:e2e
       - name: Test opt-in T3 adapter with a simulated host
         run: FACTORY_BIN="$PWD/target/debug/factory" node --test integrations/t3/thread.test.mjs
+      - name: Verify opt-in deployed Board adapters
+        working-directory: integrations/vercel-board/deploy
+        run: npm ci && npm test && node --env-file=sample.env check.mjs

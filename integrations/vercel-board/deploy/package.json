@@ -1,0 +1,30 @@
+{
+  "name": "@zelto/factory-board-sync-example",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "next build",
+    "start": "next start",
+    "test": "node --test verify.mjs",
+    "check": "node --env-file=.env.local check.mjs"
+  },
+  "dependencies": {
+    "@chat-adapter/github": "4.41.1",
+    "@chat-adapter/linear": "4.41.1",
+    "@chat-adapter/slack": "4.41.1",
+    "@vercel/board": "0.82.0",
+    "@vercel/connect": "2.3.4",
+    "chat": "4.41.1",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "overrides": {
+    "@vercel/cli-config": {
+      "zod": "^4.6.6"
+    }
+  }
+}

@@ -190,7 +190,7 @@ impl Service {
                 Self::filter_state(user, &mut body);
                 return Ok(body);
             }
-            Connection | InstallAgent { .. } => return Err(FORBIDDEN.into()),
+            Connection | BoardSync { .. } | InstallAgent { .. } => return Err(FORBIDDEN.into()),
             Save { base, config } => return self.save_visible(user, base, config),
             Schema | Template { .. } | Validate { .. } | Preview { .. } => {}
             Doctor { ref workspace } | Simulate { ref workspace, .. } => {

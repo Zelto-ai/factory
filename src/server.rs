@@ -67,7 +67,10 @@ async fn command(
 ) -> Result<Json<Value>, ApiError> {
     let user = accounts.require(&headers)?;
     let Json(action) = body.map_err(|e| (e.status(), Json(json!({"error":e.body_text()}))))?;
-    let result = if matches!(action, Action::InstallAgent { .. }) {
+    let result = if matches!(
+        action,
+        Action::InstallAgent { .. } | Action::BoardSync { .. }
+    ) {
         tokio::task::spawn_blocking(move || app.execute_as(&user, action))
             .await
             .map_err(|_| bad("Setup interrupted.".into()))?

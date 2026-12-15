@@ -2012,3 +2012,18 @@ pre {
 .install-agent h3[role='status'] {
   color: var(--mint);
 }
+.board-sync {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.board-sync summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.board-sync details > * + *,
+.board-sync p + button {
+  margin-top: 10px;
+}

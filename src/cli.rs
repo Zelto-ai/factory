@@ -32,6 +32,11 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Connect a Factory board to Slack, Linear, GitHub or Jira via Vercel Board
+    Board {
+        #[command(subcommand)]
+        command: BoardCommand,
+    },
     /// Manage inline images in a factory's canvas layout
     Image {
         #[command(subcommand)]
@@ -161,6 +166,15 @@ struct Review {
     text: String,
 }
 
+use factory::service::board_sync;
+#[derive(Subcommand)]
+enum BoardCommand {
+    #[command(flatten)]
+    Managed(board_sync::Request),
+    /// Run the local listener for one remote Board channel until stopped
+    Run(board_sync::BridgeArgs),
+}
+
 pub async fn run() -> Result<(), String> {
     let machine = std::env::args_os().any(|a| a == "--json");
     let args = std::env::args_os().collect::<Vec<_>>();
@@ -233,6 +247,25 @@ async fn execute(cli: &Cli) -> Output {
                 Service::execute_at(&cli.config, Action::Connection)?,
                 String::new(),
             ));
+        }
+        Command::Board {
+            command: BoardCommand::Managed(request),
+        } => {
+            return Ok((
+                Service::execute_at(
+                    &cli.config,
+                    Action::BoardSync {
+                        request: Box::new(request.clone()),
+                    },
+                )?,
+                String::new(),
+            ));
+        }
+        Command::Board {
+            command: BoardCommand::Run(args),
+        } => {
+            board_sync::run_bridge(&cli.config, cli.workspace.as_deref(), args)?;
+            return Ok((json!({"stopped":true}), "Stopped.".into()));
         }
         Command::Dispatch => {
             let action: Action =

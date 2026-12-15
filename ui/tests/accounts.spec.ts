@@ -59,6 +59,13 @@ test('owner setup, onboarding, invitation and live removal in separate browser s
     expect(
       (await guest.request.post(url + '/api/v1/command', { data: { action: 'connection' } })).status(),
     ).toBe(403)
+    expect(
+      (
+        await guest.request.post(url + '/api/v1/command', {
+          data: { action: 'board_sync', request: { operation: 'status' } },
+        })
+      ).status(),
+    ).toBe(403)
     await guest.keyboard.press('?')
     const dialog = guest.getByRole('dialog', { name: 'Connect your agent' })
     await expect(dialog.getByText('Ask the project owner')).toBeVisible()

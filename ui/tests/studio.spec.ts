@@ -775,3 +775,27 @@ test('connect modal offers real project commands, scoped prompts and local logos
   await modal.getByRole('button', { name: 'Close setup' }).click()
   await expect(modal).toHaveCount(0)
 })
+
+test('Board sync previews are offline, scoped and require a verified channel before applying', async ({
+  studio: p,
+}) => {
+  await p
+    .getByTestId('rf__node-board:inbox')
+    .getByRole('button', { name: 'Support inbox', exact: true })
+    .click()
+  await button(p, 'Sync').click()
+  await p.getByLabel('Vercel team').fill('acme')
+  await p.getByLabel('Vercel Connect connector').fill('linear/acme')
+  await button(p, 'Preview sync').click()
+  await expect(p.getByText('Review sync', { exact: true })).toBeVisible()
+  await expect(button(p, 'Start sync')).toBeDisabled()
+  await expect(p.locator('.board-sync pre')).toContainText('--workspace studio --board inbox')
+  await p.getByLabel('Sync from').selectOption('slack')
+  await expect(button(p, 'Start sync')).toHaveCount(0)
+  await p.getByLabel('Slack channel').fill('#support')
+  await button(p, 'Preview sync').click()
+  await expect(button(p, 'Request Slack approval')).toBeDisabled()
+  await p.getByText('Automatic intake and output').click()
+  await p.getByLabel('Promote new messages from').fill('board-sync/slack-TEST')
+  await expect(p.locator('.board-sync pre')).toContainText('--sync-source board-sync/slack-TEST')
+})

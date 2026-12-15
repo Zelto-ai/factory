@@ -9,7 +9,7 @@ export type Panel =
   | { kind: 'create'; item: 'workspace' | 'factory' | 'board' | 'agent'; at?: Point; name?: string }
   | { kind: 'rename'; item: 'factory' | 'workspace' | 'board'; id: string }
   | { kind: 'annotation'; id?: string; type?: 'note' | 'text'; at?: Point }
-  | (TriggerOwner & { trigger?: string })
+  | (TriggerOwner & { trigger?: string; sync?: boolean })
   | { kind: 'task'; id: string }
   | { kind: 'wire'; wire: Wire }
   | { kind: 'run'; agent?: string; board?: string; input?: string }

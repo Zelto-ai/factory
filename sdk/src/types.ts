@@ -207,7 +207,11 @@ export type ChatThread = {id:string;title:string;updated:number};
 export type ChatTurn = {id:string;text:string;answer:string;provider:string;model:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
 export type ChatState = {threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;models:string[];available:boolean;detail:string}[]};
 
+export type AgentGrants = { agents: {agent:string;provider:string;model:string;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
 export type Command =
+  | {action:"agent_grants";workspace:string;base?:Workspace}
+  | {action:"grant_agent";workspace:string;agent:string;fingerprint:string;confirm:boolean}
+  | {action:"revoke_agent";workspace:string;agent:string}
   | {action:"chat";workspace:string;request:ChatRequest}
   | {action:"board_sync";request:BoardRequest}
   | { action: "members"; workspace: string }
@@ -246,6 +250,9 @@ export type Command =
 
 interface Results {
   state: State;
+  agent_grants:AgentGrants;
+  grant_agent:AgentGrants;
+  revoke_agent:AgentGrants;
   chat: ChatState;
   board_sync: BoardResult;
   install_agent: { name: string; skill: string; verified: boolean; registered: boolean; server: { command: string; args: string[] } };

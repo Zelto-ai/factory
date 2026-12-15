@@ -1,0 +1,625 @@
+//! Local-model permissions belong to the operator's host, never to project YAML.
+//! A claim must match both the saved route and a still-live local SQLite lease.
+use super::Service;
+use crate::{
+    model::{Agent, Config, Destination, Workspace},
+    runtime::{Status, Task},
+};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet},
+    env, fs,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+};
+
+const PRIVATE: &str =
+    "Cannot access the private Factory permission store. Check HOME and its permissions.";
+const STALE: &str = "Local agent permission is missing or stale. Review and authorize the saved agent on this host.";
+const QUEUE: &str = "Only new tasks submitted after authorization can run. Submit a new request instead of retrying old work.";
+const STORAGE: &str = "Cannot verify the queue for this local agent.";
+type Result<T> = std::result::Result<T, String>;
+
+pub fn is_local(provider: &str) -> bool {
+    matches!(provider, "factory-codex" | "factory-ollama")
+}
+
+fn validate(agent: &Agent) -> Result<()> {
+    if !is_local(&agent.provider) {
+        return Err("Select a local Codex or Ollama provider.".into());
+    }
+    if !agent.enabled || !agent.approval {
+        return Err("Enable the agent and require approval before authorizing it.".into());
+    }
+    if agent.provider == "factory-codex" {
+        if !super::chat_provider::MODELS.contains(&agent.model.as_str()) {
+            return Err("Choose a supported Codex model or default.".into());
+        }
+    } else {
+        let model = &agent.model;
+        if model.len() > 160
+            || !model.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || model.contains("..")
+            || model.to_ascii_lowercase().contains("cloud")
+            || !model
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._/-:".contains(&b))
+        {
+            return Err("Choose an installed local Ollama model.".into());
+        }
+    }
+    Ok(())
+}
+
+fn hash(input: impl AsRef<[u8]>) -> String {
+    hex::encode(Sha256::digest(input))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Grant {
+    fingerprint: String,
+    // SQLite task rows are append-only. The cutoff also excludes old retries.
+    through: i64,
+}
+
+struct Store {
+    directory: PathBuf,
+    db: PathBuf,
+    identity: String,
+}
+
+impl Store {
+    fn host(project: &Path) -> Result<Self> {
+        let home = env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or(PRIVATE)?;
+        Self::new(&home, project)
+    }
+
+    fn new(home: &Path, project: &Path) -> Result<Self> {
+        let project = project.canonicalize().map_err(|_| STORAGE)?;
+        let key = hash(project.as_os_str().as_encoded_bytes());
+        let mut db = project.with_file_name(".factory");
+        if project.file_name() != Some("factory.yaml".as_ref()) {
+            db.push(project.file_name().ok_or(STORAGE)?);
+        }
+        db.push("tasks.sqlite3");
+        let meta = fs::symlink_metadata(&db).map_err(|_| STORAGE)?;
+        if !meta.is_file() {
+            return Err(STORAGE.into());
+        }
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            format!("{key}:{}:{}", meta.dev(), meta.ino())
+        };
+        #[cfg(not(unix))]
+        let identity = format!("{key}:{:?}", meta.created().map_err(|_| STORAGE)?);
+        Ok(Self {
+            directory: home.join(".config/zelto-factory").join(key),
+            db,
+            identity,
+        })
+    }
+
+    fn file(&self, workspace: &str, agent: &str) -> PathBuf {
+        let key = hash(json!([workspace, agent]).to_string());
+        self.directory.join(format!("{key}.json"))
+    }
+
+    fn read(&self, workspace: &str, agent: &str) -> Result<Option<Grant>> {
+        let path = self.file(workspace, agent);
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Ok(m) if m.is_file() && m.len() < 1024 => {}
+            _ => return Err(PRIVATE.into()),
+        }
+        self.private_dir()?;
+        serde_json::from_slice(&fs::read(path).map_err(|_| PRIVATE)?)
+            .map(Some)
+            .map_err(|_| PRIVATE.into())
+    }
+
+    fn private_dir(&self) -> Result<()> {
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&self.directory).map_err(|_| PRIVATE)?;
+        for dir in [self.directory.parent().ok_or(PRIVATE)?, &self.directory] {
+            let m = fs::symlink_metadata(dir).map_err(|_| PRIVATE)?;
+            if !m.is_dir() {
+                return Err(PRIVATE.into());
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if m.permissions().mode() & 0o077 != 0 {
+                    return Err(PRIVATE.into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // Include every upstream producer and trigger, even across factories.
+    // Cosmetic canvas metadata and disconnected workflows don't affect consent.
+    fn profile(&self, ws: &Workspace, agent: &Agent) -> (String, Vec<Value>) {
+        let mut producers: HashMap<&str, Vec<&Agent>> = HashMap::new();
+        for a in ws.agents() {
+            for b in &a.outputs {
+                producers.entry(b).or_default().push(a);
+            }
+        }
+        let mut pending = vec![agent];
+        let mut agents = HashSet::new();
+        let mut boards = HashSet::new();
+        while let Some(a) = pending.pop() {
+            if agents.insert(&a.id) {
+                for id in &a.watches {
+                    if boards.insert(id)
+                        && let Some(sources) = producers.get(id.as_str())
+                    {
+                        pending.extend(sources);
+                    }
+                }
+            }
+        }
+        let inputs: Vec<_> = ws
+            .boards
+            .iter()
+            .filter(|b| boards.contains(&b.id))
+            .collect();
+        let workers: Vec<_> = ws
+            .factories
+            .iter()
+            .flat_map(|f| f.agents.iter().map(|a| (&f.id, a)))
+            .filter(|(_, a)| agents.contains(&a.id))
+            .collect();
+        let triggers = ws
+            .triggers()
+            .filter_map(|(dest, t)| {
+                let target = match dest {
+                    Destination::Board(b) if boards.contains(&b.id) => format!("board:{}", b.id),
+                    Destination::Agent(a) if agents.contains(&a.id) => format!("agent:{}", a.id),
+                    _ => return None,
+                };
+                Some(json!({"id":t.id,"kind":t.kind,"enabled":t.enabled,"target":target}))
+            })
+            .collect();
+        let fingerprint = hash(
+            json!([
+                "local-agent-v1",
+                self.identity,
+                ws.id,
+                agent.id,
+                workers,
+                inputs
+            ])
+            .to_string(),
+        );
+        (fingerprint, triggers)
+    }
+
+    fn list(&self, ws: &Workspace) -> Result<Value> {
+        let mut entries = vec![];
+        for a in ws.agents().filter(|a| is_local(&a.provider)) {
+            let (fingerprint, triggers) = self.profile(ws, a);
+            let stored = self.read(&ws.id, &a.id)?;
+            let valid = validate(a);
+            let granted = valid.is_ok()
+                && stored
+                    .as_ref()
+                    .is_some_and(|r| r.fingerprint == fingerprint);
+            let reason = valid
+                .err()
+                .unwrap_or_else(|| if granted { String::new() } else { STALE.into() });
+            entries.push(json!({"agent":a.id,"provider":a.provider,"model":a.model,
+                "granted":granted,"reason":reason,"fingerprint":fingerprint,"triggers":triggers}));
+        }
+        Ok(json!({"agents":entries}))
+    }
+
+    fn grant(&self, ws: &Workspace, id: &str, expected: &str, confirm: bool) -> Result<()> {
+        if !confirm {
+            return Err("Confirm that future tasks, schedules and webhooks can use this model and subscription.".into());
+        }
+        let a = ws.agent(id)?;
+        validate(a)?;
+        let (fingerprint, _) = self.profile(ws, a);
+        if expected != fingerprint {
+            return Err(STALE.into());
+        }
+        if self
+            .read(&ws.id, id)?
+            .is_some_and(|g| g.fingerprint == fingerprint)
+        {
+            return Ok(());
+        }
+        self.private_dir()?;
+        // Serialize the cutoff with concurrent task inserts. Publish the private
+        // file while the lock is held. No active claim can cross this boundary.
+        let mut db = Connection::open_with_flags(&self.db, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(|_| STORAGE)?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| STORAGE)?;
+        let through = tx
+            .query_row(
+                "SELECT coalesce(max(rowid),0) FROM factory_tasks",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|_| STORAGE)?;
+        let mut file = tempfile::NamedTempFile::new_in(&self.directory).map_err(|_| PRIVATE)?;
+        let bytes = serde_json::to_vec(&Grant {
+            fingerprint,
+            through,
+        })
+        .map_err(|_| PRIVATE)?;
+        file.write_all(&bytes)
+            .and_then(|_| file.as_file().sync_all())
+            .map_err(|_| PRIVATE)?;
+        file.persist(self.file(&ws.id, id)).map_err(|_| PRIVATE)?;
+        drop(tx);
+        Ok(())
+    }
+
+    fn revoke(&self, workspace: &str, agent: &str) -> Result<()> {
+        self.private_dir()?;
+        match fs::remove_file(self.file(workspace, agent)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            _ => Err(PRIVATE.into()),
+        }
+    }
+
+    fn check(&self, ws: &Workspace, task: &Task) -> Result<()> {
+        let a = ws.agent(&task.agent)?;
+        validate(a)?;
+        if ws.id != task.workspace
+            || task.status != Status::Running
+            || !ws
+                .factories
+                .iter()
+                .any(|f| f.id == task.factory && f.agents.iter().any(|x| x.id == a.id))
+            || json!(task.snapshot) != json!(a)
+            || (!task.board.is_empty() && !a.watches.contains(&task.board))
+        {
+            return Err(STALE.into());
+        }
+        let grant = self.read(&ws.id, &a.id)?.ok_or(STALE)?;
+        if grant.fingerprint != self.profile(ws, a).0 {
+            return Err(STALE.into());
+        }
+        let db = Connection::open_with_flags(&self.db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| STORAGE)?;
+        // A fresh child of a pre-grant request is still old work. Require the
+        // whole chain to reach a root in this workspace after the cutoff.
+        let version = i64::try_from(task.version).map_err(|_| STALE)?;
+        let encoded = serde_json::to_string(task).map_err(|_| STALE)?;
+        let mut stmt=db.prepare(
+            "WITH RECURSIVE lineage(n, parent) AS (
+             SELECT rowid,json_extract(data,'$.parent') FROM factory_tasks
+             WHERE workspace=?1 AND id=?2 AND version=?3 AND status='running' AND lease_until>unixepoch() AND data=?4
+             UNION
+             SELECT t.rowid,json_extract(t.data,'$.parent') FROM factory_tasks t
+             JOIN lineage l ON l.parent=t.id WHERE t.workspace=?1
+             ) SELECT n,t.data FROM lineage l JOIN factory_tasks t ON t.rowid=l.n"
+        ).map_err(|_|STORAGE)?;
+        let mut rows = stmt
+            .query(params![ws.id, task.id, version, encoded])
+            .map_err(|_| STORAGE)?;
+        let mut root = false;
+        while let Some(row) = rows.next().map_err(|_| STORAGE)? {
+            if row.get::<_, i64>(0).map_err(|_| STORAGE)? <= grant.through {
+                return Err(QUEUE.into());
+            }
+            let data: String = row.get(1).map_err(|_| STORAGE)?;
+            let upstream: Task = serde_json::from_str(&data).map_err(|_| STORAGE)?;
+            let current = ws.agent(&upstream.agent).map_err(|_| STALE)?;
+            if json!(upstream.snapshot) != json!(current) {
+                return Err(STALE.into());
+            }
+            if upstream.parent.is_empty() {
+                root = true;
+                let label = upstream.history.first().ok_or(STALE)?.text.as_str();
+                if !matches!(label, "Board submission" | "Direct run") {
+                    let (_, id) = label.split_once(" · ").ok_or(STALE)?;
+                    let (dest, trigger) = ws
+                        .triggers()
+                        .find(|(d, t)| d.enabled() && t.enabled && t.id == id)
+                        .ok_or(STALE)?;
+                    let same_target = match dest {
+                        Destination::Board(b) => b.id == upstream.board,
+                        Destination::Agent(a) => {
+                            upstream.board.is_empty() && a.id == upstream.agent
+                        }
+                    };
+                    if !same_target
+                        || upstream.trigger_revision
+                            != Some(crate::runtime::trigger_revision(trigger))
+                    {
+                        return Err(STALE.into());
+                    }
+                }
+            }
+        }
+        if !root {
+            return Err(QUEUE.into());
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn invalidate_changed(path: &Path, base: &Config, config: &Config) -> Result<()> {
+    for ws in &base.workspaces {
+        let mut locals = ws.agents().filter(|a| is_local(&a.provider)).peekable();
+        if locals.peek().is_none() {
+            continue;
+        }
+        let store = Store::host(path)?;
+        for agent in locals {
+            let Some(previous) = store.read(&ws.id, &agent.id)? else {
+                continue;
+            };
+            let next = config.workspace(&ws.id).ok().and_then(|new| {
+                new.agent(&agent.id)
+                    .ok()
+                    .filter(|a| is_local(&a.provider))
+                    .map(|a| store.profile(new, a).0)
+            });
+            if next.as_ref() != Some(&previous.fingerprint)
+                || store.profile(ws, agent).0 != previous.fingerprint
+            {
+                store.revoke(&ws.id, &agent.id)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+impl Service {
+    pub fn agent_grants(&self, workspace: &str) -> Result<Value> {
+        self.review_agent_grants(workspace, None)
+    }
+
+    pub(super) fn review_agent_grants(
+        &self,
+        workspace: &str,
+        base: Option<&Workspace>,
+    ) -> Result<Value> {
+        let cfg = self.config()?;
+        let ws = cfg.workspace(workspace)?;
+        if base.is_some_and(|old| json!(old) != json!(ws)) {
+            return Err("The workspace changed. Reopen agent settings to review it.".into());
+        }
+        Store::host(&self.path)?.list(ws)
+    }
+
+    pub fn grant_agent(
+        &self,
+        workspace: &str,
+        agent: &str,
+        fingerprint: &str,
+        confirm: bool,
+    ) -> Result<Value> {
+        if !confirm {
+            return Err("Confirm model use before granting access.".into());
+        }
+        // Probe outside the edit lock. Revalidate the exact saved profile inside it.
+        let providers = super::chat_provider::providers()?;
+        let _guard = self.edit_lock()?;
+        let cfg = self.config()?;
+        let ws = cfg.workspace(workspace)?;
+        let store = Store::host(&self.path)?;
+        let worker = ws.agent(agent)?;
+        validate(worker)?;
+        let id = worker.provider.trim_start_matches("factory-");
+        let provider = providers
+            .as_array()
+            .and_then(|rows| rows.iter().find(|p| p["id"] == id))
+            .ok_or("Provider unavailable.")?;
+        if provider["available"] != true {
+            return Err(provider["detail"]
+                .as_str()
+                .unwrap_or("Provider unavailable.")
+                .into());
+        }
+        if !provider["models"]
+            .as_array()
+            .is_some_and(|models| models.iter().any(|m| m == &worker.model))
+        {
+            return Err("Select a model available on this host.".into());
+        }
+        store.grant(ws, agent, fingerprint, confirm)?;
+        store.list(ws)
+    }
+
+    pub fn revoke_agent(&self, workspace: &str, agent: &str) -> Result<Value> {
+        let _guard = self.edit_lock()?;
+        let store = Store::host(&self.path)?;
+        store.revoke(workspace, agent)?;
+        store.list(self.config()?.workspace(workspace)?)
+    }
+}
+
+pub fn authorize(project: &Path, task: &Task) -> Result<()> {
+    let config = Config::load(project)?;
+    Store::host(project)?.check(config.workspace(&task.workspace)?, task)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::{BoardProvider, Runtime, SqliteBoard};
+
+    fn fixture() -> (tempfile::TempDir, Store, Config, Runtime, SqliteBoard) {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("factory.yaml");
+        let mut cfg = Config::parse(include_bytes!("../../examples/content/factory.yaml")).unwrap();
+        let writer = &mut cfg.workspaces[0].factories[1].agents[0];
+        writer.provider = "factory-codex".into();
+        writer.model = "default".into();
+        cfg.validate().unwrap();
+        fs::write(&project, serde_yaml_ng::to_string(&cfg).unwrap()).unwrap();
+        fs::create_dir(root.path().join(".factory")).unwrap();
+        let db = root.path().join(".factory/tasks.sqlite3");
+        let board = SqliteBoard::open(&db).unwrap();
+        let runtime = Runtime::open(&db).unwrap();
+        let store = Store::new(&root.path().join("host"), &project).unwrap();
+        (root, store, cfg, runtime, board)
+    }
+
+    #[test]
+    fn permission_requires_saved_profile_and_new_claim() {
+        let (root, store, cfg, rt, board) = fixture();
+        let ws = &cfg.workspaces[0];
+        let fp = store.profile(ws, ws.agent("writer").unwrap()).0;
+        rt.run(ws, "writer", "old", None).unwrap();
+        assert!(store.grant(ws, "writer", &fp, false).is_err());
+        assert!(store.grant(ws, "writer", "stale", true).is_err());
+        store.grant(ws, "writer", &fp, true).unwrap();
+        let mut old = board.claim(&cfg).unwrap().unwrap();
+        assert_eq!(store.check(ws, &old).unwrap_err(), QUEUE);
+        old.status = Status::Failed;
+        old.version += 1;
+        board.settle(old).unwrap();
+        rt.enqueue(ws, "briefs", "new", None).unwrap();
+        store.grant(ws, "writer", &fp, true).unwrap();
+        let task = board.claim(&cfg).unwrap().unwrap();
+        store.check(ws, &task).unwrap();
+        let restarted =
+            Store::new(&root.path().join("host"), &root.path().join("factory.yaml")).unwrap();
+        restarted.check(ws, &task).unwrap();
+        let mut forged = task.clone();
+        forged.input = "unexpected".into();
+        assert!(store.check(ws, &forged).is_err());
+        let mut altered = task.clone();
+        altered.snapshot.as_mut().unwrap().instructions.push('!');
+        assert!(store.check(ws, &altered).is_err());
+        let mut changed = ws.clone();
+        changed.factories[0].agents[0].triggers[0].enabled = true;
+        assert!(store.check(&changed, &task).is_err());
+        changed = ws.clone();
+        let mut trigger = changed.factories[0].agents[0].triggers.remove(0);
+        trigger.enabled = true;
+        changed.boards[1].triggers.push(trigger);
+        changed.validate().unwrap();
+        assert!(store.check(&changed, &task).is_err());
+        assert_eq!(store.list(&changed).unwrap()["agents"][0]["granted"], false);
+        let mut other = ws.clone();
+        other.id = "other".into();
+        assert_eq!(store.list(&other).unwrap()["agents"][0]["granted"], false);
+        store.revoke(&ws.id, "writer").unwrap();
+        assert!(store.check(ws, &task).is_err());
+        store.grant(ws, "writer", &fp, true).unwrap();
+        assert_eq!(store.check(ws, &task).unwrap_err(), QUEUE);
+    }
+
+    #[test]
+    fn restored_route_does_not_accept_different_upstream_work() {
+        let (_root, store, cfg, rt, board) = fixture();
+        let ws = &cfg.workspaces[0];
+        let fp = store.profile(ws, ws.agent("writer").unwrap()).0;
+        store.grant(ws, "writer", &fp, true).unwrap();
+        let mut other = cfg.clone();
+        other.workspaces[0].factories[0].agents[0]
+            .instructions
+            .push('!');
+        rt.run(&other.workspaces[0], "researcher", "temporary route", None)
+            .unwrap();
+        let mut parent = board.claim(&other).unwrap().unwrap();
+        parent.output = "brief".into();
+        parent.status = Status::Completed;
+        parent.version += 1;
+        board.settle(parent).unwrap();
+        let child = board.claim(&cfg).unwrap().unwrap();
+        assert_eq!(store.check(ws, &child).unwrap_err(), STALE);
+    }
+
+    #[test]
+    fn board_event_must_match_the_reviewed_source() {
+        let (_root, store, mut cfg, rt, board) = fixture();
+        let ws = &mut cfg.workspaces[0];
+        let mut t = ws.factories[0].agents[0].triggers.remove(0);
+        t.enabled = true;
+        ws.boards[1].triggers.push(t);
+        let fp = store.profile(ws, ws.agent("writer").unwrap()).0;
+        store.grant(ws, "writer", &fp, true).unwrap();
+        let mut other = ws.clone();
+        other.boards[1].triggers[0].cron = "0 12 * * *".into();
+        rt.run_triggered(&other, "weekday", "different schedule", "slot")
+            .unwrap();
+        let mut task = board.claim(&cfg).unwrap().unwrap();
+        assert_eq!(store.check(&cfg.workspaces[0], &task).unwrap_err(), STALE);
+        task.status = Status::Failed;
+        task.version += 1;
+        board.settle(task).unwrap();
+        rt.run_triggered(&cfg.workspaces[0], "weekday", "normal schedule", "slot2")
+            .unwrap();
+        store
+            .check(&cfg.workspaces[0], &board.claim(&cfg).unwrap().unwrap())
+            .unwrap();
+    }
+
+    #[test]
+    fn descendants_of_old_requests_cannot_cross_authorization_boundary() {
+        let (_root, store, cfg, rt, board) = fixture();
+        let ws = &cfg.workspaces[0];
+        let fp = store.profile(ws, ws.agent("writer").unwrap()).0;
+        rt.run(ws, "researcher", "old", None).unwrap();
+        let mut parent = board.claim(&cfg).unwrap().unwrap();
+        store.grant(ws, "writer", &fp, true).unwrap();
+        parent.output = "brief".into();
+        parent.status = Status::Completed;
+        parent.version += 1;
+        board.settle(parent).unwrap();
+        let child = board.claim(&cfg).unwrap().unwrap();
+        assert_eq!(store.check(ws, &child).unwrap_err(), QUEUE);
+    }
+
+    #[test]
+    fn policy_is_private_and_bound_to_project() {
+        let (root, store, cfg, _, _) = fixture();
+        let ws = &cfg.workspaces[0];
+        let fp = store.profile(ws, ws.agent("writer").unwrap()).0;
+        store.grant(ws, "writer", &fp, true).unwrap();
+        let path = store.file(&ws.id, "writer");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let moved = root.path().join("moved");
+        fs::create_dir_all(moved.join(".factory")).unwrap();
+        fs::copy(root.path().join("factory.yaml"), moved.join("factory.yaml")).unwrap();
+        fs::copy(&store.db, moved.join(".factory/tasks.sqlite3")).unwrap();
+        let other = Store::new(&root.path().join("host"), &moved.join("factory.yaml")).unwrap();
+        assert_eq!(other.list(ws).unwrap()["agents"][0]["granted"], false);
+        fs::write(path, "{}").unwrap();
+        assert!(store.list(ws).is_err());
+        let mut agent = ws.agent("writer").unwrap().clone();
+        agent.approval = false;
+        assert!(validate(&agent).is_err());
+        agent.approval = true;
+        agent.model = "".into();
+        assert!(validate(&agent).is_err());
+        agent.provider = "factory-ollama".into();
+        agent.model = "untrusted:cloud".into();
+        assert!(validate(&agent).is_err());
+        agent.model = "qwen3:8b".into();
+        validate(&agent).unwrap();
+    }
+}

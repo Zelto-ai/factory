@@ -32,6 +32,18 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Review local model grants and agent fingerprints on this host
+    AgentGrants,
+    /// Allow future tasks for the reviewed agent to use this host's model
+    GrantAgent {
+        agent: String,
+        #[arg(long)]
+        fingerprint: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Block future local model calls for an agent
+    RevokeAgent { agent: String },
     /// Plan and review factory changes with your local chat client
     Chat {
         #[command(subcommand)]
@@ -430,6 +442,30 @@ async fn execute(cli: &Cli) -> Output {
             let ws = selected
                 .or_else(|| (config.workspaces.len() == 1).then(|| &config.workspaces[0]))
                 .ok_or("Select a workspace with -w <id>. See factory plan.")?;
+            let permission = match &cli.command {
+                Command::AgentGrants => Some(Action::AgentGrants {
+                    base: None,
+                    workspace: ws.id.clone(),
+                }),
+                Command::GrantAgent {
+                    agent,
+                    fingerprint,
+                    confirm,
+                } => Some(Action::GrantAgent {
+                    workspace: ws.id.clone(),
+                    agent: agent.clone(),
+                    fingerprint: fingerprint.clone(),
+                    confirm: *confirm,
+                }),
+                Command::RevokeAgent { agent } => Some(Action::RevokeAgent {
+                    workspace: ws.id.clone(),
+                    agent: agent.clone(),
+                }),
+                _ => None,
+            };
+            if let Some(action) = permission {
+                return Ok((Service::execute_at(&cli.config, action)?, String::new()));
+            }
             if let Command::Chat { request } = &cli.command {
                 let value = Service::execute_at(
                     &cli.config,

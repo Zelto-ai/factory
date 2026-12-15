@@ -60,7 +60,7 @@ On first launch, create the owner account. Open **New workspace** to choose a lo
 
 ## Start a content factory
 
-Choose **Content** when creating a workspace, or run `factory init --template content` in an empty directory. [Turn notes into a short video script](examples/content/README.md) with separate reviews for the brief and script. Both agents use mock templates until you configure a provider.
+Choose **Content** when creating a workspace, or run `factory init --template content` in an empty directory. [Turn notes into a short video script](examples/content/README.md) with separate reviews for the brief and script. Both agents use mock templates until you [authorize a model for an agent](docs/local-agents.md).
 
 ## Run headlessly
 

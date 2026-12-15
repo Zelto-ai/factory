@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Bot, ChevronRight, Play, Trash2 } from 'lucide-react'
+import { useAuth } from './Auth'
+import { LocalModel, isLocal, localProviders } from './LocalModel'
 import type { Agent } from './api'
 import { CheckRow, Icon, Inspector, Submit, Toggle } from './controls'
 import { useEditor } from './editor'
@@ -11,13 +13,31 @@ const tabs = ['Settings', 'Boards', 'Triggers'] as const
 
 export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string }) {
   const { snapshot, workspace, change, open, notify, dirty, tasks, paused } = useEditor()
-  const [base] = useState(snapshot.config)
+  const [base, setBase] = useState(snapshot.config)
+  const owner = useAuth().user.owner
+  const [waiting, setWaiting] = useState(false)
+  const [authorized, setAuthorized] = useState(false)
   const [value, setValue] = useState(agent)
   const [tab, setTab] = useState<(typeof tabs)[number]>(trigger ? 'Triggers' : 'Settings')
   const changed = JSON.stringify(agent) !== JSON.stringify(value)
   const pending = tasks.filter((t) => t.agent === agent.id && needsAttention(t))
-  const providers = [...new Set(['mock', 'manual', ...snapshot.providers, value.provider])]
+  const providers = [
+    ...new Set([
+      'mock',
+      'manual',
+      ...snapshot.providers,
+      ...(owner ? Object.keys(localProviders) : []),
+      value.provider,
+    ]),
+  ]
+  const local = isLocal(value.provider)
   const stale = base !== snapshot.config
+  useEffect(() => {
+    if (waiting && stale) {
+      if (!changed) setBase(snapshot.config)
+      setWaiting(false)
+    }
+  }, [waiting, stale, changed, snapshot.config])
   useEffect(() => {
     dirty(changed)
     return () => dirty(false)
@@ -33,7 +53,10 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
     if (ok) {
       dirty(false)
       notify('Saved ' + value.name)
-      open()
+      if (local && owner) {
+        setWaiting(true)
+        setTab('Settings')
+      } else open()
     }
   }
   async function remove() {
@@ -57,7 +80,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       actions={
         <Icon
           label="Run once"
-          disabled={!agent.enabled || paused || changed}
+          disabled={!agent.enabled || paused || changed || (local && !authorized)}
           onClick={() =>
             open({
               kind: 'run',
@@ -110,10 +133,20 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
           </label>
           <label>
             Provider
-            <select value={value.provider} onChange={(e) => update({ provider: e.target.value })}>
+            <select
+              value={value.provider}
+              onChange={(e) => {
+                const provider = e.target.value
+                update(
+                  isLocal(provider)
+                    ? { provider, model: provider === 'factory-codex' ? 'default' : '', approval: true }
+                    : { provider, ...(local ? { model: '' } : {}) },
+                )
+              }}
+            >
               {providers.map((name) => (
                 <option key={name} value={name}>
-                  {name}
+                  {isLocal(name) ? localProviders[name] : name}
                 </option>
               ))}
             </select>
@@ -122,7 +155,9 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                 ? 'Local template. Use {{input}} for the task text.'
                 : value.provider === 'manual'
                   ? 'A human supplies the answer.'
-                  : 'Runs the configured local session command.'}
+                  : local
+                    ? 'Text only. A human reviews each result.'
+                    : 'Runs the configured local session command.'}
             </small>
           </label>
           <label>
@@ -134,36 +169,52 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
               onChange={(e) => update({ instructions: e.target.value })}
             />
           </label>
-          <Toggle
-            label="Require human approval"
-            hint="Hold outputs for review before handoff."
-            checked={value.approval}
-            onChange={(approval) => update({ approval })}
-          />
+          {local && owner && (
+            <LocalModel
+              key={value.provider}
+              agent={value}
+              saved={!changed && !stale}
+              update={update}
+              onAccess={setAuthorized}
+            />
+          )}
+          {(!local || !value.approval) && (
+            <Toggle
+              label="Require human approval"
+              hint="Hold outputs for review before handoff."
+              checked={value.approval}
+              onChange={(approval) => update({ approval })}
+            />
+          )}
           <Toggle
             label="Agent enabled"
             checked={value.enabled}
             onChange={(enabled) => update({ enabled })}
           />
-          <details className="execution">
-            <summary>Model, repo and environment</summary>
-            <small>
-              Factory passes these values to configured session commands. The command handles repository
-              checkout and isolation.
-            </small>
-            <label>
-              Model
-              <input value={value.model} onChange={(e) => update({ model: e.target.value })} />
-            </label>
-            <label>
-              Repository
-              <input value={value.repo} onChange={(e) => update({ repo: e.target.value })} />
-            </label>
-            <label>
-              Environment
-              <input value={value.environment} onChange={(e) => update({ environment: e.target.value })} />
-            </label>
-          </details>
+          {!local && (
+            <details className="execution">
+              <summary>Model, repo and environment</summary>
+              <small>
+                Factory passes these values to configured session commands. The command handles repository
+                checkout and isolation.
+              </small>
+              <label>
+                Model
+                <input value={value.model} onChange={(e) => update({ model: e.target.value })} />
+              </label>
+              <label>
+                Repository
+                <input value={value.repo} onChange={(e) => update({ repo: e.target.value })} />
+              </label>
+              <label>
+                Environment
+                <input
+                  value={value.environment}
+                  onChange={(e) => update({ environment: e.target.value })}
+                />
+              </label>
+            </details>
+          )}
           <button type="button" className="danger subtle" onClick={remove}>
             <Trash2 />
             Remove agent

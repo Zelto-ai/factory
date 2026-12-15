@@ -2057,3 +2057,21 @@ pre {
     display: none;
   }
 }
+
+.local-model {
+  display: grid;
+  gap: 10px;
+  background: var(--panel);
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.local-model small {
+  margin: 0;
+}
+.local-model button {
+  white-space: normal;
+  height: auto;
+  min-height: 34px;
+}

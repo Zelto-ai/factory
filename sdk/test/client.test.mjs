@@ -685,3 +685,16 @@ test("comment threads preserve foreign reply metadata and reject ambiguous edits
   assert.deepEqual(raw().replies, { format: "unknown" });
   assert.equal(calls.filter((c) => c.body).length, 3);
 });
+
+test("chat permissions apply only to the send that requests them", async () => {
+  const { client, calls } = fixture(() => ({ turns: [] }));
+  const send = { operation: "send", text: "Advise", provider: "codex", model: "default" };
+  for (const permission of ["plan_only", "ask_first", "auto_accept_edits", "auto_apply"]) {
+    await client.chat("demo", { ...send, permission });
+    assert.deepEqual(calls.at(-1).body, {
+      action: "chat", workspace: "demo", request: { ...send, permission },
+    });
+  }
+  await client.chat("demo", send);
+  assert.deepEqual(calls.at(-1).body.request, send);
+});

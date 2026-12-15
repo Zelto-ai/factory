@@ -398,11 +398,16 @@ export type ListenerResult = ListenerKey & {
   publish?: string[];
 };
 
+/** Applies to one send. Omitted permission defaults to ask_first. */
+export type ChatPermission = "plan_only" | "ask_first" | "auto_accept_edits" | "auto_apply";
 export type ChatRequest =
   | {operation:"providers" | "list"}
   | {operation:"read" | "delete"; thread:string}
   | {operation:"cancel" | "apply" | "preview"; thread:string; turn:string; revision?:string}
-  | {operation:"send"; text:string; provider:string; model:string; effort?:string; thread?:string;auto_apply?:boolean};
+  | ({operation:"send"; text:string; provider:string; model:string; effort?:string; thread?:string} & (
+      | { permission?: ChatPermission; auto_apply?: false }
+      | { permission?: never; /** @deprecated Prefer permission. */ auto_apply?: boolean }
+    ));
 export type ChatThread = { id: string; title: string; updated: number; provider?: string; model?: string; status?: ChatTurn['status']; factory?: string };
 export type ChatTurn = {id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
 export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};

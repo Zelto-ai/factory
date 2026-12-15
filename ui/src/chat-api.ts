@@ -40,6 +40,7 @@ export type ChatState = {
   thread?: ChatThread
   turns?: ChatTurn[]
 }
+export type ChatPermission = 'plan_only' | 'ask_first' | 'auto_accept_edits' | 'auto_apply'
 export type ChatRequest =
   | { operation: 'providers' | 'list' }
   | { operation: 'read' | 'delete'; thread: string }
@@ -51,7 +52,7 @@ export type ChatRequest =
       provider: string
       model: string
       effort?: string
-      auto_apply?: boolean
+      permission?: ChatPermission
     }
 
 export function chat(workspace: string, data: ChatRequest) {

@@ -3,8 +3,6 @@ import {
   ArrowUp,
   ArrowUpRight,
   Network,
-  ShieldCheck,
-  Zap,
   Check,
   ChevronDown,
   Clapperboard,
@@ -20,7 +18,8 @@ import { useAuth } from './Auth'
 import { useEditor } from './editor'
 import { Icon } from './controls'
 import { describe } from './store'
-import { chat, type ChatState, type ChatTurn, type ChatProvider } from './chat-api'
+import { chat, type ChatState, type ChatTurn, type ChatProvider, type ChatPermission } from './chat-api'
+import { PermissionPicker } from './PermissionPicker'
 import { ModelPicker } from './ModelPicker'
 import { WorkflowDiagram } from './WorkflowDiagram'
 import './chat.css'
@@ -192,7 +191,12 @@ function OwnerChat({
   const [providerError, setProviderError] = useState('')
   const [reload, setReload] = useState(0)
   const [choice, choose] = useState(() => preference(storageKey))
-  const [auto, setAuto] = useState(false)
+  // OwnerChat remounts for a new user or workspace. Never carry a mode across conversations.
+  const [selection, setSelection] = useState<{ thread?: string; mode: ChatPermission }>()
+  const permission = selection && selection.thread === thread ? selection.mode : 'ask_first'
+  useEffect(() => {
+    setSelection((current) => (current?.thread === thread ? current : undefined))
+  }, [thread])
   const [preview, setPreview] = useState<{ turn: string; state?: ChatState; error?: string }>()
   const [visible, show] = useState<{ id: string; open: boolean }>()
   const [small, setSmall] = useState(() => matchMedia('(max-width: 1000px)').matches)
@@ -395,7 +399,7 @@ function OwnerChat({
               provider: provider!.id,
               model,
               effort,
-              auto_apply: auto,
+              permission,
               text: message,
             })
           : await chat(workspace.id, {
@@ -410,7 +414,10 @@ function OwnerChat({
         dirty(false)
         canvas?.clear()
         setDraft('')
-        if (!thread && next.thread) selectThread(next.thread.id)
+        if (!thread && next.thread) {
+          setSelection({ thread: next.thread.id, mode: permission })
+          selectThread(next.thread.id)
+        }
       }
       if (operation === 'apply') {
         await refresh()
@@ -427,6 +434,7 @@ function OwnerChat({
       if (draft.trim() && !window.confirm('Discard your unsent message?')) return
       setDraft('')
       setError('')
+      setSelection(undefined)
       input.current?.focus()
       return
     }
@@ -525,9 +533,15 @@ function OwnerChat({
                   </div>
                   <h2>What should we build?</h2>
                   <p>
-                    {auto
-                      ? 'Validated changes are saved directly. Live connections still need approval.'
-                      : 'Describe a workflow. Preview the diagram before you approve it.'}
+                    {
+                      {
+                        plan_only: 'Talk through a workflow without changing your workspace.',
+                        ask_first: 'Describe a workflow. Preview the diagram before you approve it.',
+                        auto_accept_edits: 'Renames save automatically. Review other edits before saving.',
+                        auto_apply:
+                          'Eligible changes save automatically. Protected changes still need approval.',
+                      }[permission]
+                    }
                   </p>
                 </div>
               )}
@@ -607,27 +621,12 @@ function OwnerChat({
                 )}
                 <div className="chat-actions">
                   {canvas && mentions.button}
-                  <label
-                    className={'chat-mode' + (auto ? ' automatic' : '')}
-                    title={
-                      auto
-                        ? 'Save validated edits directly. Provider access stays separate.'
-                        : 'Review and approve each change.'
-                    }
-                  >
-                    {auto ? <Zap /> : <ShieldCheck />}
-                    <span>{auto ? 'Auto-apply' : 'Ask first'}</span>
-                    <ChevronDown />
-                    <select
-                      aria-label="Edit permissions"
-                      value={auto ? 'auto' : 'ask'}
-                      disabled={busy || !!pending}
-                      onChange={(e) => setAuto(e.target.value === 'auto')}
-                    >
-                      <option value="ask">Ask first</option>
-                      <option value="auto">Auto-apply</option>
-                    </select>
-                  </label>
+                  <PermissionPicker
+                    key={thread}
+                    value={permission}
+                    choose={(mode) => setSelection({ thread, mode })}
+                    disabled={busy || loading || !!pending || !!inert || (!!canvas && !canvas.expanded)}
+                  />
                   <ModelPicker
                     providers={providers ?? []}
                     provider={provider}
@@ -709,11 +708,15 @@ function OwnerChat({
               )}
               <p className="chat-foot">
                 <LockKeyhole size={12} />
-                {auto
-                  ? 'Auto-apply saves validated edits directly. Live actions and removing review gates still require approval.'
-                  : thread
-                    ? 'Start a new chat to switch providers. Follow-ups include recent messages and workspace context.'
-                    : 'Your model receives your message and workspace context. History stays on this host.'}
+                {permission === 'plan_only'
+                  ? 'Plan only returns advice. Your model receives the message and workspace context.'
+                  : permission === 'auto_accept_edits'
+                    ? 'Only display names save automatically. A mixed proposal needs your approval in full.'
+                    : permission === 'auto_apply'
+                      ? 'Auto-apply saves validated edits directly. Live actions and removing review gates still require approval.'
+                      : thread
+                        ? 'Start a new chat to switch providers. Follow-ups include recent messages and workspace context.'
+                        : 'Your model receives your message and workspace context. History stays on this host.'}
               </p>
             </div>
           </section>

@@ -158,14 +158,19 @@ test('review channels follow a member across factories and release an item once'
     await reviewer.goto(url + '/#workspace=content&factory=script')
     await button(reviewer, 'Channels').click()
     await expect(reviewer).toHaveURL(/page=channels/)
-    await expect(button(reviewer, /Available.*1/)).toBeVisible()
+    await reviewer.locator('.room-nav').filter({ hasText: 'Available' }).click()
     await reviewer.getByLabel('Filter channels').selectOption('*')
     await button(reviewer, 'Pick up').click({ timeout: 10000 })
-    await expect(button(reviewer, /Assigned to me.*1/)).toHaveAttribute('aria-pressed', 'true')
+    await expect(
+      reviewer.locator('.channel-tabs').getByRole('button', { name: /Assigned to me.*1/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
     const claimed = await command(page, { action: 'channels' })
     expect(claimed.others[0].id).toBe(task.id)
     await reviewer.reload()
-    await button(reviewer, /Assigned to me.*1/).click()
+    await reviewer
+      .locator('.channel-tabs')
+      .getByRole('button', { name: /Assigned to me.*1/ })
+      .click()
     await reviewer
       .locator('.channel-feed')
       .getByRole('button', { name: /How small teams/ })
@@ -180,7 +185,9 @@ test('review channels follow a member across factories and release an item once'
       false,
     )
     await button(reviewer, 'Close panel').click()
-    await expect(button(reviewer, /Assigned to me.*0/)).toBeVisible()
+    await expect(
+      reviewer.locator('.channel-tabs').getByRole('button', { name: /Assigned to me.*0/ }),
+    ).toBeVisible()
     await reviewer
       .locator('.channel-directory')
       .getByRole('button', { name: /Topics.*Subscribed/ })

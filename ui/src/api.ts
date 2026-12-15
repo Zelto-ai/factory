@@ -91,6 +91,19 @@ export type Work =
 
 export type Template = 'content' | 'support'
 type Command =
+  | {
+      action: 'messages'
+      workspace: string
+      board: string
+      thread?: number
+      before?: number
+      limit?: number
+      search?: string
+      pinned?: boolean
+      following?: boolean
+      label?: string
+    }
+  | { action: 'discussion'; workspace: string; request: Record<string, unknown> }
   | { action: 'channels' | 'reviews'; workspace: string }
   | { action: 'subscribe' | 'unsubscribe'; workspace: string; board: string; user?: string }
   | { action: 'chat'; workspace: string; request: import('./chat-api').ChatRequest }

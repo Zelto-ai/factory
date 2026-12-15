@@ -222,6 +222,7 @@ impl Service {
     pub fn execute_as(&self, user: &User, action: Action) -> Result<Value, String> {
         use Action::*;
         match action {
+            Messages { .. } | Discussion { .. } => return self.discussion(Some(user), action),
             Channels { workspace } => return self.channels(Some(user), &workspace),
             Pick { .. } | Release { .. } | Assign { .. } => {
                 return self.assign_channel(Some(user), action);

@@ -8,8 +8,11 @@ import type {
   Config,
   ConfigInput,
   Credentials,
+  DiscussionRequest,
   FactoryInput,
   ListenerRequest,
+  MessageQuery,
+  PostOptions,
   ResultFor,
   Revision,
   Session,
@@ -429,6 +432,33 @@ export class WorkspaceClient {
       if (logo === null) delete workspace.logo;
       else if (logo !== undefined) workspace.logo = logo;
     });
+  }
+
+  /** Read local channel messages without advancing your read marker. */
+  messages(board: string, query: MessageQuery = {}) {
+    return this.#client.command({
+      ...query,
+      action: "messages",
+      workspace: this.id,
+      board,
+    });
+  }
+
+  /** Write a local discussion change as the signed-in user. */
+  discussion(request: DiscussionRequest) {
+    return this.#client.command({ action: "discussion", workspace: this.id, request });
+  }
+
+  /** Post a message or reply. This does not enqueue an agent task. */
+  async post(board: string, text: string, options: PostOptions = {}) {
+    const { message } = await this.discussion({
+      ...options,
+      operation: "post",
+      board,
+      text,
+    });
+    if (!message) throw new FactoryError("Missing posted message.");
+    return message;
   }
 
   /** All actionable channel tasks, including boards you do not follow. */

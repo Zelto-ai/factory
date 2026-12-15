@@ -1,5 +1,7 @@
 //! The owner may install and operate a fixed Vercel Board adapter. Project
 //! definitions cannot choose programs, packages, credential locations or URLs.
+mod inspector;
+
 use super::Service;
 use crate::model::Config;
 use schemars::JsonSchema;
@@ -32,6 +34,23 @@ pub enum Request {
     Status {},
     /// Install the pinned Board SDK with npm. Requires Node 22.18+.
     Setup {},
+    /// Open the native Board inspector for 30 minutes on this machine.
+    Inspector {
+        /// Use this project's separate, private offline Vercel Board.
+        #[arg(long, conflicts_with_all = ["scope","remote"])]
+        #[serde(default)]
+        local: bool,
+        /// Vercel team ID or slug.
+        #[arg(long, required_unless_present = "local")]
+        scope: Option<String>,
+        /// Existing Vercel Board name.
+        #[arg(long, required_unless_present = "local")]
+        remote: Option<String>,
+    },
+    /// Show the current project's inspector URL and expiry, if running.
+    InspectorStatus {},
+    /// Close this project's inspector without deleting any Board data.
+    InspectorStop {},
     /// List the Vercel actor, existing channels and managed syncs.
     Inspect {
         #[arg(long)]
@@ -108,6 +127,10 @@ const MANAGED: &[u8] = include_bytes!("../../integrations/vercel-board/managed.m
 const MANIFEST: &[u8] = include_bytes!("../../integrations/vercel-board/package.json");
 const FILES: &[(&str, &[u8])] = &[
     ("managed.mjs", MANAGED),
+    (
+        "inspector.mjs",
+        include_bytes!("../../integrations/vercel-board/inspector.mjs"),
+    ),
     (
         "bridge.mjs",
         include_bytes!("../../integrations/vercel-board/bridge.mjs"),
@@ -296,7 +319,7 @@ fn install(dir: &Path) -> Result<(), String> {
         probe.args([
             "--input-type=module",
             "-e",
-            "await import('./bridge.mjs'); await import('./managed.mjs')",
+            "await import('./bridge.mjs'); await import('./managed.mjs'); await import('./inspector.mjs')",
         ]),
         8,
     )?;
@@ -405,7 +428,21 @@ fn execute(request: Request) -> Result<Value, String> {
 
 impl Service {
     pub fn board_sync(&self, request: Request) -> Result<Value, String> {
-        execute(request)
+        self.board_request(request, Some(std::process::id()))
+    }
+
+    // A one-shot CLI/dispatch process exits as soon as it returns the URL.
+    pub(super) fn board_sync_once(&self, request: Request) -> Result<Value, String> {
+        self.board_request(request, None)
+    }
+
+    fn board_request(&self, request: Request, parent: Option<u32>) -> Result<Value, String> {
+        match request {
+            Request::Inspector { .. } | Request::InspectorStatus {} | Request::InspectorStop {} => {
+                inspector::operate(&self.path, request, parent)
+            }
+            _ => execute(request),
+        }
     }
 }
 

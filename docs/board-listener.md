@@ -8,7 +8,7 @@ A [managed sync](board-sync.md) brings conversations into Vercel Board. The list
 2. Choose the team, remote board and exact input channel. Use a dedicated channel containing only work you intend to run. The listener can claim **any eligible ready task** there.
 3. To promote new synced conversations automatically, enter the exact `from` key of a synced root. Leave it empty to promote tasks manually. This option only affects new roots the listener observes while running. Review missed messages manually after downtime.
 4. Map each terminal board that should publish results to an output channel authorized to receive the completed text. A terminal board has no watchers. An unmapped output can keep work pending.
-5. Start the listener. Monitor Activity and confirm the first delivery on Vercel Board.
+5. Start the listener. Check Task history in Commands and confirm the first delivery on Vercel Board.
 
 The listener runs with the host’s local operator rights. Incoming messages may trigger live agents. Review provider settings and restrict who can post before starting.
 

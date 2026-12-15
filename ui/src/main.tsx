@@ -7,12 +7,13 @@ import './style.css'
 import type { Factory, Snapshot, Workspace } from './api'
 import { Canvas, fit } from './Canvas'
 import { Chat } from './Chat'
-import { ChannelsPage } from './Channels'
+import type { Drafts } from './MessageComposer'
+import { ChannelRoom } from './ChannelRoom'
 import { ReviewProvider } from './Reviews'
 import { EditorContext, type Editor, type Panel, type Selection, type Tool } from './editor'
 import { selectionFromHash, selectionHash } from './location'
 import { position, stations } from './graph'
-import { Header, Palette, Sidebar } from './Nav'
+import { Header, Palette, SectionRail, Sidebar } from './Nav'
 import { MobileOverview } from './MobileOverview'
 import { HelpPanel, Panels } from './Panels'
 import { describe, useFactory } from './store'
@@ -37,6 +38,9 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const flow = useReactFlow()
   const { config } = snapshot
   const { user } = useAuth()
+  const drafts = useMemo<Drafts>(() => new Map(), [user.id])
+  const lastChannel = useRef(new Map<string, Selection>())
+  const lastChat = useRef(new Map<string, string | undefined>())
   const lastCanvas = useRef(new Map<string, string>())
   const [selection, setSelection] = useState<Selection>(() =>
     selectionFromHash(location.hash, config, user.owner),
@@ -270,6 +274,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   }
 
   useEffect(() => {
+    if (selection.page === 'channels') lastChannel.current.set(workspace.id, selection)
+    if (selection.page === 'chat') lastChat.current.set(workspace.id, selection.thread)
     if (!selection.page && factory.id) lastCanvas.current.set(workspace.id, factory.id)
     document.title =
       (channels
@@ -284,7 +290,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     })
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [workspace.id, factory.id, flow, selection.page])
+  }, [workspace.id, factory.id, flow, selection])
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -292,7 +298,9 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
         setSidebar(false)
       if (channels && e.key === 'Escape' && !connecting && !palette && !e.defaultPrevented) {
         if (narrow() && sidebar) setSidebar(false)
-        else open()
+        else if (panel) open()
+        else if (selection.thread) context.openChannels(workspace.id, selection.channel)
+        return
       }
       if (selection.page || unavailable || connecting || palette || e.defaultPrevented) return
       if (e.key === 'Escape') {
@@ -382,14 +390,18 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     paused,
     open,
     channels,
-    openChannels: (ws = workspace.id) => {
+    currentChannel: channels ? (selection.channel ?? workspace.boards[0]?.id) : undefined,
+    openChannels: (ws = workspace.id, channel, thread) => {
       if (!canLeave()) return
-      const target: Selection = { workspace: ws, page: 'channels' }
+      const target: Selection =
+        !channel && !channels && lastChannel.current.has(ws)
+          ? lastChannel.current.get(ws)!
+          : { workspace: ws, page: 'channels', channel, thread }
       if (selectionHash(target) !== location.hash) history.pushState(null, '', selectionHash(target))
       visit(target)
     },
     chatting,
-    openChat: (ws = workspace.id) => selectChat(ws, ws === workspace.id ? selection.thread : undefined),
+    openChat: (ws = workspace.id) => selectChat(ws, lastChat.current.get(ws)),
     navigate,
     switchFactory: (id, next) => navigate(workspace.id, id, next),
     change,
@@ -422,7 +434,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
         <div className="studio">
           <Header toggle={() => setSidebar(!sidebar)} expanded={sidebar} />
           <main ref={root} className={panel ? 'inspecting' : ''}>
-            {sidebar && (
+            {(!narrow() || sidebar) && <SectionRail expanded={sidebar} reveal={() => setSidebar(true)} />}
+            {sidebar && !channels && (
               <>
                 <button className="scrim" aria-label="Close navigation" onClick={() => setSidebar(false)} />
                 <Sidebar hide={() => setSidebar(false)} />
@@ -430,7 +443,14 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
             )}
             {channels ? (
               <>
-                <ChannelsPage inert={Boolean((phone && panel) || (narrow() && sidebar))} />
+                <ChannelRoom
+                  drafts={drafts}
+                  channel={selection.channel}
+                  thread={selection.thread}
+                  sidebar={sidebar}
+                  hide={() => setSidebar(false)}
+                  inert={Boolean((phone && panel) || (narrow() && sidebar))}
+                />
                 {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
               </>
             ) : chatting ? (

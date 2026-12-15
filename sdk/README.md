@@ -183,6 +183,41 @@ await video.enqueue("topics", "What happens when a webhook retries?");
 
 The [content workflow](../examples/content/README.md) holds drafts on the `briefs` and `recording` channels for review. Its agents use mock templates until you configure providers.
 
+## Discuss a local channel
+
+Use a workspace board ID. Messages stay on the Factory host and are visible to members of that workspace. A linked task is a reference. Posting or replying never queues an agent or sends anything to an external sync.
+
+```ts
+const support = client.workspace("studio");
+const page = await support.messages("inbox", { limit: 20 });
+const first = await support.post("inbox", "Is this ready for review?", {
+  key: "ticket-42-review-question",
+});
+const reply = await support.post("inbox", "I checked the export.", { thread: first.id });
+const thread = await support.messages("inbox", { thread: first.id });
+await support.discussion({
+  operation: "react", board: "inbox", id: reply.id, emoji: "👍", active: true,
+});
+```
+
+Use `task: task.id` to link a task in the same channel. Reuse a post's `key` only to retry the same text, thread and task. Message IDs are numbers. Pages show up to 50 root messages by default, oldest first within each page. Pass `before: page.before` when the cursor is non-null to load older messages. Set `limit` from 1 to 100. Search, label and pinned filters also return matching replies. Use `following: true` to filter followed conversations.
+
+```ts
+const results = await support.messages("inbox", { search: "export" });
+const edited = await support.discussion({
+  operation: "edit", board: "inbox", id: first.id,
+  version: first.version, text: "Is the Safari export ready for review?",
+});
+```
+
+Editors and admins can post, react, pin, label and follow. Set `active: false` to undo a reaction, pin, label or follow. Follow the root message for a whole thread. Use the current message version to edit or delete your own message. Admins can also delete other users’ messages. A stale revision fails. Fetch the current thread before deciding whether to retry.
+
+Reading a page leaves your unread count unchanged. To mark all messages through the latest known ID as read, use `await support.discussion({ operation: "read", board: "inbox", through: page.latest })`. Viewers can read messages and advance their own read markers.
+
+## Inspect Vercel Board
+
+Only the installation owner can operate the native inspector. Use `client.boardSync({ operation: "inspector_status" })` to check its state. After setting up the adapter, explicitly open a local Board with `client.boardSync({ operation: "inspector", local: true })`, or supply `scope` and `remote` for an existing hosted Board. Keep the returned loopback URL private. Close it with `client.boardSync({ operation: "inspector_stop" })`. The local inspector uses its own Board data store. Factory channel discussion stays in the host project.
+
 ## Add a reference image
 
 Supply a [bounded PNG, JPEG or WebP](../SPEC.md#canvas-images). The SDK keeps other annotations intact. Use the same ID to replace the image or pass null to remove it.

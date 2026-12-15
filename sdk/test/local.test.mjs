@@ -274,6 +274,9 @@ test(
     await assert.rejects(member.grantAgent("test","writer","bad",true), {status:403});
     await assert.rejects(member.revokeAgent("test","writer"), {status:403});
     await assert.rejects(member.boardSync({operation:"status"}), {status:403});
+    await assert.rejects(member.boardSync({operation:"inspector_status"}), {status:403});
+    await assert.rejects(member.boardSync({operation:"inspector_stop"}), {status:403});
+    await assert.rejects(member.boardSync({operation:"inspector", local:true}), {status:403});
     await assert.rejects(member.connection(), { status: 403 });
     assert.deepEqual(
       (await member.state()).config.workspaces.map((w) => w.id),
@@ -438,6 +441,99 @@ test("channel assignments enforce scope, roles and the reviewed revision", async
   assert.equal(complete.assignee, undefined);
   assert.deepEqual((await ws.channels()).assigned, []);
   assert.deepEqual((await team.channels()).others, []);
+});
+
+test("discussion separates task links, threads, filtering and paging from agent work", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  await ws.createBoard({ id: "notes", name: "Notes" });
+  await ws.createBoard({ id: "other", name: "Other" });
+  const task = await ws.enqueue("notes", "Check the title");
+  const post = await ws.post("notes", "Ready to review", { key: "first", task: task.id });
+  assert.equal(post.task, task.id);
+  const retry = await ws.post("notes", "Ready to review", { key: "first", task: task.id });
+  assert.equal(retry.id, post.id);
+  await assert.rejects(ws.post("other", "Incorrect task", { task: task.id }));
+  await assert.rejects(ws.post("other", "Incorrect thread", { thread: post.id }));
+  const second = await ws.post("notes", "Second message");
+  const reply = await ws.post("notes", "This is a reply", { thread: post.id });
+  const page = await ws.messages("notes", { limit: 1 });
+  assert.deepEqual(page.messages.map((m) => m.id), [second.id]);
+  assert.ok(page.before);
+  const older = await ws.messages("notes", { before: page.before, limit: 1 });
+  assert.deepEqual(older.messages.map((m) => m.id), [post.id]);
+  assert.equal(older.messages[0].replies, 1);
+  assert.equal(older.before, null);
+  const thread = await ws.messages("notes", { thread: post.id });
+  assert.equal(thread.root.id, post.id);
+  assert.deepEqual(thread.messages.map((m) => m.id), [reply.id]);
+  const result = await ws.messages("notes", { search: "a reply" });
+  assert.deepEqual(result.messages.map((m) => m.id), [reply.id]);
+  const target = { board: "notes", id: post.id };
+  const { message: edited } = await ws.discussion({
+    ...target, operation: "edit", version: post.version, text: "Approved copy",
+  });
+  assert.equal(edited.text, "Approved copy");
+  await assert.rejects(ws.discussion({ ...target, operation: "delete", version: post.version }));
+  await ws.discussion({ ...target, operation: "follow", active: true });
+  await ws.discussion({ ...target, operation: "label", label: "editorial", active: true });
+  await ws.discussion({ ...target, operation: "pin", active: true });
+  await ws.discussion({ ...target, operation: "react", emoji: "👍", active: true });
+  const pinned = await ws.messages("notes", { pinned: true });
+  assert.equal(pinned.messages.length, 1);
+  const [current] = pinned.messages;
+  assert.equal(current.id, post.id);
+  assert.equal(current.following, true);
+  assert.deepEqual(current.labels, ["editorial"]);
+  assert.deepEqual(current.reactions, [{ emoji: "👍", count: 1, mine: true }]);
+  const deleted = await ws.discussion({ ...target, operation: "delete", version: current.version });
+  assert.equal(deleted.message.deleted, true);
+  assert.equal(deleted.message.text, "");
+  assert.deepEqual((await ws.messages("other")).messages, []);
+  assert.deepEqual(await ws.tasks(), [task]);
+});
+
+test("discussion uses current membership, isolates unread state and denies viewer writes", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  const viewer = new Factory({ baseUrl });
+  const setup = await owner.setup({
+    name: "Owner", email: "owner@example.org", password: crypto.randomUUID(),
+  });
+  const ws = owner.workspace("test");
+  await ws.createBoard({ id: "notes", name: "Notes" });
+  const hidden = await owner.createWorkspace({
+    id: "private", name: "Private", boards: [{ id: "notes", name: "Notes" }],
+  });
+  const privateWs = owner.workspace(hidden.id);
+  await privateWs.post("notes", "Private draft");
+  const email = "reader@example.org";
+  const invite = await ws.invite(email, "viewer");
+  const joined = await viewer.accept({ ...invite, name: "Reader", email, password: crypto.randomUUID() });
+  const reader = viewer.workspace("test");
+  const post = await ws.post("notes", "Public to the team");
+  const page = await reader.messages("notes");
+  assert.equal(page.user, joined.user.id);
+  assert.equal(page.role, "viewer");
+  assert.equal(page.latest, post.id);
+  assert.equal(page.messages[0].author, setup.user.id);
+  assert.equal(page.messages.length, 1);
+  assert.equal(page.unread.notes, 1);
+  await assert.rejects(viewer.workspace("private").messages("notes"), { status: 403 });
+  await assert.rejects(reader.post("notes", "No permission"), { status: 403 });
+  const read = await reader.discussion({ operation: "read", board: "notes", through: page.latest });
+  assert.equal(read.message, null);
+  assert.equal(read.read, page.latest);
+  assert.equal((await reader.messages("notes")).unread.notes ?? 0, 0);
+  await ws.setRole(joined.user.id, "editor");
+  const reply = await reader.post("notes", "Reviewed", { thread: post.id });
+  assert.equal(reply.author, joined.user.id);
+  assert.equal((await ws.messages("notes")).messages[0].unread, 1);
+  await assert.rejects(reader.discussion({
+    operation: "edit", board: "notes", id: post.id, version: post.version, text: "Not mine",
+  }));
+  await ws.removeMember(joined.user.id);
+  await assert.rejects(reader.messages("notes"), { status: 403 });
 });
 
 test("SDK image edits preserve existing canvas annotations", async (t) => {

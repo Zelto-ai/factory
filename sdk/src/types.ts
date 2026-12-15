@@ -135,6 +135,81 @@ export interface Task {
   review_outputs?: string[];
 }
 
+export interface ChannelMessage {
+  image?: string;
+  id: number;
+  thread: number | null;
+  author: string;
+  name: string;
+  text: string;
+  task: string | null;
+  version: number;
+  /** Unix seconds. */
+  created: number;
+  edited: number | null;
+  deleted: boolean;
+  pinned: boolean;
+  labels: string[];
+  following: boolean;
+  replies: number;
+  /** Unread replies on a thread root. */
+  unread: number;
+  reactions: { emoji: string; count: number; mine: boolean }[];
+}
+
+export interface MessageQuery {
+  /** Numeric root ID to load a thread. */
+  thread?: number;
+  before?: number;
+  /** 1–100, default 50. */
+  limit?: number;
+  search?: string;
+  pinned?: boolean;
+  following?: boolean;
+  label?: string;
+}
+
+export interface MessagePage {
+  workspace: string;
+  board: string;
+  user: string;
+  role: WorkspaceRole | "owner";
+  messages: ChannelMessage[];
+  root: ChannelMessage | null;
+  /** Supply this cursor as before to read older messages. */
+  before: number | null;
+  latest: number;
+  unread: Record<string, number>;
+  read: number;
+}
+
+export interface PostOptions {
+  image?: string;
+  /** Reply to an existing root message. */
+  thread?: number;
+  /** Link a task on the same channel. */
+  task?: string;
+  /** Reuse this key for retries of the same post. */
+  key?: string;
+}
+
+export type DiscussionRequest = { board: string } & (
+  | ({ operation: "post"; text: string } & PostOptions)
+  | { operation: "edit"; id: number; version: number; text: string }
+  | { operation: "delete"; id: number; version: number }
+  | { operation: "react"; id: number; emoji: string; active: boolean }
+  | { operation: "follow" | "pin"; id: number; active: boolean }
+  | { operation: "label"; id: number; label: string; active: boolean }
+  | { operation: "read"; through: number }
+);
+
+export interface DiscussionResult {
+  workspace: string;
+  board: string;
+  message: ChannelMessage | null;
+  read: number;
+}
+
 export interface Channels {
   workspace: string;
   user: string;
@@ -220,7 +295,13 @@ export interface WorkspaceMembers {
 }
 
 type BoardTarget = {scope:string;remote:string;channel:string};
+export type BoardInspectorRequest =
+  | { operation: "inspector"; local: true; scope?: never; remote?: never }
+  | { operation: "inspector"; local?: false; scope: string; remote: string }
+  | { operation: "inspector_status" | "inspector_stop" };
+
 export type BoardRequest =
+  | BoardInspectorRequest
   | {operation: "setup" | "status"}
   | {operation: "inspect"; scope:string; remote:string; channel?:string}
   | (BoardTarget & {operation:"create";apply?:boolean} & (
@@ -228,7 +309,28 @@ export type BoardRequest =
     | {provider:"linear"|"github"|"jira"|"raw"; connector:string}))
   | (BoardTarget & {operation:"remove";id:string;apply?:boolean});
 export type NativeSync = {id:string;channel:string;state:string;reason?:string;accept?:string;connect?:{connector:string};slack?:{channel:string;workspace?:string}};
-export type BoardResult = {operation:string;installed?:boolean;node?:boolean;npm?:boolean;version?:string;result?:string;identity?:string;channels?:string[];syncs?:NativeSync[];sync?:NativeSync;plan?:Record<string,unknown>;warning?:string};
+export interface BoardResult {
+  operation: string;
+  installed?: boolean;
+  node?: boolean;
+  npm?: boolean;
+  version?: string;
+  result?: string;
+  identity?: string;
+  channels?: string[];
+  syncs?: NativeSync[];
+  sync?: NativeSync;
+  plan?: Record<string, unknown>;
+  warning?: string;
+  running?: boolean;
+  local?: boolean;
+  scope?: string;
+  remote?: string;
+  /** Private inspector URL. Keep it out of logs. */
+  url?: string;
+  /** Unix seconds. */
+  expiresAt?: number;
+}
 
 type ListenerKey = { workspace: string; board: string };
 export type ListenerRequest = ListenerKey & (
@@ -269,6 +371,8 @@ export type Command =
   | {action:"chat";workspace:string;request:ChatRequest}
   | { action: "listener"; request: ListenerRequest }
   | {action:"board_sync";request:BoardRequest}
+  | ({ action: "messages"; workspace: string; board: string } & MessageQuery)
+  | { action: "discussion"; workspace: string; request: DiscussionRequest }
   | { action: "channels"; workspace: string }
   | { action: "reviews"; workspace: string; user?: string }
   | { action: "subscribe" | "unsubscribe"; workspace: string; board: string; user?: string }
@@ -327,6 +431,8 @@ interface Results {
   resume: { paused: boolean };
   doctor: WorkspaceReport;
   template: { workspace: Workspace };
+  messages: MessagePage;
+  discussion: DiscussionResult;
   channels: Channels;
   reviews: ReviewInbox;
   subscribe: BoardSubscription;

@@ -67,6 +67,46 @@ test("uses scoped endpoints, sends stable delivery keys and never resubmits on r
   );
 });
 
+test("discussion helpers preserve workspace and channel scope on every request", async () => {
+  const { client, calls } = fixture(() => ({ message: { id: 3, version: 1 } }));
+  const team = client.workspace("demo");
+  await team.messages("notes", {
+    before: 42, limit: 8, pinned: true, workspace: "other", board: "private", action: "pause",
+  });
+  const post = await team.post("notes", "Ready", {
+    key: "event-5", task: "task-42", operation: "delete", board: "wrong", text: "wrong",
+  });
+  assert.equal(post.id, 3);
+  await team.discussion({ operation: "edit", board: "notes", ...post, text: "Revised" });
+  assert.deepEqual(calls.map((call) => call.body), [
+    { action: "messages", workspace: "demo", board: "notes", before: 42, limit: 8, pinned: true },
+    { action: "discussion", workspace: "demo", request: {
+      operation: "post", board: "notes", text: "Ready", task: "task-42", key: "event-5",
+    } },
+    { action: "discussion", workspace: "demo", request: {
+      operation: "edit", board: "notes", id: 3, version: 1, text: "Revised",
+    } },
+  ]);
+});
+
+test("Board inspector sends only the supplied local or remote target", async () => {
+  const { client, calls } = fixture(({ request }) => ({
+    operation: request.operation, running: request.operation !== "inspector_stop",
+  }));
+  const requests = [
+    { operation: "inspector", local: true },
+    { operation: "inspector", scope: "team-a", remote: "Editorial" },
+    { operation: "inspector_status" },
+    { operation: "inspector_stop" },
+  ];
+  for (const request of requests) {
+    const result = await client.boardSync(request);
+    assert.equal(result.operation, request.operation);
+  }
+  assert.deepEqual(calls.map((call) => call.body),
+    requests.map((request) => ({ action: "board_sync", request })));
+});
+
 test("setBoardReview scopes changes to one channel and preserves its triggers", async () => {
   const board = {
     id: "ideas",

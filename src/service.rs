@@ -5,6 +5,7 @@ pub mod board_sync;
 pub mod chat;
 mod chat_plan;
 pub(crate) mod chat_provider;
+pub mod discussion;
 mod doctor;
 pub mod grants;
 pub mod listener;
@@ -60,6 +61,21 @@ pub enum Action {
     Connection,
     Channels {
         workspace: String,
+    },
+    Messages {
+        workspace: String,
+        board: String,
+        thread: Option<i64>,
+        before: Option<i64>,
+        limit: Option<u16>,
+        search: Option<String>,
+        pinned: Option<bool>,
+        following: Option<bool>,
+        label: Option<String>,
+    },
+    Discussion {
+        workspace: String,
+        request: Box<discussion::Request>,
     },
     Pick {
         workspace: String,
@@ -235,6 +251,9 @@ impl Service {
         if let Action::Listener { request } = action {
             return listener_ipc::forward(path, &request);
         }
+        if let Action::BoardSync { request } = action {
+            return Self::open(path)?.board_sync_once(*request);
+        }
         Self::open_mode(path, matches!(action, Action::Doctor { .. }))?.execute(action)
     }
 
@@ -315,6 +334,7 @@ impl Service {
         // Never let undo or restoring an earlier route resurrect access to a host model.
         grants::invalidate_changed(&self.path, &base, &config)?;
         self.prune_subscriptions(&base, &config)?;
+        self.archive_reused_channels(&base, &config)?;
         file.persist(&self.path).map_err(err)?;
         Ok(json!({"config":config}))
     }
@@ -382,6 +402,7 @@ impl Service {
     pub fn execute(&self, action: Action) -> Result<Value, String> {
         use Action::*;
         match action {
+            Messages { .. } | Discussion { .. } => self.discussion(None, action),
             Channels { workspace } => self.channels(None, &workspace),
             Pick { .. } | Release { .. } | Assign { .. } => self.assign_channel(None, action),
             Reviews {

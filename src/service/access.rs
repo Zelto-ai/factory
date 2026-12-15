@@ -304,6 +304,7 @@ impl Service {
                 // bound its task or committed its decision.
                 let (workspace, minimum) = match &action {
                     Pause { workspace } | Resume { workspace } => (workspace, Access::Admin),
+                    SendBack(d) => (&d.workspace, Access::Editor),
                     Run { workspace, .. } | Enqueue { workspace, .. } => {
                         (workspace, Access::Editor)
                     }

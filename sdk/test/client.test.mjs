@@ -141,6 +141,7 @@ test("every decision carries only the supplied revision and text", async () => {
   await client.answer(draft, "answer");
   await client.reject(draft, "duplicate");
   await client.retry(draft);
+  await client.sendBack(draft, "Add a source");
   const revision = {
     workspace: draft.workspace,
     task: draft.id,
@@ -154,6 +155,7 @@ test("every decision carries only the supplied revision and text", async () => {
       { ...revision, action: "answer", text: "answer" },
       { ...revision, action: "reject", text: "duplicate" },
       { ...revision, action: "retry" },
+      { ...revision, action: "send_back", text: "Add a source" },
     ],
   );
 });

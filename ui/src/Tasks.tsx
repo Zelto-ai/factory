@@ -1,3 +1,4 @@
+import { SendBack } from './SendBack'
 import { RunningTask } from './RunningTask'
 import { TaskAssignment } from './Channels'
 import { useAuth, useViewer } from './Auth'
@@ -598,6 +599,7 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
 }
 
 export function TaskPanel({ task }: { task: Task }) {
+  const { user } = useAuth()
   const { workspace, tasks, open, switchFactory, paused, factory, channels, report, openReport } =
     useEditor()
   const viewer = useViewer(workspace.id)
@@ -605,9 +607,15 @@ export function TaskPanel({ task }: { task: Task }) {
   const sender = workspace.factories.find((f) => f.id === task.factory)
   const worker = sender?.agents.find((a) => a.id === task.agent)
   const source = tasks.find((t) => t.id === task.parent)
+  const revisionSource = tasks.find((t) => t.id === task.revision_of)
+  const blockedRevision =
+    revisionSource &&
+    task.status === 'failed' &&
+    (requiresFreshTask(task) || task.error.startsWith('Agent permission is missing or stale.'))
+  const delivered = displayStatus(task, workspace) === 'delivered'
+  const producer = task.status === 'completed' ? task : delivered ? source : undefined
   const children = tasks.filter((t) => t.parent === task.id)
   const approval = task.history.find((e) => e.status === 'queued' && e.text === 'Board review approved')
-  const delivered = displayStatus(task, workspace) === 'delivered'
   const origin = task.history[0]?.text
   const warning = paused
     ? 'Processing is paused.'
@@ -675,13 +683,32 @@ export function TaskPanel({ task }: { task: Task }) {
           <h3>{delivered ? 'Output' : 'Input'}</h3>
           <pre>{task.input}</pre>
         </div>
-        {task.feedback && (
+        {revisionSource && (
+          <button
+            className="link"
+            onClick={() => switchFactory(revisionSource.factory, { kind: 'task', id: revisionSource.id })}
+          >
+            View original run <ArrowUpRight />
+          </button>
+        )}
+        {task.feedback && (!blockedRevision || viewer || !user.owner) && (
           <div>
             <h3>Requested changes</h3>
             <pre>{task.feedback}</pre>
           </div>
         )}
-        {requiresFreshTask(task) ? (
+        {blockedRevision ? (
+          <div>
+            <h3>Feedback saved</h3>
+            <small>
+              The previous run didn’t start.{' '}
+              {viewer || !user.owner
+                ? 'Ask the installation owner to send it again.'
+                : 'Send it again with the current agent settings.'}
+            </small>
+            {!viewer && user.owner && <SendBack key={task.id} run={revisionSource} failed={task} />}
+          </div>
+        ) : requiresFreshTask(task) ? (
           <div>
             <h3>New task required</h3>
             <small>
@@ -698,8 +725,9 @@ export function TaskPanel({ task }: { task: Task }) {
             <pre>{task.output}</pre>
           </div>
         )}
+        {!viewer && producer?.status === 'completed' && <SendBack run={producer} />}
         <TaskAssignment task={task} />
-        {!viewer && <Decision current={task} />}
+        {!viewer && !blockedRevision && <Decision current={task} />}
         {children.length > 0 && (
           <div>
             <h3>Handoffs</h3>

@@ -1,4 +1,4 @@
-//! Local-model and elevated T3 permissions belong to the operator's host, never to project YAML.
+//! Local-model permissions belong to the operator's host, never to project YAML.
 //! A claim must match both the saved route and a still-live local SQLite lease.
 use super::Service;
 use crate::{
@@ -29,15 +29,12 @@ pub fn is_local(provider: &str) -> bool {
 }
 
 pub(super) fn needs_grant(a: &Agent) -> bool {
-    is_local(&a.provider) || (a.provider == "t3-connect" && !a.runtime_mode.supervised())
+    is_local(&a.provider)
 }
 
 fn validate(ws: &Workspace, agent: &Agent) -> Result<()> {
     if !agent.enabled {
         return Err("Enable the agent before authorizing it.".into());
-    }
-    if agent.provider == "t3-connect" && !agent.runtime_mode.supervised() {
-        return Ok(());
     }
     if !is_local(&agent.provider) {
         return Err("Select a local Codex or Ollama provider.".into());
@@ -85,7 +82,6 @@ struct Grant {
 }
 
 struct Store {
-    project: PathBuf,
     directory: PathBuf,
     db: PathBuf,
     identity: String,
@@ -120,7 +116,6 @@ impl Store {
         #[cfg(not(unix))]
         let identity = format!("{key}:{:?}", meta.created().map_err(|_| STORAGE)?);
         Ok(Self {
-            project,
             directory: home.join(".config/zelto-factory").join(key),
             db,
             identity,
@@ -172,7 +167,7 @@ impl Store {
 
     // Include every upstream producer and trigger, even across factories.
     // Cosmetic canvas metadata and disconnected workflows don't affect consent.
-    fn profile(&self, ws: &Workspace, agent: &Agent) -> (String, Vec<Value>, Option<String>) {
+    fn profile(&self, ws: &Workspace, agent: &Agent) -> (String, Vec<Value>) {
         let mut producers: HashMap<&str, Vec<&Agent>> = HashMap::new();
         for a in ws.agents() {
             for b in &a.outputs {
@@ -232,24 +227,13 @@ impl Store {
             ])
             .to_string(),
         );
-        // A different server can expose identical environment and project IDs.
-        // Bind elevated grants to this authorization, even across reconnects.
-        let connection = if agent.provider == "t3-connect" {
-            super::t3::connection_key(&self.project, &ws.id, agent)
-        } else {
-            None
-        };
-        let fingerprint = match &connection {
-            Some(key) => hash(json!([fingerprint, key]).to_string()),
-            None => fingerprint,
-        };
-        (fingerprint, triggers, connection)
+        (fingerprint, triggers)
     }
 
     fn list(&self, ws: &Workspace) -> Result<Value> {
         let mut entries = vec![];
         for a in ws.agents().filter(|a| needs_grant(a)) {
-            let (fingerprint, triggers, _) = self.profile(ws, a);
+            let (fingerprint, triggers) = self.profile(ws, a);
             let stored = self.read(&ws.id, &a.id)?;
             let valid = validate(ws, a);
             let granted = valid.is_ok()
@@ -271,7 +255,7 @@ impl Store {
         }
         let a = ws.agent(id)?;
         validate(ws, a)?;
-        let (fingerprint, _, _) = self.profile(ws, a);
+        let (fingerprint, _) = self.profile(ws, a);
         if expected != fingerprint {
             return Err(STALE.into());
         }
@@ -319,7 +303,7 @@ impl Store {
         }
     }
 
-    fn check(&self, ws: &Workspace, task: &Task) -> Result<Option<String>> {
+    fn check(&self, ws: &Workspace, task: &Task) -> Result<()> {
         let a = ws.agent(&task.agent)?;
         validate(ws, a)?;
         if ws.id != task.workspace
@@ -337,7 +321,7 @@ impl Store {
             return Err(STALE.into());
         }
         let grant = self.read(&ws.id, &a.id)?.ok_or(STALE)?;
-        let (fingerprint, _, connection) = self.profile(ws, a);
+        let (fingerprint, _) = self.profile(ws, a);
         if grant.fingerprint != fingerprint {
             return Err(STALE.into());
         }
@@ -397,7 +381,7 @@ impl Store {
         if !root {
             return Err(QUEUE.into());
         }
-        Ok(connection)
+        Ok(())
     }
 }
 
@@ -469,15 +453,6 @@ impl Service {
         let store = Store::host(&self.path)?;
         let worker = ws.agent(agent)?;
         validate(ws, worker)?;
-        if worker.provider == "t3-connect" {
-            if !super::t3::configured(&self.path, workspace, worker) {
-                return Err(
-                    "Choose a connected T3 project, model and supported approval mode.".into(),
-                );
-            }
-            store.grant(ws, agent, fingerprint, confirm)?;
-            return store.list(ws);
-        }
         let id = worker.provider.trim_start_matches("factory-");
         let provider = providers
             .as_array()
@@ -507,17 +482,24 @@ impl Service {
     }
 }
 
-pub fn authorize(project: &Path, task: &Task) -> Result<()> {
-    let config = Config::load(project)?;
-    Store::host(project)?
-        .check(config.workspace(&task.workspace)?, task)
-        .map(|_| ())
+// Reject a revision before queueing if it would immediately fail. The worker
+// still rechecks the full grant and task lineage when it claims the request.
+pub(crate) fn revision_scope(project: &Path, ws: &Workspace, agent: &Agent) -> Result<String> {
+    if !needs_grant(agent) {
+        return Ok(String::new());
+    }
+    validate(ws, agent)?;
+    let store = Store::host(project)?;
+    let grant = store.read(&ws.id, &agent.id)?.ok_or(STALE)?;
+    if grant.fingerprint != store.profile(ws, agent).0 {
+        return Err(STALE.into());
+    }
+    Ok(format!("{}:{}:", grant.fingerprint, grant.through))
 }
 
-pub(super) fn authorize_t3(project: &Path, ws: &Workspace, task: &Task) -> Result<String> {
-    Store::host(project)?
-        .check(ws, task)?
-        .ok_or_else(|| STALE.into())
+pub fn authorize(project: &Path, task: &Task) -> Result<()> {
+    let config = Config::load(project)?;
+    Store::host(project)?.check(config.workspace(&task.workspace)?, task)
 }
 
 #[cfg(test)]
@@ -555,7 +537,7 @@ mod tests {
     }
 
     #[test]
-    fn t3_grants_pin_permissions_and_do_not_require_an_output() {
+    fn t3_modes_use_workspace_connection_without_local_grants() {
         use crate::model::RuntimeMode;
         let (_root, store, mut cfg, _rt, _board) = fixture();
         let ws = &mut cfg.workspaces[0];
@@ -566,12 +548,9 @@ mod tests {
         writer.provider = "t3-connect".into();
         writer.outputs.clear();
         ws.validate().unwrap();
-        let writer = ws.agent("writer").unwrap();
-        assert!(validate(ws, writer).is_ok());
-        let first = store.profile(ws, writer).0;
-        assert_eq!(store.list(ws).unwrap()["agents"][0]["granted"], false);
+        assert_eq!(store.list(ws).unwrap()["agents"], json!([]));
         ws.factories[1].agents[0].runtime_mode = RuntimeMode::FullAccess;
-        assert_ne!(store.profile(ws, ws.agent("writer").unwrap()).0, first);
+        assert_eq!(store.list(ws).unwrap()["agents"], json!([]));
         ws.factories[1].agents[0].runtime_mode = RuntimeMode::ApprovalRequired;
         assert_eq!(store.list(ws).unwrap()["agents"], json!([]));
         let mut encoded = json!(ws.agent("writer").unwrap());

@@ -58,6 +58,7 @@ export interface Task {
   status: Status
   assignee?: string
   parent: string
+  revision_of?: string
   feedback: string
   created: number
   updated: number
@@ -105,7 +106,7 @@ export type Work =
   | { action: 'assign'; task: string; version: number; user: string }
   | { action: 'enqueue'; key?: string; board: string; input: string }
   | { action: 'run' | 'simulate'; key?: string; agent: string; input: string }
-  | { action: Decision; task: string; text: string; version: number }
+  | { action: Decision | 'send_back'; task: string; text: string; version: number }
 
 export type Template = 'content' | 'support'
 type Command =
@@ -172,6 +173,11 @@ async function decode<T>(response: Response): Promise<T> {
     if (message.includes('unknown field `runtimeMode`')) {
       throw new Error(
         'This Factory server needs an update to save T3 approval modes. Your changes are still in the editor.',
+      )
+    }
+    if (message.includes('unknown variant `send_back`')) {
+      throw new Error(
+        'Update the Factory server to send tasks back to agents. Your feedback is still here. Try again after the update.',
       )
     }
     let detail

@@ -154,6 +154,7 @@ export interface Task {
   agent: string;
   factory: string;
   parent: string;
+  revision_of?: string;
   input: string;
   output: string;
   feedback: string;
@@ -507,7 +508,7 @@ export type Command =
       | { action: "pick" | "release" }
       | { action: "assign"; user: string }
       | { action: "approve" | "reject" | "retry"; text?: string }
-      | { action: "changes" | "answer"; text: string }
+      | { action: "changes" | "answer" | "send_back"; text: string }
     ));
 
 interface Results {

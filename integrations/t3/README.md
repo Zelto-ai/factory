@@ -19,16 +19,9 @@ Connect only to a trusted server and workspace. Submitted tasks can use the sele
 
 An agent’s `runtimeMode` controls what T3 may do inside its thread. Omitting the field keeps existing agents at `approval-required`. For a `t3-connect` agent, the installation owner can choose `auto-accept-edits`, `auto` or `full-access` when supported by the provider and connection. T3 still enforces its own access limits. Factory Chat always requests `approval-required`. Channel reviews govern output delivery after execution.
 
-Review the project, instructions, watched channels and automated triggers before authorizing elevated access. A scheduled or webhook task can start without a person present. Importing a definition alone never grants access. Save the agent, then authorize its exact configuration on the worker host. Only newly submitted work can run with the grant. Changing the mode, route, instructions or connection requires fresh authorization. To return to supervised runs, set `runtimeMode` to `approval-required` and save. Revoking a grant blocks future elevated runs while leaving the mode selected.
+Saving the agent applies its selected mode to direct runs, revisions, watched channels and triggers on the connected workspace. Review the project and inputs before using Full access. A schedule or webhook can start a run without a person present. To request approval again, save the agent in Supervised mode.
 
-```sh
-factory agent-grants -w content --json
-# Inspect the saved agent and copy its fingerprint.
-factory grant-agent -w content writer --fingerprint "$FINGERPRINT" --confirm
-factory revoke-agent -w content writer
-```
-
-The SDK exposes `agentGrants`, `grantAgent` and `revokeAgent` on the client. MCP uses `factory_agent_grants`, `factory_grant_agent` and `factory_revoke_agent`. Grant requests require a reviewed fingerprint and explicit owner confirmation. The provider catalog includes `supportedRuntimeModes` when advertised by T3. Refresh the connection to update the catalog.
+The provider catalog includes `supportedRuntimeModes` when advertised by T3. Refresh the connection to update the catalog.
 
 ### Terminal, SDK and MCP
 

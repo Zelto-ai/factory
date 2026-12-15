@@ -42,9 +42,9 @@ enum Command {
         #[arg(long)]
         remove: bool,
     },
-    /// Review local model and elevated T3 grants on this host
+    /// Review local model grants on this host
     AgentGrants,
-    /// Authorize future tasks for the reviewed local or elevated T3 agent
+    /// Authorize future tasks for the reviewed local agent
     GrantAgent {
         agent: String,
         #[arg(long)]
@@ -52,7 +52,7 @@ enum Command {
         #[arg(long)]
         confirm: bool,
     },
-    /// Revoke local model or elevated T3 access for future tasks
+    /// Revoke local model access for future tasks
     RevokeAgent { agent: String },
     /// Manage this workspace's T3 Connect MCP connections and inspect available settings
     T3 {
@@ -227,6 +227,8 @@ enum Command {
     Answer(Review),
     /// Requeue a failed task
     Retry(Review),
+    /// Start a revision of a completed run with the original agent and your feedback
+    SendBack(Review),
     /// Stop new claims and scheduled runs in a workspace
     Pause,
     /// Resume a paused workspace
@@ -965,6 +967,7 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         Changes(d) => Action::Changes(decision(d)),
         Answer(d) => Action::Answer(decision(d)),
         Retry(d) => Action::Retry(decision(d)),
+        SendBack(d) => Action::SendBack(decision(d)),
         Tasks { task: Some(id) } => {
             let task = app.runtime.task(&workspace, id)?;
             let plain = if cli.json {
@@ -1487,6 +1490,16 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
             }
         }
         _ => {}
+    }
+    if task.status == Status::Completed
+        || (task.status == Status::Queued
+            && task.agent.is_empty()
+            && !task.parent.is_empty()
+            && !ws.agents().any(|a| a.watches.contains(&task.board)))
+    {
+        lines.push(format!(
+            "\n{command} send-back {revision} \"Describe the changes\""
+        ));
     }
     Ok(lines.join("\n"))
 }

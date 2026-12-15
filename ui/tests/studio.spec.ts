@@ -69,6 +69,19 @@ test('channel review, edits and cross-factory handoff', async ({ studio: p }) =>
       .getByText(/Simulated fix/)
       .first(),
   ).toBeVisible()
+  await button(p, 'Send back to agent').click()
+  await expect(button(p, 'Send back')).toBeDisabled()
+  await p.getByLabel('What should change?').fill('Please include a sample invoice number.')
+  await button(p, 'Send back').click()
+  await expect(button(p, 'View original run')).toBeVisible()
+  await expect(inspector(p).getByText('Completed', { exact: true })).toBeVisible()
+  await expect(
+    inspector(p)
+      .getByText(/Previous draft:/)
+      .first(),
+  ).toContainText('Please include a sample invoice number.')
+  await button(p, 'View original run').click()
+  await expect(button(p, /Revision · Completed/)).toBeVisible()
   await button(p, 'Close panel').click()
   await button(p, 'Workspace Studio').click()
   await button(p, 'Sandbox').click()
@@ -1664,7 +1677,7 @@ test('workspace T3 connections remain independent across approvals, refresh and 
   expect(operations.at(-1)).toBe('disconnect/Studio 2')
 })
 
-test('T3 approval mode saves to the agent and never grants access implicitly', async ({ studio: p }) => {
+test('T3 uses the saved mode without a second Factory authorization', async ({ studio: p }) => {
   await p.route('**/api/v1/command', (route) =>
     route.request().postDataJSON().action === 't3'
       ? route.fulfill({
@@ -1698,17 +1711,11 @@ test('T3 approval mode saves to the agent and never grants access implicitly', a
   await mode.click()
   await p.getByRole('option', { name: 'Full access', exact: true }).click()
   await button(p, 'Save agent').click()
-  await expect(button(p, 'Authorize T3 Code for new tasks')).toBeVisible()
-  await expect(button(p, 'Run once')).toBeDisabled()
+  await expect(inspector(p)).toHaveCount(0)
   await p.reload()
   await writer.click()
   await expect(mode).toHaveText('Full access')
-  await p.route('**/api/v1/command', async (route) => {
-    const body = route.request().postDataJSON()
-    if (body.action !== 'grant_agent') return route.fallback()
-    return route.fulfill({ json: { agents: [{ agent: 'writer', granted: true, triggers: [] }] } })
-  })
-  await button(p, 'Authorize T3 Code for new tasks').click()
+  await expect(button(p, 'Authorize T3 Code for new tasks')).toHaveCount(0)
   await expect(button(p, 'Run once')).toBeEnabled()
   await expect(p.getByText('Authorized on this host')).toHaveCount(0)
   await expect(button(p, 'Revoke access')).toHaveCount(0)
@@ -1866,3 +1873,90 @@ for (const board of ['specs', ''])
       ).toBeVisible()
     },
   )
+
+test('previously blocked T3 revision can be sent with saved feedback and no extra authorization', async ({
+  studio: p,
+}) => {
+  await p.route('**/api/v1/command', (route) =>
+    route.request().postDataJSON().action === 't3'
+      ? route.fulfill({
+          json: {
+            connected: true,
+            environments: [
+              {
+                id: 'mac',
+                name: 'Studio Mac',
+                projects: [{ id: 'content', name: 'Content', path: '/projects/content' }],
+                providers: [
+                  { id: 'claude', name: 'Claude', models: [{ id: 'opus', name: 'Claude Opus 5.5' }] },
+                ],
+              },
+            ],
+          },
+        })
+      : route.fallback(),
+  )
+
+  const feedback = 'Check the printed invoice too.'
+  await p.route('**/api/v1/state', async (route) => {
+    const response = await p.request.get(new URL('/api/v1/state', p.url()).href)
+    const json = await response.json()
+    const agent = json.config.workspaces[0].factories[0].agents.find(
+      (a: { id: string }) => a.id === 'writer',
+    )
+    Object.assign(agent, {
+      provider: 't3-connect',
+      runtimeMode: 'full-access',
+      environment: 'mac',
+      repo: 'content',
+      model: '["claude","opus"]',
+    })
+    const original = {
+      id: 'original',
+      workspace: 'studio',
+      factory: 'support',
+      agent: 'writer',
+      board: '',
+      input: 'Check invoice',
+      output: 'Invoice reviewed',
+      error: '',
+      feedback: '',
+      status: 'completed',
+      created: 120,
+      updated: 122,
+      attempt: 1,
+      version: 3,
+      history: [{ at: 122, status: 'completed', text: 'Done' }],
+    }
+    const error = 'Agent permission is missing or stale. Review and authorize the saved agent on this host.'
+    json.tasks = [
+      {
+        ...original,
+        id: 'blocked',
+        revision_of: original.id,
+        feedback,
+        error,
+        created: 125,
+        updated: 127,
+        output: '',
+        status: 'failed',
+        history: [{ at: 127, status: 'failed', text: error }],
+      },
+      original,
+    ]
+    await route.fulfill({ response, json })
+  })
+  await p.reload()
+  await p
+    .getByTestId('rf__node-agent:writer')
+    .getByRole('button', { name: 'Spec writer', exact: true })
+    .click()
+  await button(p, 'Runs').click()
+  await p.getByRole('region', { name: 'Agent runs' }).getByRole('button').first().click()
+  await expect(button(p, 'Retry')).toHaveCount(0)
+  await expect(p.getByLabel('What should change?')).toHaveValue(feedback)
+  await expect(button(p, 'Authorize T3 Code for new tasks')).toHaveCount(0)
+  await expect(inspector(p)).toContainText('Studio Mac · Content · Claude Opus 5.5')
+  await expect(button(p, 'Send back')).toBeEnabled()
+  await expect(p.getByLabel('What should change?')).toHaveValue(feedback)
+})

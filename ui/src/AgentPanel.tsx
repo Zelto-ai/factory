@@ -43,8 +43,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   const local = isLocal(value.provider)
   const unconfigured = value.provider === 'unconfigured'
   const t3 = useT3Agent(value, owner)
-  const needsGrant =
-    local || (t3.active && (value.runtimeMode ?? 'approval-required') !== 'approval-required')
+  const needsGrant = local
   const stale = base !== snapshot.config
   const missingT3 = t3.active && !t3.ready
   const pausing =

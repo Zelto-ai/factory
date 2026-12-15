@@ -465,6 +465,10 @@ export class Factory {
     return this.command({ action: "answer", ...revision(task), text });
   }
 
+  sendBack(task: Revision, text: string) {
+    return this.command({ action: "send_back", ...revision(task), text });
+  }
+
   retry(task: Revision) {
     return this.command({ action: "retry", ...revision(task) });
   }

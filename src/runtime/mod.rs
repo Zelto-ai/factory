@@ -44,6 +44,9 @@ pub struct Task {
     pub agent: String,
     pub factory: String,
     pub parent: String,
+    /// Explicitly submitted revision, separate from automatic board handoffs.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub revision_of: String,
     pub input: String,
     pub output: String,
     pub feedback: String,
@@ -392,6 +395,55 @@ impl Runtime {
         self.boards.submit(task, Some(&key))
     }
 
+    pub fn send_back(
+        &self,
+        ws: &Workspace,
+        id: &str,
+        version: u64,
+        feedback: &str,
+    ) -> Result<Task> {
+        check_text(feedback)?;
+        let selected = self.task(&ws.id, id)?;
+        if selected.version != version {
+            return Err("Task changed. Reopen the latest result before requesting changes.".into());
+        }
+        let original = if selected.status == Status::Queued
+            && selected.agent.is_empty()
+            && !selected.parent.is_empty()
+            && !selected.board.is_empty()
+            && !ws.agents().any(|a| a.watches.contains(&selected.board))
+        {
+            self.task(&ws.id, &selected.parent)?
+        } else {
+            selected
+        };
+        if original.status != Status::Completed || original.agent.is_empty() {
+            return Err("Open the latest completed agent run to request changes.".into());
+        }
+        let mut task = Self::direct(ws, &original.agent, &original.input, "Direct run")?;
+        if task.factory != original.factory {
+            return Err("The original agent is no longer in this factory.".into());
+        }
+        task.revision_of = original.id.clone();
+        task.feedback = feedback.to_owned();
+        // A duplicate submit or ambiguous network response must not start a second run.
+        // A new authorization excludes older submissions, including failed revisions.
+        let agent = ws.agent(&original.agent)?;
+        let scope = match self.project.as_deref() {
+            // Older versions could reject a T3 revision before launching it.
+            Some(_) if agent.provider == "t3-connect" => "t3:".to_owned(),
+            Some(project) => crate::service::grants::revision_scope(project, ws, agent)?,
+            None => String::new(),
+        };
+        let key = format!(
+            "revision:{scope}{}:{}:{}",
+            original.id,
+            original.version,
+            hex::encode(<sha2::Sha256 as sha2::Digest>::digest(feedback.as_bytes()))
+        );
+        self.boards.submit(task, Some(&key))
+    }
+
     fn direct(ws: &Workspace, agent: &str, input: &str, source: &str) -> Result<Task> {
         check_text(input)?;
         let (factory, worker) = ws
@@ -481,7 +533,20 @@ impl Runtime {
     }
 
     async fn execute_claim(&self, task: &Task, sessions: &Sessions) -> Result<String> {
-        let work = execute(task, sessions, self.project.as_deref());
+        let previous = if task.revision_of.is_empty() {
+            None
+        } else {
+            let source = self.task(&task.workspace, &task.revision_of)?;
+            if source.status != Status::Completed
+                || source.agent != task.agent
+                || source.factory != task.factory
+                || source.input != task.input
+            {
+                return Err("The original run no longer matches this request.".into());
+            }
+            Some(source)
+        };
+        let work = execute(task, sessions, self.project.as_deref(), previous.as_ref());
         tokio::pin!(work);
         loop {
             tokio::select! {
@@ -492,13 +557,18 @@ impl Runtime {
     }
 }
 
-async fn execute(task: &Task, sessions: &Sessions, project: Option<&Path>) -> Result<String> {
+async fn execute(
+    task: &Task,
+    sessions: &Sessions,
+    project: Option<&Path>,
+    previous: Option<&Task>,
+) -> Result<String> {
     let worker = task.worker()?;
     let mut input = task.input.clone();
     if !task.feedback.is_empty() {
-        if worker.provider != "mock" {
+        if previous.is_some() || worker.provider != "mock" {
             input.push_str("\n\nPrevious draft:\n");
-            input.push_str(&task.output);
+            input.push_str(&previous.unwrap_or(task).output);
         }
         input.push_str("\n\nRequested changes:\n");
         input.push_str(&task.feedback);
@@ -508,7 +578,7 @@ async fn execute(task: &Task, sessions: &Sessions, project: Option<&Path>) -> Re
     }
     if worker.provider == "t3-connect" {
         let path = project.ok_or("Open a Factory project to use T3.")?;
-        return crate::service::t3::execute(path, task, worker, &input).await;
+        return crate::service::t3::execute(path, task, worker, &input, previous).await;
     }
     if crate::service::grants::is_local(&worker.provider) {
         let path = project

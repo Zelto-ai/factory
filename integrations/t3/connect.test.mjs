@@ -463,48 +463,18 @@ test(
     saveAgent(laptop);
     const grants = async () =>
       JSON.parse(await cli("agent-grants", "-w", "content", "--json")).agents;
-    const [pending] = await grants();
-    assert.equal(pending.granted, false);
-    const blocked = JSON.parse(
-      await cli("run", "-w", "content", "writer", "Article", "--json"),
-    );
-    await cli("work", "-w", "content", "--limit", "1");
-    const denied = JSON.parse(
-      await cli("tasks", "-w", "content", blocked.id, "--json"),
-    );
-    assert.equal(denied.status, "failed");
-    assert.match(denied.error, /authorize/);
-    assert.equal(launches.length, 5);
-    await cli(
-      "grant-agent",
-      "-w",
-      "content",
-      "writer",
-      "--fingerprint",
-      pending.fingerprint,
-      "--confirm",
-    );
-    assert.equal((await grants())[0].granted, true);
+    assert.deepEqual(await grants(), []);
     await worker(laptop, "laptop", true);
     assert.equal(modes.at(-1), "auto");
     await send(laptop, "laptop");
     assert.equal(modes.at(-1), "approval-required");
     agent.runtimeMode = "full-access";
     saveAgent(laptop);
-    const [unsupported] = await grants();
-    assert.equal(unsupported.granted, false);
-    await assert.rejects(
-      cli(
-        "grant-agent",
-        "-w",
-        "content",
-        "writer",
-        "--fingerprint",
-        unsupported.fingerprint,
-        "--confirm",
-      ),
-      /supported approval mode/,
-    );
+    const unsupported = JSON.parse(await cli("run", "-w", "content", "writer", "Article", "--json"));
+    await cli("work", "-w", "content", "--limit", "1");
+    const denied = JSON.parse(await cli("tasks", "-w", "content", unsupported.id, "--json"));
+    assert.equal(denied.status, "failed");
+    assert.match(denied.error, /T3 agent|approval mode/);
     // A real channel decision, including the edited text, reaches the MCP launch.
     assert.ok(
       prompts.every((p) => !p.includes("Factory channel review approved")),
@@ -541,13 +511,43 @@ test(
     assert.ok(message.endsWith("Process Article edit $& only."));
     assert.doesNotMatch(message, /Unreviewed draft|\{\{input\}\}/);
     assert.equal(message.split("Article edit").length, 2);
+    const finished = JSON.parse(
+      await cli("tasks", "-w", "content", proposal.id, "--json"),
+    );
+    const revise = async () =>
+      JSON.parse(
+        await cli(
+          "send-back",
+          "-w",
+          "content",
+          proposal.id,
+          "--version",
+          String(finished.version),
+          "Add a source",
+          "--json",
+        ),
+      );
+    const revision = await revise();
+    assert.equal(revision.revision_of, proposal.id);
+    assert.equal((await revise()).id, revision.id);
+    await cli("work", "-w", "content", "--limit", "1");
+    const revised = prompts.at(-1);
+    assert.match(revised, /Process Article edit/);
+    assert.match(revised, /Draft from laptop/);
+    assert.match(revised, /Add a source/);
+    assert.ok(revised.includes(proposal.id));
+    agent.runtimeMode = "auto";
+    saveAgent(laptop);
+    assert.deepEqual(await grants(), []);
+    await worker(laptop, "laptop", true);
+    assert.equal(modes.at(-1), "auto");
     delete agent.watches;
     workspace.boards.pop();
     agent.instructions = "Draft the article.";
     agent.runtimeMode = "auto";
     saveAgent(laptop);
     await action("disconnect", "--connection", "Laptop");
-    assert.equal((await grants())[0].granted, false);
+    assert.deepEqual(await grants(), []);
     assert.equal((await action("status")).connected, false);
     assert.doesNotMatch(
       readFileSync(join(home, "factory.yaml"), "utf8"),

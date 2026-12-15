@@ -330,6 +330,7 @@ pub async fn execute(
     task: &Task,
     agent: &Agent,
     input: &str,
+    previous: Option<&Task>,
 ) -> Result<String, String> {
     let cfg = crate::model::Config::load(project)?;
     let ws = cfg.workspace(&task.workspace)?;
@@ -349,9 +350,9 @@ pub async fn execute(
     let connection_key = if agent.runtime_mode.supervised() {
         None
     } else {
-        Some(super::grants::authorize_t3(project, ws, task)?)
+        connection_key(project, &task.workspace, agent)
     };
-    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":task.reconnecting_to_t3(),"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"input":input,"review":review_context(task),"created":task.created});
+    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":task.reconnecting_to_t3(),"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"input":if previous.is_some(){&task.input}else{input},"review":review_context(previous.unwrap_or(task)),"revision":previous.map(|source|json!({"previousOutput":source.output,"feedback":task.feedback})),"created":task.created});
     let mut child = tokio::process::Command::from(command())
         .kill_on_drop(true)
         .spawn()

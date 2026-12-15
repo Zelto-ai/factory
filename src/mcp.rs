@@ -81,14 +81,12 @@ fn description(name: &str) -> &'static str {
             "List and read private builder chats, discover providers, send a request, apply an exact proposal, cancel or delete. Send permission defaults to ask_first. Use plan_only for advice, auto_accept_edits for renames only, or auto_apply for eligible validated changes. Sending uses the local operator subscription or Ollama. Obtain explicit approval before sending, applying or deleting."
         }
         "agent_grants" => {
-            "Read permission status and saved fingerprints for local models and elevated T3 agents in a workspace."
+            "Read permission status and saved fingerprints for local models in a workspace."
         }
         "grant_agent" => {
-            "Authorize a local model or elevated T3 approval mode for new work. Requires the current agent fingerprint and explicit owner confirmation of permissions including automated triggers."
+            "Authorize a local model for new work. Requires the current agent fingerprint and explicit owner confirmation of permissions including automated triggers."
         }
-        "revoke_agent" => {
-            "Revoke future local model or elevated T3 access for the named workspace agent."
-        }
+        "revoke_agent" => "Revoke future local model access for the named workspace agent.",
         "connection" => {
             "Read the local read-only MCP client profile. It contains private host paths."
         }
@@ -112,6 +110,9 @@ fn description(name: &str) -> &'static str {
         "reject" => "End this review without sending work downstream.",
         "changes" => {
             "Request a revision of an agent draft with feedback in text. Unassigned board reviews only accept approve or reject."
+        }
+        "send_back" => {
+            "Request a new run from the original agent with the completed run or delivered output ID, version and feedback text. Uses current agent settings and may trigger external actions. Obtain approval before submitting."
         }
         "retry" => "Retry a failed task after checking for external effects.",
         _ => "Operate on the local factory.",
@@ -224,7 +225,13 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 41);
+    assert_eq!(all.len(), 42);
+    assert!(all.iter().any(|tool| tool.name == "factory_send_back"));
+    assert!(
+        !tools(true)
+            .iter()
+            .any(|tool| tool.name == "factory_send_back")
+    );
     assert!(all.iter().any(|tool| tool.name == "factory_t3"));
     assert!(!tools(true).iter().any(|tool| tool.name == "factory_t3"));
     assert_eq!(tools(true).len(), 13);

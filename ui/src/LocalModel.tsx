@@ -24,11 +24,13 @@ export function LocalModel({
   saved,
   update,
   onAccess,
+  reviewOnly = false,
 }: {
   agent: Agent
   saved: boolean
   update: (patch: Partial<Agent>) => void
   onAccess: (granted: boolean) => void
+  reviewOnly?: boolean
 }) {
   const { workspace: base, notify } = useEditor()
   const workspace = base.id
@@ -37,14 +39,12 @@ export function LocalModel({
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [refresh, reload] = useState(0)
-  const t3 = agent.provider === 't3-connect'
   const codex = agent.provider === 'factory-codex'
   const active = permission?.triggers.filter((t) => t.enabled) ?? []
   useEffect(() => {
     let current = true
     setError('')
     setHost(undefined)
-    if (t3) return
     chat(workspace, { operation: 'providers' })
       .then(({ providers }) => {
         if (current) setHost(providers?.find((p) => 'factory-' + p.id === agent.provider))
@@ -107,10 +107,11 @@ export function LocalModel({
       setPending(false)
     }
   }
-  if (t3 && !error && (!saved || !permission || permission.granted)) return null
+  if (reviewOnly && !error && !permission) return <small>Checking agent access…</small>
+  if (reviewOnly && !error && (!saved || !permission || permission.granted)) return null
   return (
     <div className="local-model">
-      {!t3 && (
+      {!reviewOnly && (
         <>
           <label>
             Model
@@ -149,26 +150,18 @@ export function LocalModel({
         permission && (
           <>
             <strong>
-              {t3
-                ? 'Allow new runs'
-                : permission.granted
-                  ? 'Authorized on this host'
-                  : 'Host authorization required'}
+              {permission.granted ? 'Authorized on this host' : 'Host authorization required'}
             </strong>
-            {t3 ? (
-              <small>The selected mode will also apply to triggers and watched boards.</small>
-            ) : (
-              <small>
-                New tasks
-                {agent.watches.length
-                  ? ' from ' + agent.watches.join(', ') + ' or direct runs'
-                  : ' from direct runs'}{' '}
-                {codex
-                  ? 'send input to Codex and use this host’s ChatGPT allowance'
-                  : 'run on this host with Ollama'}
-                . Results go to your review channels.
-              </small>
-            )}
+            <small>
+              New tasks
+              {agent.watches.length
+                ? ' from ' + agent.watches.join(', ') + ' or direct runs'
+                : ' from direct runs'}{' '}
+              {codex
+                ? 'send input to Codex and use this host’s ChatGPT allowance'
+                : 'run on this host with Ollama'}
+              . Results go to your review channels.
+            </small>
             {active.length > 0 && (
               <small>
                 Active triggers
@@ -185,18 +178,17 @@ export function LocalModel({
                 Revoke access
               </button>
             ) : !agent.enabled ||
-              (!t3 &&
-                (!agent.outputs.length ||
-                  !agent.outputs.every((id) => base.boards.some((b) => b.id === id && b.review)))) ? (
+              !agent.outputs.length ||
+              !agent.outputs.every((id) => base.boards.some((b) => b.id === id && b.review)) ? (
               <small>{permission.reason}</small>
             ) : (
               <button
                 className="primary"
                 type="button"
-                disabled={pending || (!t3 && (!host?.available || !host.models.includes(agent.model)))}
+                disabled={pending || !host?.available || !host.models.includes(agent.model)}
                 onClick={authorize}
               >
-                Authorize {t3 ? 'T3 Code' : codex ? 'Codex' : 'Ollama'} for new tasks
+                Authorize {codex ? 'Codex' : 'Ollama'} for new tasks
               </button>
             )}
           </>

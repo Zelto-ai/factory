@@ -59,3 +59,9 @@ factory t3 refresh -w content --connection "Studio Mac" --json
 Open the authorization link privately, then check status. Repeat with a different name to connect another account or machine. Status lists every connection in the workspace. Refresh loads the current environments, projects, providers and models. Omit `--connection` on refresh to update all catalogs. Use `factory t3 disconnect -w content --connection "Studio Mac"` to remove just that connection. Without a name, connect and disconnect target `default`.
 
 The writable MCP server exposes `factory_t3`. Pass `{"workspace":"content","operation":"status"}` to inspect a workspace, or request `connect`, `refresh` or `disconnect` with permission. For example, `{"workspace":"content","operation":"refresh","connection":"Studio Mac"}` refreshes one connection. Only `connect` takes a `url`. Never copy private links or tokens into a portable definition.
+
+## Send a result back to its agent
+
+Open a completed run or its delivered channel output and choose **Send back to agent**. Describe what needs to change and select **Send back**. The original stays in place. The new run uses the same agent with its current permissions and output channels. It receives the original input, previous output and feedback. It can take actions allowed by those permissions.
+
+Use `factory send-back -w WORKSPACE TASK --version VERSION "Add a source"`, MCP `factory_send_back` with workspace, task, version and text, or SDK `client.sendBack(task, "Add a source")`. Repeating identical feedback on the same result returns the existing revision. For another round, send back the latest completed revision.

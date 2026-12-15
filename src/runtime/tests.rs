@@ -952,3 +952,57 @@ fn expired_t3_without_receipt_fails_and_only_explicit_retry_starts_a_new_attempt
     assert_eq!(next.attempt, 2);
     assert!(!next.reconnecting_to_t3());
 }
+
+#[tokio::test]
+async fn revision_uses_completed_producer_and_preserves_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = Runtime::open(dir.path().join("tasks.sqlite")).unwrap();
+    let mut cfg = fixture();
+    let ws = &cfg.workspaces[0];
+    let submitted = rt.run(ws, "writer", "Invoice", None).unwrap();
+    assert!(
+        rt.send_back(ws, &submitted.id, submitted.version, "Check")
+            .is_err()
+    );
+    tick(&rt, &cfg).await;
+    let original = rt.task("one", &submitted.id).unwrap();
+    let output = rt
+        .tasks()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.board == "archive")
+        .unwrap();
+    assert!(
+        rt.send_back(ws, &output.id, output.version + 1, "Check")
+            .is_err()
+    );
+    assert!(
+        rt.send_back(&cfg.workspaces[1], &output.id, output.version, "Check")
+            .is_err()
+    );
+    assert!(rt.send_back(ws, &output.id, output.version, "  ").is_err());
+    let follow = rt
+        .send_back(ws, &output.id, output.version, "Check")
+        .unwrap();
+    assert_eq!(follow.agent, "writer");
+    assert_eq!(follow.revision_of, original.id);
+    assert_eq!(follow.input, "Invoice");
+    assert_eq!(follow.feedback, "Check");
+    assert_eq!(
+        follow.id,
+        rt.send_back(ws, &original.id, original.version, "Check")
+            .unwrap()
+            .id
+    );
+    assert_eq!(rt.task("one", &output.id).unwrap().version, output.version);
+    cfg.workspaces[0].factories[0].agents[0].enabled = false;
+    assert!(
+        rt.send_back(
+            &cfg.workspaces[0],
+            &original.id,
+            original.version,
+            "New request"
+        )
+        .is_err()
+    );
+}

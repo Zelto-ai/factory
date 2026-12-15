@@ -214,6 +214,7 @@ pub enum Action {
     Approve(Decision),
     Reject(Decision),
     Retry(Decision),
+    SendBack(Decision),
     Changes(Decision),
     Answer(Decision),
 }
@@ -569,6 +570,12 @@ impl Service {
             Reject(d) => self.decide(None, "reject", d),
             Changes(d) => self.decide(None, "changes", d),
             Answer(d) => self.decide(None, "answer", d),
+            SendBack(d) => Ok(json!(self.runtime.send_back(
+                self.config()?.workspace(&d.workspace)?,
+                &d.task,
+                d.version,
+                &d.text
+            )?)),
             Retry(d) => self.decide(None, "retry", d),
         }
     }

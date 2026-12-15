@@ -110,7 +110,7 @@ pub struct Agent {
     pub repo: String,
     #[serde(default)]
     pub environment: String,
-    /// T3 execution permission requested by this agent. Elevated modes also need a host grant.
+    /// T3 execution permission requested by this agent.
     #[serde(
         rename = "runtimeMode",
         default,

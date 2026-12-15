@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/43-reviewed-handoffs]
+    branches: [stack/44-send-back]
 
 permissions:
   contents: read

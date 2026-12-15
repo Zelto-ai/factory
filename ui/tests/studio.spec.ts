@@ -1577,3 +1577,80 @@ test('Runs opens only this agent’s tasks and the guide links to its boards', a
   await runs.getByRole('button', { name: /Record the new release/ }).click()
   await expect(inspector(p).getByText('Completed', { exact: true })).toBeVisible()
 })
+
+test('workspace T3 connections remain independent across approvals, refresh and disconnect', async ({
+  studio: p,
+}) => {
+  const active = new Set(['default'])
+  const operations: string[] = []
+  let pending = true
+  await p.route('**/api/v1/command', async (route) => {
+    const { action, operation, connection, url } = route.request().postDataJSON()
+    if (action !== 't3') return route.fallback()
+    if (operation !== 'status') operations.push(operation + '/' + connection)
+    if (operation === 'connect') {
+      expect(url).toBe('https://second.example.invalid/mcp')
+      active.add(connection)
+    }
+    if (operation === 'disconnect') active.delete(connection)
+    const connections = [...active].map((id) => ({
+      id,
+      name: id,
+      connected: id === 'default' || !pending,
+      pending: id !== 'default' && pending,
+      environments: [
+        {
+          id: id + '::mac',
+          name: id + ' · Mac',
+          projects: [{ id: 'web', name: 'Web', path: '/test/' + id }],
+          providers: [{ id: 'codex', name: 'Codex', models: [{ id: 'test', name: 'Test' }] }],
+        },
+      ],
+    }))
+    await route.fulfill({
+      json: {
+        connected: true,
+        connections,
+        environments: connections.filter((c) => c.connected).flatMap((c) => c.environments),
+      },
+    })
+  })
+  await button(p, 'Settings').click()
+  await button(p, 'T3 Code').click()
+  await button(p, 'Add connection').click()
+  const name = p.getByLabel('Connection name')
+  await name.fill('default')
+  await p.getByLabel('MCP URL').fill('https://second.example.invalid/mcp')
+  await expect(button(p, 'Connect T3 Code')).toBeDisabled()
+  await name.fill('Studio 2')
+  await button(p, 'Connect T3 Code').click()
+  const secondary = p.getByRole('region', { name: 'Studio 2' })
+  const primary = p.getByRole('region', { name: 'default' })
+  await expect(secondary).toContainText('Waiting for approval')
+  await expect(primary).toContainText('Connected')
+  pending = false
+  await secondary.getByRole('button', { name: 'Check status' }).click()
+  await secondary.getByRole('button', { name: 'Refresh' }).click()
+  await expect.poll(() => operations).toEqual(['connect/Studio 2', 'refresh/Studio 2'])
+  await button(p, 'Factories').click()
+  await p
+    .getByTestId('rf__node-agent:writer')
+    .getByRole('button', { name: 'Spec writer', exact: true })
+    .click()
+  await p.getByLabel('Provider').selectOption('t3-connect')
+  await p.getByLabel('Environment', { exact: true }).selectOption({ label: 'Studio 2 · Mac' })
+  await p.getByLabel('Repository', { exact: true }).selectOption('web')
+  await expect(p.getByText('/test/Studio 2')).toBeVisible()
+  p.once('dialog', (d) => d.accept())
+  await button(p, 'T3 connection settings').click()
+  await p.setViewportSize({ width: 320, height: 710 })
+  await expect(secondary).toBeVisible()
+  expect(await p.locator('.setup-content').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(
+    true,
+  )
+  p.once('dialog', (d) => d.accept())
+  await secondary.getByRole('button', { name: 'Disconnect' }).click()
+  await expect(secondary).toHaveCount(0)
+  await expect(primary).toContainText('Connected')
+  expect(operations.at(-1)).toBe('disconnect/Studio 2')
+})

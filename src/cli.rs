@@ -54,10 +54,14 @@ enum Command {
     },
     /// Block future local model calls for an agent
     RevokeAgent { agent: String },
-    /// Manage this workspace's T3 Connect MCP connection and inspect available settings
+    /// Manage this workspace's T3 Connect MCP connections and inspect available settings
     T3 {
         #[arg(value_enum, default_value = "status")]
         operation: factory::service::t3::Operation,
+        /// Workspace connection name. Connect and disconnect use "default" if omitted.
+        /// Refresh without a name updates all connections. Status lists every connection.
+        #[arg(long, value_name = "NAME")]
+        connection: Option<String>,
         /// MCP endpoint copied from T3 Connect (connect only)
         #[arg(long, value_name = "MCP_URL")]
         url: Option<String>,
@@ -754,7 +758,20 @@ async fn execute(cli: &Cli) -> Output {
             if let Some(action) = permission {
                 return Ok((Service::execute_at(&cli.config, action)?, String::new()));
             }
-            if let Command::T3 { operation, url } = &cli.command {
+            if let Command::T3 {
+                operation,
+                url,
+                connection,
+            } = &cli.command
+            {
+                if matches!(operation, factory::service::t3::Operation::Status)
+                    && connection.is_some()
+                {
+                    return Err(
+                        "Status lists all T3 connections. Omit --connection when checking status."
+                            .into(),
+                    );
+                }
                 if matches!(operation, factory::service::t3::Operation::Connect) {
                     if url.as_deref().is_none_or(|s| s.trim().is_empty()) {
                         return Err("Pass --url with the MCP endpoint from T3 Connect.".into());
@@ -767,6 +784,7 @@ async fn execute(cli: &Cli) -> Output {
                     Action::T3 {
                         workspace: ws.id.clone(),
                         operation: *operation,
+                        connection: connection.clone(),
                         url: url.clone(),
                     },
                 )?;
@@ -1096,50 +1114,95 @@ fn status(status: Status) -> &'static str {
 fn t3_summary(command: &str, value: &Value) -> String {
     use std::fmt::Write;
     let clean = |item: &Value| display_text(item.as_str().unwrap_or("")).replace('\n', " ");
-    let mut summary = if value["pending"] == true || value["authorizationUrl"].is_string() {
-        let mut pending = String::from("T3 · authorization pending");
-        if value["authorizationUrl"].is_string() {
-            let _ = write!(pending, "\nOpen {}", clean(&value["authorizationUrl"]));
-        }
-        let _ = write!(pending, "\nAfter approval, run {command} t3 status");
-        pending
-    } else if value["connected"] == true {
-        format!("T3 · connected · {}", clean(&value["url"]))
-    } else {
-        format!("T3 · disconnected\nConnect with {command} t3 connect --url <MCP_URL>")
-    };
-    if value["error"].is_string() {
+    let connections = value["connections"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let mut summary = String::new();
+    if value["authorizationUrl"].is_string() {
+        let _ = write!(
+            summary,
+            "T3 · authorization pending\nOpen {}\nAfter approval, run {command} t3 status\n",
+            clean(&value["authorizationUrl"])
+        );
+    }
+    if connections.is_empty() && summary.is_empty() {
+        let _ = write!(
+            summary,
+            "T3 · disconnected\nConnect with {command} t3 connect --url <MCP_URL>"
+        );
+    }
+    if value["error"].is_string() && !connections.iter().any(|c| c["error"] == value["error"]) {
         let _ = write!(summary, "\n{}", clean(&value["error"]));
     }
-    for env in value["environments"].as_array().into_iter().flatten() {
-        let _ = write!(summary, "\n{} ({})", clean(&env["name"]), clean(&env["id"]));
-        for project in env["projects"].as_array().into_iter().flatten() {
-            let _ = write!(
-                summary,
-                "\n  Project · {} ({}) · {}",
-                clean(&project["name"]),
-                clean(&project["id"]),
-                clean(&project["path"])
-            );
+    for connection in connections {
+        if !summary.is_empty() && !summary.ends_with('\n') {
+            summary.push_str("\n\n");
         }
-        for provider in env["providers"].as_array().into_iter().flatten() {
-            let _ = write!(
-                summary,
-                "\n  Provider · {} ({})",
-                clean(&provider["name"]),
-                clean(&provider["id"])
-            );
-            for model in provider["models"].as_array().into_iter().flatten() {
+        let state = if connection["pending"] == true {
+            "authorization pending"
+        } else if connection["connected"] == true {
+            "connected"
+        } else {
+            "disconnected"
+        };
+        let _ = write!(summary, "T3 · {} · {state}", clean(&connection["name"]));
+        if connection["url"].is_string() {
+            let _ = write!(summary, " · {}", clean(&connection["url"]));
+        }
+        if connection["error"].is_string() {
+            let _ = write!(summary, "\n  {}", clean(&connection["error"]));
+        }
+        for env in connection["environments"].as_array().into_iter().flatten() {
+            let _ = write!(summary, "\n{} ({})", clean(&env["name"]), clean(&env["id"]));
+            for project in env["projects"].as_array().into_iter().flatten() {
                 let _ = write!(
                     summary,
-                    "\n    {} ({})",
-                    clean(&model["name"]),
-                    clean(&model["id"])
+                    "\n  Project · {} ({}) · {}",
+                    clean(&project["name"]),
+                    clean(&project["id"]),
+                    clean(&project["path"])
                 );
+            }
+            for provider in env["providers"].as_array().into_iter().flatten() {
+                let _ = write!(
+                    summary,
+                    "\n  Provider · {} ({})",
+                    clean(&provider["name"]),
+                    clean(&provider["id"])
+                );
+                for model in provider["models"].as_array().into_iter().flatten() {
+                    let _ = write!(
+                        summary,
+                        "\n    {} ({})",
+                        clean(&model["name"]),
+                        clean(&model["id"])
+                    );
+                }
             }
         }
     }
     summary
+}
+
+#[test]
+fn t3_summary_groups_projects_by_connection_and_keeps_pending_links() {
+    let state = json!({
+        "authorizationUrl": "https://example.org/approve",
+        "connections": [
+            {"name":"Studio Mac", "connected":true, "environments":[
+                {"name":"Local","id":"studio/env", "projects":[{"id":"p","name":"Writer","path":"~/writer"}]}
+            ]},
+            {"name":"Remote", "pending":true, "connected":false, "environments":[]},
+            {"name":"Spare", "connected":false, "error":"Reconnect"}
+        ]
+    });
+    let output = t3_summary("factory -w content", &state);
+    assert!(output.contains("Open https://example.org/approve"));
+    assert!(output.contains("T3 · Studio Mac · connected"));
+    assert!(output.contains("Local (studio/env)"));
+    assert!(output.contains("Project · Writer (p)"));
+    assert!(output.contains("T3 · Remote · authorization pending"));
+    assert!(output.contains("T3 · Spare · disconnected\n  Reconnect"));
 }
 
 fn discussion_summary(value: &Value) -> String {

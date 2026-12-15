@@ -51,11 +51,11 @@ Try a second [research and scriptwriting example](../examples/research/README.md
 To let a Factory workspace discover T3 projects and models, copy the MCP endpoint from T3 Connect. Use the following commands on the worker host with your own endpoint.
 
 ```sh
-factory t3 connect -w content --url "$T3_MCP_URL"
+factory t3 connect -w content --connection "Studio Mac" --url "$T3_MCP_URL"
 factory t3 status -w content
-factory t3 refresh -w content --json
+factory t3 refresh -w content --connection "Studio Mac" --json
 ```
 
-Open the authorization link privately, then check status. Refresh loads the current environments, projects, providers and models. Use `factory t3 disconnect -w content` to remove this connection.
+Open the authorization link privately, then check status. Repeat with a different name to connect another account or machine. Status lists every connection in the workspace. Refresh loads the current environments, projects, providers and models. Omit `--connection` on refresh to update all catalogs. Use `factory t3 disconnect -w content --connection "Studio Mac"` to remove just that connection. Without a name, connect and disconnect target `default`.
 
-The writable MCP server exposes `factory_t3`. Pass `{"workspace":"content","operation":"status"}` to inspect a workspace, or request `connect`, `refresh` or `disconnect` with permission. Only `connect` takes a `url`. Never copy private links or tokens into a portable definition.
+The writable MCP server exposes `factory_t3`. Pass `{"workspace":"content","operation":"status"}` to inspect a workspace, or request `connect`, `refresh` or `disconnect` with permission. For example, `{"workspace":"content","operation":"refresh","connection":"Studio Mac"}` refreshes one connection. Only `connect` takes a `url`. Never copy private links or tokens into a portable definition.

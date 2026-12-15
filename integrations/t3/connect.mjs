@@ -186,7 +186,9 @@ async function connect() {
     const response = await post(
       url.origin + "/oauth/mcp/register",
       JSON.stringify({
-        client_name: "Factory · " + params.workspace,
+        client_name: ["Factory", params.workspace, params.connection].join(
+          " · ",
+        ),
         redirect_uris: [redirect],
         token_endpoint_auth_method: "none",
         grant_types: ["authorization_code"],

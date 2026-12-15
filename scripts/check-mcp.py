@@ -184,6 +184,9 @@ def check(exe, cwd, env, read_only):
             assert len(tools) == 41
             disconnected = call("t3", workspace="studio", operation="status")
             assert not disconnected["connected"] and disconnected["environments"] == []
+            assert disconnected["connections"] == []
+            t3_schema = next(t["inputSchema"] for t in tools if t["name"] == "factory_t3")
+            assert "connection" in t3_schema["properties"] and "connection" not in t3_schema["required"]
             status = subprocess.check_output([exe, "t3", "-w", "studio", "--json"], cwd=cwd, env=env)
             assert json.loads(status) == disconnected
             assert "factory_profile" in {tool["name"] for tool in tools}

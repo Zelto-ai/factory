@@ -700,12 +700,15 @@ test("chat permissions apply only to the send that requests them", async () => {
 });
 
 test("T3 Connect operations stay scoped to the selected workspace", async () => {
-  const state = { connected: false, environments: [] };
+  const state = { connected: false, environments: [], connections: [] };
   const { client, calls } = fixture(() => state);
   const content = client.workspace("content");
   assert.deepEqual(await content.t3(), state);
   assert.deepEqual(calls[0].body, { action: "t3", workspace: "content", operation: "status" });
   for (const request of [
+    { operation: "connect", connection: "Studio Mac", url: "https://example.org/mcp" },
+    { operation: "refresh", connection: "Studio Mac" },
+    { operation: "disconnect", connection: "Studio Mac" },
     { operation: "connect", url: "https://example.org/mcp" },
     { operation: "refresh" },
     { operation: "disconnect" },

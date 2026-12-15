@@ -67,6 +67,7 @@ type PickerProps = {
 
 export function LogoPicker({ name, value, onChange, onPending }: PickerProps) {
   const input = useRef<HTMLInputElement>(null)
+  const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
 
@@ -89,13 +90,39 @@ export function LogoPicker({ name, value, onChange, onPending }: PickerProps) {
     }
   }
   return (
-    <fieldset className="logo-picker" disabled={pending}>
+    <fieldset
+      className="logo-picker"
+      disabled={pending}
+      data-dragging={dragging}
+      onDragOver={(event) => {
+        event.preventDefault()
+        if (!pending && event.dataTransfer.types.includes('Files')) {
+          event.dataTransfer.dropEffect = 'copy'
+          setDragging(true)
+        }
+      }}
+      onDragLeave={(event) => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+          setDragging(false)
+      }}
+      onDrop={(event) => {
+        event.preventDefault()
+        setDragging(false)
+        if (pending) return
+        const files = event.dataTransfer.files
+        if (files.length !== 1) {
+          setError('Drop one JPG, PNG or WebP image.')
+          return
+        }
+        void upload(files[0])
+      }}
+    >
       <legend>Workspace logo</legend>
       <div className="logo-preview">
         <WorkspaceLogo workspace={{ name, logo: value }} />
         <button className="secondary" type="button" onClick={() => input.current?.click()}>
           <Upload />
-          {pending ? 'Resizing…' : 'Upload image'}
+          {pending ? 'Resizing…' : dragging ? 'Drop logo here' : 'Upload image'}
         </button>
         <button className="link" type="button" disabled={!value} onClick={() => select('')}>
           Use initials
@@ -135,7 +162,7 @@ export function LogoPicker({ name, value, onChange, onPending }: PickerProps) {
           {error}
         </div>
       ) : (
-        <small>JPG, PNG or WebP · Resized locally to 128 × 128</small>
+        <small>Drop a JPG, PNG or WebP here · Resized locally to 128 × 128</small>
       )}
     </fieldset>
   )

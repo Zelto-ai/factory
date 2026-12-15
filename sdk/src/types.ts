@@ -414,8 +414,12 @@ export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
 export type T3Request =
-  | { operation: "status" | "refresh" | "disconnect"; url?: never }
-  | { operation: "connect"; url: string };
+  | { operation: "status"; connection?: never; url?: never }
+  /** Omit connection to refresh all connections in this workspace. */
+  | { operation: "refresh"; connection?: string; url?: never }
+  /** Connect and disconnect target "default" when connection is omitted. */
+  | { operation: "disconnect"; connection?: string; url?: never }
+  | { operation: "connect"; connection?: string; url: string };
 
 export type T3Environment = {
   id: string;
@@ -427,7 +431,19 @@ export type T3Environment = {
     models: { id: string; name: string }[];
   }[];
 };
-export type T3Connection = {
+export type T3NamedConnection = {
+  id: string;
+  name: string;
+  url?: string;
+  connected: boolean;
+  pending?: boolean;
+  error?: string;
+  environments: T3Environment[];
+};
+
+/** Aggregate workspace state, with per-connection catalogs and authorization status. */
+export type T3Status = {
+  connections: T3NamedConnection[];
   connected: boolean;
   environments: T3Environment[];
   url?: string;
@@ -436,6 +452,9 @@ export type T3Connection = {
   pending?: boolean;
   error?: string;
 };
+
+/** Backward-compatible name for the aggregate status. */
+export type T3Connection = T3Status;
 
 export type Command =
   | ({ action: "t3"; workspace: string } & T3Request)
@@ -492,7 +511,7 @@ interface Results {
   agent_grants:AgentGrants;
   grant_agent:AgentGrants;
   revoke_agent:AgentGrants;
-  t3: T3Connection;
+  t3: T3Status;
   chat: ChatState;
   board_sync: BoardResult;
   listener: ListenerResult;

@@ -21,7 +21,9 @@ const keyOf = (provider: string, model: string) => JSON.stringify([provider, mod
 function modelName(provider: ChatProvider, model: string) {
   if (provider.id === 't3-connect') {
     const target = provider.targets?.get(model)
-    return target ? target.model + ' · ' + target.provider + ' · ' + target.project : shortT3Model(model)
+    return target
+      ? [target.model, target.provider, target.project, target.environment].join(' · ')
+      : shortT3Model(model)
   }
   if (model === 'default') return provider.name + ' default'
   const name = provider.catalog?.find((m) => m.id === model)?.name || model

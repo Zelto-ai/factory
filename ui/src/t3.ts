@@ -1,7 +1,18 @@
 import { request } from './api'
 import type { ChatProvider } from './chat-api'
 
+export type T3Connection = {
+  id: string
+  name: string
+  connected: boolean
+  url?: string
+  pending?: boolean
+  error?: string
+  environments: T3Status['environments']
+}
+
 export type T3Status = {
+  connections?: T3Connection[]
   connected: boolean
   url?: string
   authorizationUrl?: string

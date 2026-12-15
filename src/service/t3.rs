@@ -30,6 +30,116 @@ fn file(project: &Path, workspace: &str) -> Result<PathBuf, String> {
             .join(format!("{key}.json")),
     )
 }
+const DEFAULT: &str = "default";
+fn validate(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.chars().count() > 48
+        || name.trim() != name
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " -_.".contains(c))
+    {
+        return Err("Use 1–48 letters, numbers, spaces, periods, hyphens or underscores for the T3 connection name.".into());
+    }
+    Ok(())
+}
+fn named(base: &Path, name: &str) -> Result<PathBuf, String> {
+    validate(name)?;
+    if name == DEFAULT {
+        return Ok(base.to_owned());
+    }
+    Ok(base
+        .with_extension("connections")
+        .join(format!("{}.json", hex::encode(name))))
+}
+fn names(base: &Path) -> Result<Vec<String>, String> {
+    let mut result = Vec::new();
+    if base.is_file() {
+        result.push(DEFAULT.to_owned());
+    }
+    let dir = base.with_extension("connections");
+    if dir.is_dir() {
+        for entry in std::fs::read_dir(dir).map_err(|_| "Cannot list T3 connections.")? {
+            let path = entry.map_err(|_| "Cannot read T3 connection.")?.path();
+            if path.extension().is_none_or(|s| s != "json") {
+                continue;
+            }
+            if let Some(name) = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| hex::decode(s).ok())
+                .and_then(|b| String::from_utf8(b).ok())
+                && name != DEFAULT
+                && validate(&name).is_ok()
+            {
+                result.push(name)
+            }
+        }
+    }
+    result.sort();
+    Ok(result)
+}
+// Original IDs stay valid for the first connection. Named targets include
+// the connection, even when two servers advertise identical environment IDs.
+fn resolve(base: &Path, env: &str) -> Result<(PathBuf, String), String> {
+    if let Some(raw) = env.strip_prefix("t3:") {
+        let (key, id) = raw.split_once(':').ok_or("Invalid T3 target.")?;
+        let name = hex::decode(key)
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            .ok_or("Invalid T3 connection.")?;
+        return Ok((named(base, &name)?, id.to_owned()));
+    }
+    Ok((base.to_owned(), env.to_owned()))
+}
+fn aggregate(base: &Path) -> Result<Value, String> {
+    let ids = names(base)?;
+    let mut connections = vec![];
+    let mut environments = vec![];
+    let mut result = json!({"connected":false,"pending":false});
+    for name in &ids {
+        let mut c = status(&named(base, name)?)?;
+        c["id"] = json!(name);
+        c["name"] = json!(name);
+        if c["connected"] == true {
+            result["connected"] = json!(true)
+        }
+        if c["pending"] == true {
+            result["pending"] = json!(true)
+        }
+        if ids.len() == 1 {
+            for field in ["url", "error"] {
+                if !c[field].is_null() {
+                    result[field] = c[field].clone()
+                }
+            }
+        }
+        if let Some(envs) = c["environments"].as_array_mut() {
+            for env in envs {
+                let id = env["id"].as_str().ok_or("Missing T3 environment ID.")?;
+                if name != DEFAULT {
+                    env["id"] = json!(format!("t3:{}:{id}", hex::encode(name)));
+                } else if id.starts_with("t3:") {
+                    return Err("Invalid default T3 environment ID.".into());
+                }
+                let mut item = env.clone();
+                if ids.len() > 1 || name != DEFAULT {
+                    item["name"] = json!(format!(
+                        "{} · {}",
+                        name,
+                        env["name"].as_str().unwrap_or("T3")
+                    ))
+                }
+                environments.push(item);
+            }
+        }
+        connections.push(c);
+    }
+    result["connections"] = json!(connections);
+    result["environments"] = json!(environments);
+    Ok(result)
+}
+
 fn status(path: &Path) -> Result<Value, String> {
     let raw = match std::fs::read(path) {
         Ok(data) => serde_json::from_slice::<Value>(&data)
@@ -51,7 +161,7 @@ fn status(path: &Path) -> Result<Value, String> {
     Ok(result)
 }
 pub fn configured(path: &Path, workspace: &str, agent: &Agent) -> bool {
-    let Ok(v) = file(path, workspace).and_then(|f| status(&f)) else {
+    let Ok(v) = file(path, workspace).and_then(|f| aggregate(&f)) else {
         return false;
     };
     let Ok([provider, model]) = serde_json::from_str::<[String; 2]>(&agent.model) else {
@@ -89,21 +199,58 @@ pub fn manage(
     workspace: &str,
     operation: Operation,
     url: Option<String>,
+    connection: Option<String>,
 ) -> Result<Value, String> {
-    let path = file(project, workspace)?;
-    if matches!(operation, Operation::Status) {
-        return status(&path);
-    }
-    if matches!(operation, Operation::Disconnect) {
-        if let Err(e) = std::fs::remove_file(&path)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            return Err("Cannot remove T3 credentials.".into());
+    let base = file(project, workspace)?;
+    let name = connection.as_deref().unwrap_or(DEFAULT);
+    let path = named(&base, name)?;
+    let mut auth = None;
+    match operation {
+        Operation::Status => {}
+        Operation::Disconnect => {
+            if let Err(e) = std::fs::remove_file(&path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err("Cannot remove T3 credentials.".into());
+            }
         }
-        return status(&path);
+        Operation::Connect => {
+            let current = status(&path)?;
+            if current["connected"] == true || current["pending"] == true {
+                return Err("This T3 connection name is in use. Choose a different name.".into());
+            }
+            let reply = invoke(&path, workspace, operation, url, name)?;
+            auth = Some(reply["authorizationUrl"].clone());
+        }
+        Operation::Refresh => {
+            let ids = if connection.is_some() {
+                vec![name.to_owned()]
+            } else {
+                names(&base)?
+            };
+            for id in ids {
+                let target = named(&base, &id)?;
+                if status(&target)?["connected"] == true {
+                    invoke(&target, workspace, operation, None, &id)?;
+                }
+            }
+        }
     }
+    let mut result = aggregate(&base)?;
+    if let Some(link) = auth {
+        result["authorizationUrl"] = link;
+    }
+    Ok(result)
+}
+fn invoke(
+    path: &Path,
+    workspace: &str,
+    operation: Operation,
+    url: Option<String>,
+    name: &str,
+) -> Result<Value, String> {
     let mut child = command().spawn().map_err(|_| NODE)?;
-    let payload = json!({"file":path,"operation":operation,"url":url,"workspace":workspace});
+    let payload = json!({"file":path,"operation":operation,"url":url,"workspace":workspace,"connection":name});
     child
         .stdin
         .take()
@@ -132,7 +279,8 @@ pub async fn execute(
     {
         return Err("Check the saved T3 agent and workspace connection. Submit a new task.".into());
     }
-    let payload = json!({"operation":"run","file":file(project,&task.workspace)?,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":agent.environment,"instructions":agent.instructions,"input":input,"created":task.created});
+    let (target, environment) = resolve(&file(project, &task.workspace)?, &agent.environment)?;
+    let payload = json!({"operation":"run","file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"input":input,"created":task.created});
     let mut child = tokio::process::Command::from(command())
         .kill_on_drop(true)
         .spawn()
@@ -157,7 +305,7 @@ fn rows(value: &Value) -> &[Value] {
 }
 
 pub(super) fn chat_models(project: &Path, workspace: &str) -> Result<Vec<String>, String> {
-    let catalog = status(&file(project, workspace)?)?;
+    let catalog = aggregate(&file(project, workspace)?)?;
     let mut models = Vec::new();
     for env in rows(&catalog["environments"]) {
         for project in rows(&env["projects"]) {
@@ -182,7 +330,8 @@ pub(super) fn chat(
 ) -> Result<String, String> {
     let [env, repo, provider, model] = serde_json::from_str::<[String; 4]>(target)
         .map_err(|_| "Select a T3 project and model.")?;
-    let payload = json!({"operation":"run","file":file(project,workspace)?,"workspace":workspace,"agent":"chat","task":turn,"attempt":1,"environment":env,"repo":repo,"model":json!([provider,model]).to_string(),"instructions":"Respond only with the requested JSON. Do not run commands or change repository files.","input":prompt,"created":super::now()});
+    let (target, env) = resolve(&file(project, workspace)?, &env)?;
+    let payload = json!({"operation":"run","file":target,"workspace":workspace,"agent":"chat","task":turn,"attempt":1,"environment":env,"repo":repo,"model":json!([provider,model]).to_string(),"instructions":"Respond only with the requested JSON. Do not run commands or change repository files.","input":prompt,"created":super::now()});
     let mut child = command().spawn().map_err(|_| NODE)?;
     child
         .stdin

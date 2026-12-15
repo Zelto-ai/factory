@@ -237,7 +237,10 @@ test(
     const stop = { operation: "stop", ...key };
     await assert.rejects(owner.listener(status), { status: 401 });
     const initial = await owner.setup(ownerAccount);
-    assert.deepEqual(await owner.t3("test"), { connected: false, environments: [] });
+    const t3 = await owner.t3("test");
+    assert.equal(t3.connected, false);
+    assert.deepEqual(t3.environments, []);
+    assert.deepEqual(t3.connections, []);
     await assert.rejects(owner.t3("missing"), /workspace/i);
     assert.equal((await owner.listener(status)).state, "stopped");
     assert.equal((await owner.listener(stop)).running, false);
@@ -283,7 +286,7 @@ test(
     await assert.rejects(member.boardSync({operation:"inspector", local:true}), {status:403});
     await assert.rejects(member.connection(), { status: 403 });
     await assert.rejects(member.workspace("test").t3(), { status: 403 });
-    await assert.rejects(member.workspace("test").t3({ operation: "disconnect" }), { status: 403 });
+    await assert.rejects(member.workspace("test").t3({ operation: "disconnect", connection: "Studio Mac" }), { status: 403 });
     assert.deepEqual(
       (await member.state()).config.workspaces.map((w) => w.id),
       ["test"],

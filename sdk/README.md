@@ -267,22 +267,31 @@ The exported `agentIcons` and `agentColors` list the presets. Custom colors acce
 
 ## T3 Connect
 
-Use the installation owner session. Connections belong to a workspace. Inspect the environments, repository projects, providers and models returned by the connection before configuring agents.
+Use the installation owner session. A workspace can connect to several T3 accounts or machines. Choose a different name for each one, including when two accounts use the same endpoint. To start authorization, pass the MCP URL from T3 Connect and open the returned `authorizationUrl` privately in the owner’s browser.
 
 ```ts
 const content = client.workspace("content")
-const connection = await content.t3()
-if (connection.connected) {
-  const { environments } = await content.t3({ operation: "refresh" })
-  for (const { name, projects, providers } of environments) {
-    console.log(name, projects.length, providers.length)
-  }
+const connection = "Studio Mac"
+const pending = await content.t3({ operation: "connect", connection, url: mcpUrl })
+// Complete authorization in the browser before continuing.
+```
+
+Check the aggregate workspace status and refresh a named catalog.
+
+```ts
+const status = await content.t3()
+for (const entry of status.connections) {
+  console.log(entry.name, entry.connected, entry.environments.length)
+}
+const { environments } = await content.t3({ operation: "refresh", connection })
+for (const { id, name, projects, providers } of environments) {
+  console.log(id, name, projects.length, providers.length)
 }
 ```
 
-To start authorization, call `await content.t3({ operation: "connect", url: mcpUrl })` with the endpoint from T3 Connect. Open the returned `authorizationUrl` privately in the owner's browser. After approval, call `await content.t3()` again. To remove the connection, use `await content.t3({ operation: "disconnect" })`. The client-level equivalent is `client.t3("content", request)`.
+Use `await content.t3({ operation: "disconnect", connection })` to remove one connection. Omitting `connection` on connect or disconnect targets `default`. Omitting it on refresh updates all connections. The client-level equivalent is `client.t3("content", request)`.
 
-Use `t3Selection` from `@zelto/factory` to encode the selected IDs without copying a token or a local repository path into the agent. Choose a project and provider from the same environment, and a model from that provider.
+Use `t3Selection` from `@zelto/factory` to encode the selected IDs without copying a token or a local repository path into the agent. Use the environment ID from the aggregate `environments` list exactly as returned. This distinguishes machines even when T3 lists identical project and environment IDs. Choose a project and provider from that environment, and a model from that provider.
 
 ```ts
 import { t3Selection } from "@zelto/factory"

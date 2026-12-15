@@ -6,6 +6,8 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
+  ChevronRight,
+  Search,
   ClipboardList,
   FlaskConical,
   Hash,
@@ -17,7 +19,7 @@ import {
 } from 'lucide-react'
 import { statusText, type Decision, type Task } from './api'
 import { CopyText, Inspector, Submit } from './controls'
-import { useEditor, type Panel } from './editor'
+import { useEditor, type ActivityFilter, type Panel } from './editor'
 import { needsAttention, taskTitle } from './Stations'
 
 function timestamp(unix: number) {
@@ -49,32 +51,81 @@ function Queue({ tasks }: { tasks: Task[] }) {
   )
 }
 
-export function ActivityPanel() {
-  const { tasks } = useEditor()
-  const [filter, setFilter] = useState('all')
+export function ActivityPage() {
+  const { tasks, workspace, activityStatus, openReport, open, panel } = useEditor()
   const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+  const names = useMemo(
+    () => ({
+      boards: new Map(workspace.boards.map((b) => [b.id, b.name])),
+      agents: new Map(workspace.factories.flatMap((f) => f.agents.map((a) => [a.id, a.name] as const))),
+      factories: new Map(workspace.factories.map((f) => [f.id, f.name])),
+    }),
+    [workspace],
+  )
+  const attention = tasks.filter(needsAttention).length
   const filtered = tasks.filter(
     (t) =>
-      (filter === 'all' || (filter === 'attention' && needsAttention(t)) || t.status === filter) &&
-      [t.id, t.board, t.agent, t.input, t.output].some((s) =>
-        s.toLowerCase().includes(query.toLowerCase()),
-      ),
+      (!activityStatus ||
+        (activityStatus === 'attention' ? needsAttention(t) : t.status === activityStatus)) &&
+      (!term ||
+        [
+          t.id,
+          t.board,
+          t.agent,
+          t.factory,
+          t.input,
+          t.output,
+          t.error,
+          names.boards.get(t.board),
+          names.agents.get(t.agent),
+          names.factories.get(t.factory),
+        ].some((s) => s?.toLowerCase().includes(term))),
   )
+  const [limit, setLimit] = useState(100)
   return (
-    <Inspector title="Task history" icon={<Activity />}>
-      <section>
-        <input
-          type="search"
-          autoFocus
-          placeholder="Find tasks…"
-          aria-label="Find tasks"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <div className="row">
+    <section className="workspace-report" aria-label="Activity">
+      <div className="report-heading">
+        <div>
+          <h2>
+            <Activity />
+            Activity
+          </h2>
+          <p role="status">
+            {tasks.length === 1 ? '1 task' : tasks.length + ' tasks'} ·{' '}
+            {attention === 1 ? '1 needs attention' : attention + ' need attention'}
+          </p>
+        </div>
+      </div>
+      <div className="activity-filters">
+        <label>
+          <Search />
+          <input
+            type="search"
+            placeholder="Search task history…"
+            aria-label="Find tasks"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setLimit(100)
+            }}
+          />
+        </label>
+        <label>
           <ListFilter />
-          <select aria-label="Filter by status" value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="all">All tasks</option>
+          <select
+            aria-label="Filter by status"
+            value={activityStatus || ''}
+            onChange={(e) => {
+              openReport(
+                'activity',
+                workspace.id,
+                (e.target.value || undefined) as ActivityFilter | undefined,
+              )
+              setLimit(100)
+            }}
+          >
+            <option value="">All tasks</option>
             <option value="attention">Needs attention</option>
             {Object.entries(statusText).map(([key, label]) => (
               <option key={key} value={key}>
@@ -82,10 +133,61 @@ export function ActivityPanel() {
               </option>
             ))}
           </select>
+        </label>
+      </div>
+      <div className="activity-results">
+        <div className="activity-grid activity-labels" aria-hidden="true">
+          <span>Task</span>
+          <span>Status</span>
+          <span>Destination</span>
+          <span>Last updated</span>
         </div>
-        <Queue tasks={filtered} />
-      </section>
-    </Inspector>
+        {filtered.slice(0, limit).map((task) => {
+          const agent = names.agents.get(task.agent) || task.agent
+          const board = names.boards.get(task.board) || task.board
+          const factory = names.factories.get(task.factory) || task.factory
+          return (
+            <button
+              className="activity-grid"
+              key={task.id}
+              aria-pressed={panel?.kind === 'task' && panel.id === task.id}
+              onClick={() => open({ kind: 'task', id: task.id })}
+            >
+              <span className="activity-title">{taskTitle(task)}</span>
+              <span className={'status ' + task.status}>{statusText[task.status]}</span>
+              <span className="activity-destination">
+                <span>{agent || (board && '#' + board) || 'Unassigned'}</span>
+                {agent && (board || factory) && <small>{board ? '#' + board : factory}</small>}
+              </span>
+              <time dateTime={new Date(task.updated * 1000).toISOString()}>{timestamp(task.updated)}</time>
+              <ChevronRight />
+            </button>
+          )
+        })}
+        {!filtered.length && (
+          <div className="empty-list">
+            <Inbox />
+            {!tasks.length ? 'No tasks here yet' : 'No matching tasks'}
+            {(term || activityStatus) && (
+              <button
+                className="link"
+                onClick={() => {
+                  setQuery('')
+                  openReport('activity')
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
+        {filtered.length > limit && (
+          <button className="activity-more" onClick={() => setLimit((n) => n + 100)}>
+            Show more · {filtered.length - limit} remaining
+          </button>
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -410,7 +512,8 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
 }
 
 export function TaskPanel({ task }: { task: Task }) {
-  const { workspace, tasks, open, switchFactory, paused, factory, channels } = useEditor()
+  const { workspace, tasks, open, switchFactory, paused, factory, channels, report, openReport } =
+    useEditor()
   const viewer = useViewer(workspace.id)
   const board = workspace.boards.find((b) => b.id === task.board)
   const sender = workspace.factories.find((f) => f.id === task.factory)
@@ -433,7 +536,7 @@ export function TaskPanel({ task }: { task: Task }) {
     <Inspector
       title="Task"
       icon={<ClipboardList />}
-      back={channels ? undefined : board ? { kind: 'board', id: board.id } : { kind: 'activity' }}
+      back={!channels && !report && board ? { kind: 'board', id: board.id } : undefined}
       actions={<CopyText value={task.id} label="Copy task ID" />}
     >
       <section>
@@ -442,6 +545,11 @@ export function TaskPanel({ task }: { task: Task }) {
           <time>{timestamp(task.created)}</time>
         </div>
         <div className="task-links">
+          {!board && !channels && !report && (
+            <button onClick={() => openReport('activity')}>
+              <Activity /> Activity
+            </button>
+          )}
           {board && (
             <button onClick={() => open({ kind: 'board', id: board.id })}>
               <Hash />

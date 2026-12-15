@@ -6,6 +6,7 @@ import {
   CirclePlus,
   Clapperboard,
   Headphones,
+  FileJson,
   Settings2,
   Users,
   X,
@@ -19,7 +20,7 @@ import { LogoPicker, WorkspaceLogo } from './WorkspaceLogo'
 import { WorkspaceTeam } from './WorkspaceTeam'
 import './workspace-page.css'
 
-export type WorkspacePageMode = 'new' | 'settings' | 'team'
+export type WorkspacePageMode = 'new' | 'settings' | 'members' | 'team'
 const starters = [
   ['blank', 'Blank', 'An empty canvas for your own boards and agents.', CirclePlus],
   ['content', 'Content', 'Turn a topic into a brief and a script ready to record.', Clapperboard],
@@ -35,9 +36,11 @@ export function WorkspacePage({
   initialName: string
   finish: (workspace: string, factory?: string, team?: boolean) => void
 }) {
-  const { workspace, factory, snapshot, busy, save, dirty, notice, offline, dismiss } = useEditor()
+  const { workspace, factory, snapshot, busy, save, dirty, notice, offline, dismiss, openSettings, open } =
+    useEditor()
   const { user, local } = useAuth()
   const creating = mode === 'new'
+  const settings = mode === 'settings' || mode === 'members'
   const [base] = useState(snapshot.config)
   const [original] = useState(workspace)
   const [name, setName] = useState(creating ? initialName : workspace.name)
@@ -45,7 +48,7 @@ export function WorkspacePage({
   const id = creating ? (manualId ?? uniqueId(name, base.workspaces, 'workspace')) : workspace.id
   const [logo, setLogo] = useState(creating ? '' : (workspace.logo ?? ''))
   const [processing, setProcessing] = useState(false)
-  const [step, setStep] = useState(mode === 'team' ? 2 : 0)
+  const [step, setStep] = useState(mode === 'team' || mode === 'members' ? 2 : 0)
   const [template, setTemplate] = useState<Template | 'blank'>('blank')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -58,7 +61,9 @@ export function WorkspacePage({
   const profile = step === 0
   const title =
     step === 2
-      ? 'Your team'
+      ? settings
+        ? 'Members'
+        : 'Your team'
       : step === 1
         ? 'Choose a starting point'
         : creating
@@ -69,9 +74,9 @@ export function WorkspacePage({
     return () => dirty(false)
   }, [changed, dirty])
   useEffect(() => {
-    document.title = title + ' · Factory'
+    if (!settings) document.title = title + ' · Factory'
     document.querySelector<HTMLElement>('.setup-content h1')?.focus()
-  }, [title])
+  }, [title, settings])
   useEffect(() => {
     dismiss()
   }, [step])
@@ -124,7 +129,7 @@ export function WorkspacePage({
   return (
     <div className="workspace-page">
       <aside className="setup-rail">
-        <img width="116" src="/assets/factory-dark.svg" alt="Factory" />
+        {!settings && <img width="116" src="/assets/factory-dark.svg" alt="Factory" />}
         <div className="setup-progress">
           {creating || mode === 'team' ? (
             <ol>
@@ -136,34 +141,35 @@ export function WorkspacePage({
               ))}
             </ol>
           ) : (
-            <>
-              <button aria-pressed={step === 0} onClick={() => setStep(0)}>
+            <nav aria-label="Workspace settings">
+              <h2>Workspace</h2>
+              <button
+                aria-current={mode === 'settings' ? 'page' : undefined}
+                onClick={() => openSettings()}
+              >
                 <Settings2 />
                 General
               </button>
-              {!local && (
-                <button
-                  aria-pressed={step === 2}
-                  onClick={() => {
-                    if (!changed || confirm('Discard unsaved edits?')) {
-                      setName(original.name)
-                      setLogo(original.logo ?? '')
-                      setStep(2)
-                    }
-                  }}
-                >
-                  <Users />
-                  Members
-                </button>
-              )}
-            </>
+              <button
+                aria-current={mode === 'members' ? 'page' : undefined}
+                onClick={() => openSettings('members')}
+              >
+                <Users />
+                Members
+              </button>
+              <button onClick={() => open({ kind: 'definition' })}>
+                <FileJson /> Definition
+              </button>
+            </nav>
           )}
         </div>
-        <div className="setup-preview" aria-hidden="true">
-          <WorkspaceLogo workspace={{ name: name || 'Workspace', logo }} />
-          <strong>{name.trim() || 'Your workspace'}</strong>
-          <span>{id}</span>
-        </div>
+        {!settings && (
+          <div className="setup-preview" aria-hidden="true">
+            <WorkspaceLogo workspace={{ name: name || 'Workspace', logo }} />
+            <strong>{name.trim() || 'Your workspace'}</strong>
+            <span>{id}</span>
+          </div>
+        )}
       </aside>
       <section className="setup-content">
         <button
@@ -179,7 +185,9 @@ export function WorkspacePage({
           <h1 tabIndex={-1}>{title}</h1>
           <p>
             {step === 2
-              ? 'Invite people to ' + workspace.name + ' and choose what they can do.'
+              ? local
+                ? 'Manage access to this workspace.'
+                : 'Invite people to ' + workspace.name + ' and choose what they can do.'
               : step === 1
                 ? 'Start from scratch or try a workflow with mock agents. You can change everything later.'
                 : creating
@@ -189,12 +197,14 @@ export function WorkspacePage({
           {step === 2 ? (
             <>
               <WorkspaceTeam workspace={workspace.id} />
-              <div className="setup-actions">
-                <button className="primary" onClick={close}>
-                  Open workspace
-                  <ArrowRight />
-                </button>
-              </div>
+              {!settings && (
+                <div className="setup-actions">
+                  <button className="primary" onClick={close}>
+                    Open workspace
+                    <ArrowRight />
+                  </button>
+                </div>
+              )}
             </>
           ) : (
             <form onSubmit={submit}>

@@ -2,7 +2,7 @@ name: Package Factory
 on:
   workflow_dispatch:
   push:
-    branches: [stack/29-profile]
+    branches: [stack/30-workspace-pages]
 
 permissions:
   contents: read

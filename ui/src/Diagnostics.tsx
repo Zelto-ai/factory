@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, CircleAlert, CircleCheck, RefreshCw, Stethoscope, TriangleAlert } from 'lucide-react'
 import { request } from './api'
-import { Inspector } from './controls'
 import { useEditor } from './editor'
 import { describe } from './store'
 
@@ -11,14 +10,21 @@ const groups = [
   ['ok', 'Passed', CircleCheck],
 ] as const
 
+const taskFilters = new Map<string, { status: 'review' | 'answer' | 'failed'; label: string }>([
+  ['pending_review', { status: 'review', label: 'Review tasks' }],
+  ['pending_answer', { status: 'answer', label: 'Unanswered tasks' }],
+  ['failed_tasks', { status: 'failed', label: 'Failed tasks' }],
+] as const)
+
 type Check = { level: (typeof groups)[number][0]; code: string; target: string; message: string }
 type Report = { workspace: string; checks: Check[] }
 
 export function Diagnostics() {
-  const { workspace, open, switchFactory } = useEditor()
+  const { workspace, open, switchFactory, openReport } = useEditor()
   const [checks, setChecks] = useState<Check[]>()
   const [error, setError] = useState('')
   const [scan, setScan] = useState(0)
+  const [levelFilter, filter] = useState<Check['level']>()
   const pending = !checks && !error
 
   useEffect(() => {
@@ -51,64 +57,93 @@ export function Diagnostics() {
   }
   const passed = checks?.filter((check) => check.level === 'ok').length
   return (
-    <Inspector
-      title="Check workspace"
-      icon={<Stethoscope />}
-      actions={
+    <section className="workspace-report" aria-label="Doctor">
+      <div className="report-heading">
+        <div>
+          <h2>
+            <Stethoscope /> Doctor
+          </h2>
+          <p role="status">
+            {pending && 'Checking workspace…'}
+            {checks &&
+              (checks.length ? passed + ' of ' + checks.length + ' checks passed' : 'No checks available')}
+            {error && 'Check failed'}
+          </p>
+        </div>
         <button
           className="secondary"
           disabled={pending}
           onClick={() => {
             setError('')
             setChecks(undefined)
+            filter(undefined)
             setScan((n) => n + 1)
           }}
         >
           <RefreshCw className={pending ? 'spin' : ''} /> Rescan
         </button>
-      }
-    >
-      <section className="diagnostics">
-        <h3>{workspace.name}</h3>
-        <p role="status">
-          {pending && 'Checking workspace…'}
-          {checks &&
-            (checks.length ? passed + ' of ' + checks.length + ' checks passed' : 'No checks available')}
-        </p>
-        {error && (
-          <div role="alert" className="error">
-            {error}
-          </div>
-        )}
-      </section>
+      </div>
+      {error && (
+        <div role="alert" className="error">
+          {error}
+        </div>
+      )}
+      {!!checks?.length && (
+        <div className="doctor-filter" role="group" aria-label="Filter checks">
+          <button aria-pressed={!levelFilter} onClick={() => filter(undefined)}>
+            All <span>{checks.length}</span>
+          </button>
+          {groups.map(([level, title, Icon]) => {
+            const count = checks.filter((c) => c.level === level).length
+            return (
+              <button
+                key={level}
+                aria-pressed={levelFilter === level}
+                disabled={!count}
+                onClick={() => filter(level)}
+              >
+                <Icon className={'check-' + level} />
+                {title} <span>{count}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
       {groups.map(([level, title, Icon]) => {
         const items = checks?.filter((check) => check.level === level)
-        if (!items?.length) return null
+        if (!items?.length || (levelFilter && level !== levelFilter)) return null
         return (
           <section className="diagnostics" aria-label={title} key={level}>
-            <h3 className={level}>
+            <h3 className={'check-' + level}>
               <Icon />
               {title} · {items.length}
             </h3>
             <ul>
-              {items.map(({ code, target, message }, i) => (
-                <li key={i}>
-                  {links.has(target) ? (
-                    <button onClick={links.get(target)}>
-                      {target}
-                      <ArrowUpRight />
-                    </button>
-                  ) : (
-                    <span>{target}</span>
-                  )}
-                  <p>{message}</p>
-                  <small>{code}</small>
-                </li>
-              ))}
+              {items.map(({ code, target, message }, i) => {
+                const tasks = taskFilters.get(code)
+                return (
+                  <li key={i}>
+                    {links.has(target) ? (
+                      <button onClick={links.get(target)}>
+                        {target}
+                        <ArrowUpRight />
+                      </button>
+                    ) : tasks ? (
+                      <button onClick={() => openReport('activity', workspace.id, tasks.status)}>
+                        {tasks.label} <ArrowUpRight />
+                      </button>
+                    ) : (
+                      <span>{target}</span>
+                    )}
+                    <p>{message}</p>
+                    <small>{code}</small>
+                  </li>
+                )
+              })}
             </ul>
           </section>
         )
       })}
-    </Inspector>
+    </section>
   )
 }

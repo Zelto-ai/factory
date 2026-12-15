@@ -15,6 +15,9 @@ import { EditorContext, type Editor, type Panel, type Selection, type Tool } fro
 import { selectionFromHash, selectionHash } from './location'
 import { position, stations } from './graph'
 import { Header, Palette, SectionRail, Sidebar } from './Nav'
+import { Diagnostics } from './Diagnostics'
+import { ActivityPage } from './Tasks'
+import './reports.css'
 import { MobileOverview } from './MobileOverview'
 import { HelpPanel, Panels } from './Panels'
 import { describe, useFactory } from './store'
@@ -25,6 +28,14 @@ import { Icon } from './controls'
 const empty: Factory = { id: '', name: '', layout: {}, agents: [] }
 const unavailableWorkspace: Workspace = { id: '', name: 'Unavailable', boards: [], factories: [] }
 const narrow = () => matchMedia('(max-width: 880px)').matches
+const captions: Partial<Record<NonNullable<Selection['page']>, string>> = {
+  chat: 'Chat',
+  channels: 'Channels',
+  activity: 'Activity',
+  doctor: 'Doctor',
+  settings: 'Settings',
+  members: 'Settings',
+}
 const shortcuts: Record<string, Tool> = {
   v: 'select',
   h: 'pan',
@@ -50,10 +61,16 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const workspace = config.workspaces.find((w) => w.id === selection.workspace) ?? unavailableWorkspace
   const chatting = selection.page === 'chat'
   const channels = selection.page === 'channels'
-  const selectedId = chatting || channels ? lastCanvas.current.get(workspace.id) : selection.factory
+  const report = selection.page === 'activity' || selection.page === 'doctor' ? selection.page : undefined
+  const settings =
+    selection.page === 'settings' || selection.page === 'members' ? selection.page : undefined
+  const fullPage = report || settings
+  const caption = selection.page && captions[selection.page]
+  const selectedId =
+    chatting || channels || fullPage ? lastCanvas.current.get(workspace.id) : selection.factory
   const factory =
     workspace.factories.find((f) => f.id === selectedId) ??
-    (chatting || channels ? workspace.factories[0] : undefined) ??
+    (chatting || channels || fullPage ? workspace.factories[0] : undefined) ??
     empty
   const unavailable = !workspace.id || (selection.factory !== undefined && !factory.id)
   const viewer = useViewer(workspace.id)
@@ -126,24 +143,35 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     if (narrow()) setSidebar(false)
   }
   function open(next?: Panel) {
+    if (next?.kind === 'rename' && next.item === 'workspace') return context.openSettings()
     if (next?.kind === 'help') return setConnecting(true)
     if (next && JSON.stringify(next) === JSON.stringify(panel)) return
     if (
-      chatting &&
+      report &&
+      next &&
+      (next.kind === 'board' ||
+        next.kind === 'agent' ||
+        (next.kind === 'create' && next.item !== 'workspace'))
+    ) {
+      navigate(workspace.id, factory.id, next)
+      return
+    }
+    if (
+      (chatting || settings) &&
       next &&
       !((next.kind === 'create' || next.kind === 'rename') && next.item === 'workspace')
     ) {
       navigate(workspace.id, factory.id, next)
       return
     }
-    if (!canLeave((next?.kind === 'create' || next?.kind === 'rename') && next.item === 'workspace')) return
-    if ((next?.kind === 'create' || next?.kind === 'rename') && next.item === 'workspace') {
+    if (!canLeave(next?.kind === 'create' && next.item === 'workspace')) return
+    if (next?.kind === 'create' && next.item === 'workspace') {
       const target: Selection = {
         workspace: workspace.id,
         factory: factory.id || undefined,
-        page: next.kind === 'create' ? 'new' : 'settings',
+        page: 'new',
       }
-      setPrefill(next.kind === 'create' ? (next.name ?? '') : '')
+      setPrefill(next.name ?? '')
       history.pushState(null, '', selectionHash(target))
       visit(target)
       return
@@ -286,11 +314,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     if (selection.page === 'chat') lastChat.current.set(workspace.id, selection.thread)
     if (!selection.page && factory.id) lastCanvas.current.set(workspace.id, factory.id)
     document.title =
-      (channels
-        ? 'Channels · ' + workspace.name
-        : chatting
-          ? 'Chat · ' + workspace.name
-          : factory.name || workspace.name) + ' · Factory'
+      (caption ? caption + ' · ' + workspace.name : factory.name || workspace.name) + ' · Factory'
     const canvas = root.current?.querySelector('.canvas')
     if (!canvas) return
     const observer = new ResizeObserver(() => {
@@ -298,7 +322,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     })
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [workspace.id, factory.id, flow, selection])
+  }, [workspace.id, workspace.name, factory.id, factory.name, flow, selection, caption])
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -310,7 +334,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
         else if (selection.thread) context.openChannels(workspace.id, selection.channel)
         return
       }
-      if (selection.page || unavailable || connecting || palette || e.defaultPrevented) return
+      if (settings && e.key === 'Escape' && narrow() && sidebar && !e.defaultPrevented) setSidebar(false)
+      if ((selection.page && !report) || unavailable || connecting || palette || e.defaultPrevented) return
       if (e.key === 'Escape') {
         if (narrow() && sidebar) setSidebar(false)
         else if (tool !== 'select') setTool('select')
@@ -322,6 +347,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
         setPalette(true)
         return
       }
+      if (report) return
       if (
         e.target instanceof HTMLElement &&
         (e.target.matches('input,textarea,select') || e.target.isContentEditable)
@@ -397,6 +423,27 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     panel,
     paused,
     open,
+    caption,
+    settings,
+    openSettings: (page = 'settings', ws = workspace.id) => {
+      if (settings === page && ws === workspace.id) {
+        if (narrow()) setSidebar(false)
+        return
+      }
+      if (!canLeave()) return
+      const target = { workspace: ws, page }
+      history.pushState(null, '', selectionHash(target))
+      visit(target)
+    },
+    report,
+    activityStatus: selection.status,
+    openReport: (page, ws = workspace.id, status) => {
+      if (!canLeave()) return
+      const target = { workspace: ws, page, status }
+      const hash = selectionHash(target)
+      if (hash !== location.hash) history.pushState(null, '', hash)
+      visit(target)
+    },
     channels,
     currentChannel: channels ? (selection.channel ?? workspace.boards[0]?.id) : undefined,
     openChannels: (ws = workspace.id, channel, thread) => {
@@ -411,7 +458,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     chatting,
     openChat: (ws = workspace.id) => selectChat(ws, lastChat.current.get(ws)),
     navigate,
-    switchFactory: (id, next) => navigate(workspace.id, id, next),
+    switchFactory: (id, next) =>
+      report === 'activity' && next?.kind === 'task' ? open(next) : navigate(workspace.id, id, next),
     change,
     panTo,
     nextPosition,
@@ -419,7 +467,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     dirty,
   }
   const editorId = workspace.id + '/' + factory.id
-  if (selection.page && selection.page !== 'chat' && selection.page !== 'channels')
+  if (selection.page === 'new' || selection.page === 'team')
     return (
       <EditorContext.Provider value={context}>
         <WorkspacePage
@@ -443,13 +491,33 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
           <Header toggle={() => setSidebar(!sidebar)} expanded={sidebar} />
           <main ref={root} className={panel ? 'inspecting' : ''}>
             {(!narrow() || sidebar) && <SectionRail expanded={sidebar} reveal={() => setSidebar(true)} />}
-            {sidebar && !channels && (
+            {sidebar && !channels && (!fullPage || narrow()) && (
               <>
                 <button className="scrim" aria-label="Close navigation" onClick={() => setSidebar(false)} />
-                {!chatting && <Sidebar hide={() => setSidebar(false)} />}
+                {!chatting && !fullPage && <Sidebar hide={() => setSidebar(false)} />}
               </>
             )}
-            {channels ? (
+            {settings ? (
+              <div className="settings-page" inert={narrow() && sidebar}>
+                <WorkspacePage
+                  key={workspace.id + ':' + settings}
+                  mode={settings}
+                  initialName=""
+                  finish={(ws, id) => navigate(ws, id)}
+                />
+              </div>
+            ) : report ? (
+              <>
+                <div
+                  key={workspace.id + report}
+                  className="report-page"
+                  inert={Boolean((phone && panel) || (narrow() && sidebar))}
+                >
+                  {report === 'doctor' ? <Diagnostics /> : <ActivityPage />}
+                </div>
+                {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
+              </>
+            ) : channels ? (
               <>
                 <ChannelRoom
                   drafts={drafts}

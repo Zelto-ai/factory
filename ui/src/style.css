@@ -2027,3 +2027,33 @@ pre {
 .board-sync p + button {
   margin-top: 10px;
 }
+
+.chat-surface {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  isolation: isolate;
+}
+
+.chat-caption {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.chat-links {
+  margin-bottom: 0;
+}
+
+.canvas-link {
+  font-size: 13px;
+}
+
+@media (max-width: 365px) {
+  .chat-caption {
+    display: none;
+  }
+}

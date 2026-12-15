@@ -182,6 +182,9 @@ impl Service {
     pub fn execute_as(&self, user: &User, action: Action) -> Result<Value, String> {
         use Action::*;
         if user.owner {
+            if let Chat { workspace, request } = action {
+                return self.chat(&workspace, *request, true);
+            }
             return self.execute(action);
         }
         match action {
@@ -190,7 +193,9 @@ impl Service {
                 Self::filter_state(user, &mut body);
                 return Ok(body);
             }
-            Connection | BoardSync { .. } | InstallAgent { .. } => return Err(FORBIDDEN.into()),
+            Connection | Chat { .. } | BoardSync { .. } | InstallAgent { .. } => {
+                return Err(FORBIDDEN.into());
+            }
             Save { base, config } => return self.save_visible(user, base, config),
             Schema | Template { .. } | Validate { .. } | Preview { .. } => {}
             Doctor { ref workspace } | Simulate { ref workspace, .. } => {

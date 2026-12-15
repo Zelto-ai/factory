@@ -198,7 +198,17 @@ export type BoardRequest =
 export type NativeSync = {id:string;channel:string;state:string;reason?:string;accept?:string;connect?:{connector:string};slack?:{channel:string;workspace?:string}};
 export type BoardResult = {operation:string;installed?:boolean;node?:boolean;npm?:boolean;version?:string;result?:string;identity?:string;channels?:string[];syncs?:NativeSync[];sync?:NativeSync;plan?:Record<string,unknown>;warning?:string};
 
+export type ChatRequest =
+  | {operation:"providers" | "list"}
+  | {operation:"read" | "delete"; thread:string}
+  | {operation:"cancel" | "apply"; thread:string; turn:string}
+  | {operation:"send"; text:string; provider:string; model:string; thread?:string};
+export type ChatThread = {id:string;title:string;updated:number};
+export type ChatTurn = {id:string;text:string;answer:string;provider:string;model:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
+export type ChatState = {threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;models:string[];available:boolean;detail:string}[]};
+
 export type Command =
+  | {action:"chat";workspace:string;request:ChatRequest}
   | {action:"board_sync";request:BoardRequest}
   | { action: "members"; workspace: string }
   | { action: "invite"; workspace: string; email: string; role: WorkspaceRole }
@@ -236,6 +246,7 @@ export type Command =
 
 interface Results {
   state: State;
+  chat: ChatState;
   board_sync: BoardResult;
   install_agent: { name: string; skill: string; verified: boolean; registered: boolean; server: { command: string; args: string[] } };
   connection: { mcpServers: Record<string, { command: string; args: string[] }> };

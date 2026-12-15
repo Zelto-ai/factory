@@ -1,0 +1,110 @@
+import { test as base, expect, type Page } from '@playwright/test'
+import { once } from 'node:events'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { resolve, join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+const binary = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
+const test = base.extend<{ home: { page: Page; cwd: string; url: string } }>({
+  home: async ({ page }, use, info) => {
+    const cwd = info.outputPath('chat')
+    mkdirSync(cwd, { recursive: true })
+    // Only fixture executables can be resolved. No user login or network.
+    const env = { PATH: cwd, HOME: cwd }
+    writeFileSync(
+      join(cwd, 'codex'),
+      `#!${process.execPath}
+    if(process.argv[2]==='login'){console.error('Logged in using ChatGPT');process.exit(0)}
+    const prompt=process.getBuiltinModule('fs').readFileSync(0,'utf8')
+    const {request,history}=JSON.parse(prompt.trim().split('\\n').at(-1))
+    if(request==='Wait')setTimeout(()=>{},30000)
+    else {
+      const revise=request==='Revise'&&history.some(x=>x.draft)
+      const reply={answer:revise?'Revised.':'Please review.',changes:[
+        {op:'add_factory',id:'podcast',name:revise?'Podcast studio':'Podcast'},
+        {op:'add_board',id:'episodes',name:'Episodes'},
+        {op:'add_agent',factory:'podcast',id:'producer',name:'Producer',instructions:'Outline {{input}}',watches:['episodes'],approval:true}
+      ]}
+      console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(reply)}}))
+      console.log(JSON.stringify({type:'turn.completed'}))
+    }`,
+      { mode: 0o700 },
+    )
+    execFileSync(binary, ['init'], { cwd, env })
+    const child = spawn(binary, ['serve', '--local-no-auth', '--port', '0'], { cwd, env })
+    const closed = once(child, 'exit')
+    try {
+      const [line] = await once(createInterface({ input: child.stderr }), 'line')
+      const url = line.split(' ').at(-1)!
+      await page.goto(url)
+      await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible()
+      await use({ page, cwd, url })
+    } finally {
+      child.kill()
+      await closed
+    }
+  },
+})
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+async function send(p: Page, text: string) {
+  await p.getByRole('textbox', { name: 'Message', exact: true }).fill(text)
+  await button(p, 'Send message').click()
+}
+test('Chat starts at home, revises before apply and opens the new canvas', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml'),
+    before = readFileSync(file, 'utf8')
+  await p.getByLabel('Model', { exact: true }).selectOption('gpt-5.4')
+  await send(p, 'Build a podcast')
+  await expect(button(p, 'Apply changes')).toBeVisible()
+  await expect(p).toHaveURL(/thread=/)
+  await p.reload()
+  await expect(p.getByLabel('Model', { exact: true })).toHaveValue('gpt-5.4')
+  await expect(button(p, 'Apply changes')).toBeVisible()
+  await send(p, 'Revise')
+  await expect(p.getByText('Revised.', { exact: true })).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  await button(p, 'Apply changes').click()
+  await button(p, 'Open canvas').click()
+  await expect(p).toHaveURL(/factory=podcast/)
+  await expect(p.getByTestId('rf__node-board:episodes')).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toContain('Podcast studio')
+  await button(p, 'Chat').click()
+  await button(p, 'Chat history').click()
+  await expect(p.getByRole('dialog').getByText('Build a podcast')).toBeVisible()
+})
+test('Stop cancels the actual pending turn on a phone', async ({ home: { page: p } }) => {
+  await p.setViewportSize({ width: 390, height: 844 })
+  await send(p, 'Wait')
+  await button(p, 'Stop').click()
+  await expect(p.getByText('Stopped', { exact: true }).first()).toBeVisible()
+  await p.reload()
+  await expect(p.getByText('Stopped', { exact: true }).first()).toBeVisible()
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+test('stale proposal, wrong workspace and duplicate apply cannot write', async ({
+  home: { cwd, page: p, url },
+}) => {
+  const chat = async (workspace: string, request: unknown) =>
+    p.request.post(url + '/api/v1/command', { data: { action: 'chat', workspace, request } })
+  await send(p, 'Build a podcast')
+  await expect(button(p, 'Apply changes')).toBeVisible()
+  const thread = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('thread')
+  expect((await chat('sandbox', { operation: 'read', thread })).ok()).toBe(false)
+  const { turns } = await (await chat('studio', { operation: 'read', thread })).json()
+  const file = join(cwd, 'factory.yaml')
+  const original = readFileSync(file, 'utf8')
+  const updated = original.replace('Customer support', 'Fresh support')
+  expect(updated).not.toBe(original)
+  writeFileSync(file, updated)
+  const apply = { operation: 'apply', thread, turn: turns[0].id }
+  expect((await chat('studio', apply)).ok()).toBe(false)
+  expect(readFileSync(file, 'utf8')).toBe(updated)
+  writeFileSync(file, original)
+  const results = await Promise.all([chat('studio', apply), chat('studio', apply)])
+  expect(results.filter((r) => r.ok())).toHaveLength(1)
+  expect((await chat('studio', { operation: 'delete', thread })).ok()).toBe(true)
+  expect((await chat('studio', { operation: 'read', thread })).ok()).toBe(false)
+})

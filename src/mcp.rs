@@ -41,6 +41,9 @@ fn description(name: &str) -> &'static str {
         "board_sync" => {
             "Check or set up Vercel Board, inspect hosted syncs, preview or apply a Slack or Vercel Connect sync. Get explicit permission before setup, remote access or applying a change."
         }
+        "chat" => {
+            "List and read private builder chats, discover providers, send a request, apply an exact proposal, cancel or delete. Sending uses the local operator subscription or Ollama. Obtain explicit approval before sending, applying or deleting."
+        }
         "connection" => {
             "Read the local read-only MCP client profile. It contains private host paths."
         }
@@ -170,7 +173,7 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 25);
+    assert_eq!(all.len(), 26);
     assert_eq!(tools(true).len(), 9);
     for tool in all {
         assert_eq!(tool.input_schema["type"], "object");

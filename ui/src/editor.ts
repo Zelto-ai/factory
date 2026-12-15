@@ -12,7 +12,13 @@ export type Panel =
   | (TriggerOwner & { trigger?: string; sync?: boolean; reviews?: boolean })
   | { kind: 'task'; id: string }
   | { kind: 'wire'; wire: Wire }
-  | { kind: 'run'; agent?: string; board?: string; input?: string }
+  | {
+      kind: 'run'
+      agent?: string
+      board?: string
+      input?: string
+      source?: { id: string; version: number }
+    }
   | { kind: 'help' }
 export type ReportPage = 'activity' | 'doctor'
 export type ActivityFilter = Status | 'attention'

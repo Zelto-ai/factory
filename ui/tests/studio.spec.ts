@@ -1700,6 +1700,15 @@ test('T3 approval mode saves to the agent and never grants access implicitly', a
   await p.reload()
   await writer.click()
   await expect(mode).toHaveText('Full access')
+  await p.route('**/api/v1/command', async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action !== 'grant_agent') return route.fallback()
+    return route.fulfill({ json: { agents: [{ agent: 'writer', granted: true, triggers: [] }] } })
+  })
+  await button(p, 'Authorize T3 Code for new tasks').click()
+  await expect(button(p, 'Run once')).toBeEnabled()
+  await expect(p.getByText('Authorized on this host')).toHaveCount(0)
+  await expect(button(p, 'Revoke access')).toHaveCount(0)
   await mode.click()
   await p.getByRole('option', { name: 'Supervised', exact: true }).click()
   await button(p, 'Save agent').click()
@@ -1790,3 +1799,67 @@ test('running task shows the captured T3 target, elapsed time and thread search 
   await expect(details.locator('time')).toContainText('1m')
   await expect(button(p, 'Copy thread title')).toBeVisible()
 })
+
+for (const board of ['specs', ''])
+  test(
+    'old authorization opens a fresh ' + (board ? 'channel task' : 'direct run') + ' without retrying',
+    async ({ studio: p }) => {
+      const input = 'Review these page proposals'
+      const failure =
+        'Only new tasks submitted after authorization can run. Submit a new request instead of retrying old work.'
+      await p.route('**/api/v1/state', async (route) => {
+        const response = await p.request.get(new URL('/api/v1/state', p.url()).href)
+        const json = await response.json()
+        json.tasks.push({
+          id: 'old-task',
+          workspace: 'studio',
+          factory: 'support',
+          agent: 'writer',
+          board,
+          input,
+          output: '',
+          feedback: '',
+          error: failure,
+          status: 'failed',
+          created: 123,
+          updated: 125,
+          attempt: 1,
+          version: 3,
+          history: [{ at: 125, status: 'failed', text: failure }],
+        })
+        await route.fulfill({ response, json })
+      })
+      await p.reload()
+      await p
+        .getByTestId('rf__node-agent:writer')
+        .getByRole('button', { name: 'Spec writer', exact: true })
+        .click()
+      await button(p, 'Runs').click()
+      await p.getByRole('region', { name: 'Agent runs' }).getByRole('button').first().click()
+      await expect(button(p, 'Retry')).toHaveCount(0)
+      await button(p, 'Create new task').click()
+      const field = p.getByRole('textbox', { name: 'Task', exact: true })
+      await expect(field).toHaveValue(input)
+      await expect(inspector(p).getByRole('combobox')).toHaveValue(board || 'writer')
+      await expect(inspector(p).getByRole('combobox')).toBeDisabled()
+      await field.fill(input + ' today')
+      const sent = p.waitForResponse(
+        (r) =>
+          r.url().endsWith('/command') &&
+          ['enqueue', 'run', 'retry'].includes(r.request().postDataJSON().action),
+      )
+      await button(p, 'Submit new task').click()
+      const response = await sent
+      expect(response.request().postDataJSON().action).toBe(board ? 'enqueue' : 'run')
+      const task = await response.json()
+      expect(task.id).not.toBe('old-task')
+      expect(task.parent).toBe('')
+      expect(task.input).toBe(input + ' today')
+      if (board) expect(task.status).toBe('review')
+      await expect(
+        inspector(p)
+          .getByText(input + ' today', { exact: true })
+          .first(),
+      ).toBeVisible()
+    },
+  )

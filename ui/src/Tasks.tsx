@@ -216,8 +216,20 @@ export function BoardTasks({ board }: { board: string }) {
   )
 }
 
+// These workers cannot accept a retry because it keeps the original task's age.
+function requiresFreshTask(task: Task) {
+  return (
+    task.status === 'failed' &&
+    (task.error.startsWith('Only new tasks submitted after authorization can run.') ||
+      task.error === 'Submit a new task after connecting T3.')
+  )
+}
+
 export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) {
-  const { workspace, graph, factory, command, busy, paused, open, dirty } = useEditor()
+  const { workspace, graph, factory, command, busy, paused, open, dirty, tasks, notify } = useEditor()
+  const source = panel.source
+  const original = source && tasks.find((t) => t.id === source.id)
+  const stale = source && (!original || original.version !== source.version || !requiresFreshTask(original))
   const agents = workspace.factories.flatMap((f) => f.agents)
   const suggested =
     factory.agents.flatMap((a) => a.watches)[0] ??
@@ -231,18 +243,26 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
   const watchers = agents.filter((a) => a.watches.includes(board) && a.enabled)
   const target = direct ? worker : workspace.boards.find((b) => b.id === board)
   // A network retry of the same submission must not enqueue two tasks.
-  const key = useMemo(() => crypto.randomUUID(), [agent, board, direct, input])
+  const key = useMemo(
+    () => (source ? 'fresh-' + source.id + '-' + source.version : crypto.randomUUID()),
+    [agent, board, direct, input, source],
+  )
   const edited = input !== (panel.input ?? '')
   useEffect(() => {
     dirty(edited)
     return () => dirty(false)
   }, [dirty, edited])
   async function submit() {
+    if (stale || busy || !target || !input.trim() || (direct && !worker?.enabled)) return
     const task = await command<Task>(
       workspace.id,
       direct ? { action: 'run', input, agent, key } : { action: 'enqueue', input, board, key },
     )
     if (task) {
+      if (source && task.input !== input) {
+        notify('A new task already exists for this request. Your edits have not been sent.', true)
+        return
+      }
       dirty(false)
       open({ kind: 'task', id: task.id })
     }
@@ -252,41 +272,60 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
     if (result) setPreview(result.output)
   }
   return (
-    <Inspector icon={<Play />} title={direct ? 'Run agent' : 'New task'}>
+    <Inspector
+      icon={<Play />}
+      title={source ? 'Review new task' : direct ? 'Run agent' : 'New task'}
+      back={source ? { kind: 'task', id: source.id } : undefined}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
       >
-        <div className="tabs">
-          <button
-            type="button"
-            aria-pressed={!direct}
-            disabled={!workspace.boards.length}
-            onClick={() => {
-              setDirect(false)
-              setPreview(undefined)
-            }}
-          >
-            <Hash />
-            Board task
-          </button>
-          <button
-            type="button"
-            aria-pressed={direct}
-            disabled={!agents.length}
-            onClick={() => setDirect(true)}
-          >
-            <Play />
-            Direct run
-          </button>
-        </div>
+        {!source && (
+          <div className="tabs">
+            <button
+              type="button"
+              aria-pressed={!direct}
+              disabled={!workspace.boards.length}
+              onClick={() => {
+                setDirect(false)
+                setPreview(undefined)
+              }}
+            >
+              <Hash />
+              Board task
+            </button>
+            <button
+              type="button"
+              aria-pressed={direct}
+              disabled={!agents.length}
+              onClick={() => setDirect(true)}
+            >
+              <Play />
+              Direct run
+            </button>
+          </div>
+        )}
         <section>
+          {source && (
+            <small>
+              We copied the original input. Check it before submitting a new task with the current settings.
+              The failed task stays in history.
+            </small>
+          )}
+          {stale && (
+            <p className="warning" role="alert">
+              The original task changed. Go back and check its status.
+            </p>
+          )}
+          {source && !target && <p className="warning">The original destination is no longer available.</p>}
           {direct ? (
             <label>
               Agent
               <select
+                disabled={!!source}
                 value={agent}
                 onChange={(e) => {
                   setAgent(e.target.value)
@@ -306,7 +345,7 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
           ) : (
             <label>
               Board
-              <select value={board} onChange={(e) => setBoard(e.target.value)}>
+              <select disabled={!!source} value={board} onChange={(e) => setBoard(e.target.value)}>
                 {workspace.boards.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
@@ -328,7 +367,7 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
             Task
             <textarea
               autoFocus
-              rows={6}
+              rows={source ? 12 : 6}
               required
               placeholder="What needs to happen?"
               value={input}
@@ -339,11 +378,11 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
             />
           </label>
           {paused && <p className="warning">This workspace is paused. Resume to process tasks.</p>}
-          <Submit disabled={!target || !input.trim() || (direct && !worker?.enabled)}>
-            {direct ? 'Run once' : 'Add task'}
+          <Submit disabled={!!stale || !target || !input.trim() || (direct && !worker?.enabled)}>
+            {source ? 'Submit new task' : direct ? 'Run once' : 'Add task'}
             <ArrowRight />
           </Submit>
-          {direct && (
+          {direct && !source && (
             <>
               <button
                 type="button"
@@ -376,7 +415,38 @@ function Decision({ current }: { current: Task }) {
   const [editing, setEditing] = useState<Task>()
   const task = editing ?? current
   if (!needsAttention(task) || (!editing && task.assignee && task.assignee !== user.id)) return null
+  if (requiresFreshTask(task)) return <FreshTask task={task} />
   return <DecisionForm key={task.version} task={task} current={current} pin={setEditing} />
+}
+
+function FreshTask({ task }: { task: Task }) {
+  const { open, workspace, busy } = useEditor()
+  const { user } = useAuth()
+  if (!user.owner) return <small>Ask the installation owner to submit this input as a new task.</small>
+  const name = task.board
+    ? workspace.boards.find((b) => b.id === task.board)?.name
+    : workspace.factories.flatMap((f) => f.agents).find((a) => a.id === task.agent)?.name
+  if (!name)
+    return (
+      <small>The original destination is unavailable. Copy the input before creating another task.</small>
+    )
+  return (
+    <button
+      className="primary"
+      disabled={busy}
+      onClick={() =>
+        open({
+          kind: 'run',
+          source: { id: task.id, version: task.version },
+          input: task.input,
+          ...(task.board ? { board: task.board } : { agent: task.agent }),
+        })
+      }
+    >
+      <Plus />
+      Create new task
+    </button>
+  )
 }
 
 function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: (task?: Task) => void }) {
@@ -601,7 +671,17 @@ export function TaskPanel({ task }: { task: Task }) {
             <pre>{task.feedback}</pre>
           </div>
         )}
-        {task.error && <pre className="error">{task.error}</pre>}
+        {requiresFreshTask(task) ? (
+          <div>
+            <h3>New task required</h3>
+            <small>
+              This request arrived before the agent was authorized. Retrying keeps the original submission
+              date. You can reuse the input in a new task.
+            </small>
+          </div>
+        ) : (
+          task.error && <pre className="error">{task.error}</pre>
+        )}
         {task.output && (viewer || task.status !== 'review') && (
           <div>
             <h3>{task.status === 'review' ? 'Review draft' : 'Output'}</h3>

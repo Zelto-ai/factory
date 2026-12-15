@@ -40,7 +40,7 @@ impl Service {
         let providers = self.providers();
         let grants = ws
             .agents()
-            .any(|a| super::grants::is_local(&a.provider))
+            .any(super::grants::needs_grant)
             .then(|| self.agent_grants(&ws.id).ok())
             .flatten();
         for agent in ws.agents() {
@@ -59,16 +59,14 @@ impl Service {
                     &target,
                     "Agent is disabled. Enable it to process tasks and triggers.",
                 )
-            } else if super::grants::is_local(&agent.provider) {
+            } else if agent.provider == "t3-connect" && !super::t3::configured(&self.path,&ws.id,agent) {
+                check(Level::Error,"t3_missing",&target,"Connect T3 in workspace settings and choose an environment, repository, model and supported approval mode.")
+            } else if super::grants::needs_grant(agent) {
                 let granted=grants.as_ref().and_then(|v|v["agents"].as_array()).is_some_and(|entries|entries.iter().any(|a|a["agent"]==agent.id&&a["granted"]==true));
                 if granted {check(Level::Ok,"agent_authorized",&target,"Model authorization matches. Sign-in and usage limits are checked at run time.")}
                 else {check(Level::Error,"agent_unauthorized",&target,"Open agent settings to authorize this model on the worker host.")}
             } else if agent.provider == "t3-connect" {
-                if super::t3::configured(&self.path,&ws.id,agent) {
-                    check(Level::Ok,"t3_ready",&target,"T3 selection matches the workspace catalog.")
-                } else {
-                    check(Level::Error,"t3_missing",&target,"Connect T3 in workspace settings and choose an environment, repository and model.")
-                }
+                check(Level::Ok,"t3_ready",&target,"T3 selection matches the workspace catalog.")
             } else if !providers.contains(&agent.provider.as_str()) {
                 check(
                     Level::Error,

@@ -599,3 +599,23 @@
     border-top: 1px solid var(--edge);
   }
 }
+.t3-approval {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.t3-approval .chat-mode {
+  width: 100%;
+  background: var(--field);
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  gap: 8px;
+  min-height: 38px;
+  font-size: 13px;
+}
+.t3-approval .chat-mode svg:last-of-type {
+  margin-left: auto;
+}
+.t3-approval .chat-mode span {
+  display: inline;
+}

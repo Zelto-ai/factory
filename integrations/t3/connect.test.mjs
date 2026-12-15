@@ -48,6 +48,7 @@ test(
       laptop: "Design",
     };
     const launches = [];
+    const modes = [];
     let signingIn;
     const catalogRequests = [];
     let chatting = false;
@@ -61,6 +62,7 @@ test(
           model: "model",
         });
         assert.match(args.message, chatting ? /New podcast/ : /Article/);
+        modes.push(args.runtimeMode);
         launches.push(account);
         return ids;
       },
@@ -100,6 +102,7 @@ test(
         providers: [
           {
             providerInstanceId: "codex",
+            supportedRuntimeModes: ["approval-required", "auto"],
             displayName: "Codex",
             canRunChildTask: true,
             models: [{ id: "model", label: "Test model" }],
@@ -406,7 +409,58 @@ test(
       "personal",
       "laptop",
     ]);
+    assert.deepEqual(modes, Array(5).fill("approval-required"));
+    const agent = workspace.factories[0].agents[0];
+    agent.runtimeMode = "auto";
+    saveAgent(laptop);
+    const grants = async () =>
+      JSON.parse(await cli("agent-grants", "-w", "content", "--json")).agents;
+    const [pending] = await grants();
+    assert.equal(pending.granted, false);
+    const blocked = JSON.parse(
+      await cli("run", "-w", "content", "writer", "Article", "--json"),
+    );
+    await cli("work", "-w", "content", "--limit", "1");
+    const denied = JSON.parse(
+      await cli("tasks", "-w", "content", blocked.id, "--json"),
+    );
+    assert.equal(denied.status, "failed");
+    assert.match(denied.error, /authorize/);
+    assert.equal(launches.length, 5);
+    await cli(
+      "grant-agent",
+      "-w",
+      "content",
+      "writer",
+      "--fingerprint",
+      pending.fingerprint,
+      "--confirm",
+    );
+    assert.equal((await grants())[0].granted, true);
+    await worker(laptop, "laptop");
+    assert.equal(modes.at(-1), "auto");
+    await send(laptop, "laptop");
+    assert.equal(modes.at(-1), "approval-required");
+    agent.runtimeMode = "full-access";
+    saveAgent(laptop);
+    const [unsupported] = await grants();
+    assert.equal(unsupported.granted, false);
+    await assert.rejects(
+      cli(
+        "grant-agent",
+        "-w",
+        "content",
+        "writer",
+        "--fingerprint",
+        unsupported.fingerprint,
+        "--confirm",
+      ),
+      /supported approval mode/,
+    );
+    agent.runtimeMode = "auto";
+    saveAgent(laptop);
     await action("disconnect", "--connection", "Laptop");
+    assert.equal((await grants())[0].granted, false);
     assert.equal((await action("status")).connected, false);
     assert.doesNotMatch(
       readFileSync(join(home, "factory.yaml"), "utf8"),

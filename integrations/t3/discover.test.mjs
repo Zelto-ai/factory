@@ -190,3 +190,48 @@ test("T3 never launches missing choices or forwards pending and failed runs", as
     );
   }
 });
+
+test("T3 limits runtime modes to the selected provider's advertised list", async () => {
+  const catalog = await discover(async (name, args) => {
+    const data = await tools(name, args);
+    if (name === "orchestrator_capabilities")
+      data.providers[0].supportedRuntimeModes = [
+        "approval-required",
+        "auto-accept-edits",
+        "full-access",
+        "unsupported",
+      ];
+    return data;
+  });
+  const supported = catalog.environments[0].providers[0].supportedRuntimeModes;
+  assert.deepEqual(supported, [
+    "approval-required",
+    "auto-accept-edits",
+    "full-access",
+  ]);
+  for (const runtimeMode of supported) {
+    let launched;
+    await assert.rejects(
+      run(
+        async (name, args) => {
+          assert.equal(name, "t3_thread_launch");
+          launched = args.runtimeMode;
+          throw Error("stop after launch");
+        },
+        catalog,
+        { ...params, runtimeMode },
+      ),
+      /stop after launch/,
+    );
+    assert.equal(launched, runtimeMode);
+  }
+  for (const runtimeMode of ["auto", "other"]) {
+    await assert.rejects(
+      run(() => assert.fail("No invocation expected"), catalog, {
+        ...params,
+        runtimeMode,
+      }),
+      /does not support/,
+    );
+  }
+});

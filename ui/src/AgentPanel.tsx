@@ -1,3 +1,4 @@
+import { fingerprint } from './store'
 import { AgentGuide, AgentRuns } from './AgentRuns'
 import { AgentIcon, AvatarPicker } from './AgentIcon'
 import { readAvatar, saveAvatar } from './avatars'
@@ -29,12 +30,12 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   const changed =
     avatar.icon !== initial.icon ||
     avatar.color !== initial.color ||
-    JSON.stringify(agent) !== JSON.stringify(value)
+    fingerprint(agent) !== fingerprint(value)
   const pending = tasks.filter((t) => t.agent === agent.id && needsAttention(t))
   const providers = [
     ...new Set([
       'mock',
-      ...snapshot.providers.filter((p) => p !== 'manual' && p !== 'unconfigured'),
+      ...snapshot.providers.filter((p) => p !== 'manual' && p !== 'unconfigured' && p !== 't3'),
       ...(owner ? ['t3-connect', ...Object.keys(localProviders)] : []),
       value.provider,
     ]),
@@ -42,6 +43,8 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   const local = isLocal(value.provider)
   const unconfigured = value.provider === 'unconfigured'
   const t3 = useT3Agent(value, owner)
+  const needsGrant =
+    local || (t3.active && (value.runtimeMode ?? 'approval-required') !== 'approval-required')
   const stale = base !== snapshot.config
   const missingT3 = t3.active && !t3.ready
   const pausing =
@@ -74,7 +77,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
     if (ok) {
       dirty(false)
       notify('Saved ' + value.name)
-      if (local && owner) {
+      if (needsGrant && owner) {
         setWaiting(true)
         setTab('Settings')
       } else open()
@@ -106,7 +109,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       actions={
         <Icon
           label="Run once"
-          disabled={!agent.enabled || paused || changed || (local && !authorized) || missingT3}
+          disabled={!agent.enabled || paused || changed || (needsGrant && !authorized) || missingT3}
           onClick={() =>
             open({
               kind: 'run',
@@ -141,7 +144,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
             key={agent.id}
             agent={value}
             go={setTab}
-            ready={!unconfigured && !missingT3 && (!local || authorized)}
+            ready={!unconfigured && !missingT3 && (!needsGrant || authorized)}
           />
         )}
         {stale && (
@@ -178,7 +181,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                 const reset = provider === 't3-connect' || t3.active
                 update({
                   provider,
-                  ...(reset ? { environment: '', repo: '' } : {}),
+                  ...(reset ? { environment: '', repo: '', runtimeMode: undefined } : {}),
                   ...(reset || local || isLocal(provider)
                     ? { model: provider === 'factory-codex' ? 'default' : '' }
                     : {}),
@@ -186,14 +189,16 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
               }}
             >
               {providers.map((name) => (
-                <option key={name} value={name} disabled={name === 'unconfigured'}>
+                <option key={name} value={name} disabled={name === 'unconfigured' || name === 't3'}>
                   {name === 'unconfigured'
                     ? 'Choose provider'
-                    : name === 't3-connect'
-                      ? 'T3 Code'
-                      : isLocal(name)
-                        ? localProviders[name]
-                        : name}
+                    : name === 't3'
+                      ? 'Legacy local session'
+                      : name === 't3-connect'
+                        ? 'T3 Code'
+                        : isLocal(name)
+                          ? localProviders[name]
+                          : name}
                 </option>
               ))}
             </select>
@@ -218,7 +223,8 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
               onChange={(e) => update({ instructions: e.target.value })}
             />
           </label>
-          {local && owner && (
+          {t3.active && t3.fields(update)}
+          {needsGrant && owner && (
             <LocalModel
               key={value.provider}
               agent={value}
@@ -227,7 +233,6 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
               onAccess={setAuthorized}
             />
           )}
-          {t3.active && t3.fields(update)}
           <Toggle
             label="Agent enabled"
             disabled={unconfigured || (missingT3 && !value.enabled)}

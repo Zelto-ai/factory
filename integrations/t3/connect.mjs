@@ -229,6 +229,14 @@ try {
       throw Error("T3 authorization expired. Connect again.");
     if (params.operation === "run" && params.created < record.since)
       throw Error("Submit a new task after connecting T3.");
+    if (
+      params.operation === "run" &&
+      params.runtimeMode &&
+      params.runtimeMode !== "approval-required" &&
+      createHash("sha256").update(record.token).digest("hex") !==
+        params.connectionKey
+    )
+      throw Error("T3 connection changed. Authorize this agent again.");
     const call = await rpcClient(record);
     if (params.operation === "refresh") {
       const catalog = await discover(call);

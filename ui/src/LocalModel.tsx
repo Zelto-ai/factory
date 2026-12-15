@@ -37,12 +37,14 @@ export function LocalModel({
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [refresh, reload] = useState(0)
+  const t3 = agent.provider === 't3-connect'
   const codex = agent.provider === 'factory-codex'
   const active = permission?.triggers.filter((t) => t.enabled) ?? []
   useEffect(() => {
     let current = true
     setError('')
     setHost(undefined)
+    if (t3) return
     chat(workspace, { operation: 'providers' })
       .then(({ providers }) => {
         if (current) setHost(providers?.find((p) => 'factory-' + p.id === agent.provider))
@@ -107,25 +109,30 @@ export function LocalModel({
   }
   return (
     <div className="local-model">
-      <label>
-        Model
-        <select
-          aria-label="Model"
-          required
-          value={agent.model}
-          onChange={(e) => update({ model: e.target.value })}
-        >
-          {!host?.models.includes(agent.model) && (
-            <option value={agent.model}>{agent.model || 'Select a model'}</option>
-          )}
-          {host?.models.map((m) => (
-            <option key={m} value={m}>
-              {m === 'default' ? 'Codex default' : m}
-            </option>
-          ))}
-        </select>
-      </label>
-      {!host?.available && <small>{host?.detail ?? 'Checking this host…'}</small>}
+      {!t3 && (
+        <>
+          {' '}
+          <label>
+            Model
+            <select
+              aria-label="Model"
+              required
+              value={agent.model}
+              onChange={(e) => update({ model: e.target.value })}
+            >
+              {!host?.models.includes(agent.model) && (
+                <option value={agent.model}>{agent.model || 'Select a model'}</option>
+              )}
+              {host?.models.map((m) => (
+                <option key={m} value={m}>
+                  {m === 'default' ? 'Codex default' : m}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!host?.available && <small>{host?.detail ?? 'Checking this host…'}</small>}
+        </>
+      )}
       {error && (
         <p role="alert" className="error">
           {error}
@@ -144,16 +151,23 @@ export function LocalModel({
             <strong>
               {permission.granted ? 'Authorized on this host' : 'Host authorization required'}
             </strong>
-            <small>
-              New tasks
-              {agent.watches.length
-                ? ' from ' + agent.watches.join(', ') + ' or direct runs'
-                : ' from direct runs'}{' '}
-              {codex
-                ? 'send input to Codex and use this host’s ChatGPT allowance'
-                : 'run on this host with Ollama'}
-              . Results go to your review channels.
-            </small>
+            {t3 ? (
+              <small>
+                This applies to new T3 runs, including tasks from triggers and watched boards. T3 can still
+                restrict the selected mode.
+              </small>
+            ) : (
+              <small>
+                New tasks
+                {agent.watches.length
+                  ? ' from ' + agent.watches.join(', ') + ' or direct runs'
+                  : ' from direct runs'}{' '}
+                {codex
+                  ? 'send input to Codex and use this host’s ChatGPT allowance'
+                  : 'run on this host with Ollama'}
+                . Results go to your review channels.
+              </small>
+            )}
             {active.length > 0 && (
               <small>
                 Active triggers
@@ -170,17 +184,18 @@ export function LocalModel({
                 Revoke access
               </button>
             ) : !agent.enabled ||
-              !agent.outputs.length ||
-              !agent.outputs.every((id) => base.boards.some((b) => b.id === id && b.review)) ? (
+              (!t3 &&
+                (!agent.outputs.length ||
+                  !agent.outputs.every((id) => base.boards.some((b) => b.id === id && b.review)))) ? (
               <small>{permission.reason}</small>
             ) : (
               <button
                 className="primary"
                 type="button"
-                disabled={pending || !host?.available || !host.models.includes(agent.model)}
+                disabled={pending || (!t3 && (!host?.available || !host.models.includes(agent.model)))}
                 onClick={authorize}
               >
-                Authorize {codex ? 'Codex' : 'Ollama'} for new tasks
+                Authorize {t3 ? 'T3 Code' : codex ? 'Codex' : 'Ollama'} for new tasks
               </button>
             )}
           </>

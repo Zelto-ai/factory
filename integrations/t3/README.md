@@ -7,13 +7,28 @@ The Factory owner can connect a workspace to several T3 Code accounts or servers
 1. In T3 Code, open **Settings → Sharing & access** and copy **MCP URL**. Use the T3 Connect HTTPS address for another machine or a loopback address when both apps run on this computer.
 2. Open **Settings → T3 Code** in the Factory workspace. Name the connection, paste that URL and approve the sign-in in T3. Repeat for another account or machine with a different connection name. Complete the browser step on the Factory host so it can reach the local callback. Read-only access lets you inspect the catalog. To run agents, allow at least supervised access.
 3. In **Factories**, select an agent and choose **T3 Code** under **Provider**. Choose the connection and environment, then select a repository, provider instance and model. Save the agent. Open **Doctor** to check its selection.
-4. Submit a new task. A T3 agent starts a supervised thread in the selected project checkout. The completed reply flows to the agent’s output channels. Check T3 before retrying a task that stopped for input or lost its connection. A retry can start another thread.
+4. Submit a new task. By default a T3 agent starts a supervised thread in the selected project checkout. The completed reply flows to the agent’s output channels. Check T3 before retrying a task that stopped for input or lost its connection. A retry can start another thread.
 
 You can also select **T3 Code** in the Chat model picker to build or revise a factory. Each turn sends the builder prompt and workspace context to a supervised T3 thread. Factory checks the returned proposal using the selected Chat permission mode. Stopping the local wait does not cancel a remote run.
 
 Use **Refresh** in workspace settings after enabling a provider or adding a project in T3. The picker uses active projects, reachable linked environments and the models advertised by T3. T3 may shorten large catalogs. Disconnecting one account removes its local credentials and choices. Agents configured for that account cannot use a different connection automatically, even if it advertises the same projects and models. Revoke sign-in in T3 under **Sharing & access** to invalidate the grant there. Disconnecting cannot stop an existing thread.
 
 Connect only to a trusted server and workspace. Submitted tasks can use the selected provider account and project files. Channel reviews happen after the T3 run. OAuth credentials stay on the Factory host under `$HOME/.config/zelto-factory/t3`, scoped by project and workspace. Keep authorization URLs private. A copied project needs its own connection.
+
+### Agent permissions
+
+An agent’s `runtimeMode` controls what T3 may do inside its thread. Omitting the field keeps existing agents at `approval-required`. For a `t3-connect` agent, the installation owner can choose `auto-accept-edits`, `auto` or `full-access` when supported by the provider and connection. T3 still enforces its own access limits. Factory Chat always requests `approval-required`. Channel reviews govern output delivery after execution.
+
+Review the project, instructions, watched channels and automated triggers before authorizing elevated access. A scheduled or webhook task can start without a person present. Importing a definition alone never grants access. Save the agent, then authorize its exact configuration on the worker host. Only newly submitted work can run with the grant. Changing the mode, route, instructions or connection requires fresh authorization. To return to supervised runs, set `runtimeMode` to `approval-required` and save. Revoking a grant blocks future elevated runs while leaving the mode selected.
+
+```sh
+factory agent-grants -w content --json
+# Inspect the saved agent and copy its fingerprint.
+factory grant-agent -w content writer --fingerprint "$FINGERPRINT" --confirm
+factory revoke-agent -w content writer
+```
+
+The SDK exposes `agentGrants`, `grantAgent` and `revokeAgent` on the client. MCP uses `factory_agent_grants`, `factory_grant_agent` and `factory_revoke_agent`. Grant requests require a reviewed fingerprint and explicit owner confirmation. The provider catalog includes `supportedRuntimeModes` when advertised by T3. Refresh the connection to update the catalog.
 
 ### Terminal, SDK and MCP
 

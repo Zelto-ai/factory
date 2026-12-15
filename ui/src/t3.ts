@@ -22,7 +22,12 @@ export type T3Status = {
     id: string
     name: string
     projects: { id: string; name: string; path: string }[]
-    providers: { id: string; name: string; models: { id: string; name: string }[] }[]
+    providers: {
+      id: string
+      name: string
+      supportedRuntimeModes?: string[]
+      models: { id: string; name: string }[]
+    }[]
   }[]
 }
 

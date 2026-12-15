@@ -1,3 +1,4 @@
+import { RunningTask } from './RunningTask'
 import { TaskAssignment } from './Channels'
 import { useAuth, useViewer } from './Auth'
 import { useEffect, useState, useMemo } from 'react'
@@ -571,6 +572,9 @@ export function TaskPanel({ task }: { task: Task }) {
             </button>
           )}
         </div>
+        {task.status === 'running' && task.snapshot && (
+          <RunningTask key={task.id} task={task} agent={task.snapshot} />
+        )}
         {origin && /^(Schedule|Webhook|Slack) · /.test(origin) && <small>{origin}</small>}
         {task.status === 'queued' && warning && <p className="warning">{warning}</p>}
         {source && (
@@ -636,7 +640,7 @@ export function TaskPanel({ task }: { task: Task }) {
             <pre>{JSON.stringify(task.snapshot, null, 2)}</pre>
           </details>
         )}
-        <details className="history">
+        <details className="history" open={task.status === 'running'}>
           <summary>History · {task.history.length} events</summary>
           {task.history.map((event, i) => (
             <div key={i}>

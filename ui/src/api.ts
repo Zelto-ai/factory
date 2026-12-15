@@ -21,7 +21,9 @@ export interface Factory extends Named {
   agents: Agent[]
   layout: Layout | null
 }
+export type T3RuntimeMode = 'approval-required' | 'auto-accept-edits' | 'auto' | 'full-access'
 export interface Agent extends Named {
+  runtimeMode?: T3RuntimeMode
   instructions: string
   provider: string
   model: string
@@ -151,6 +153,11 @@ async function decode<T>(response: Response): Promise<T> {
   if (response.status === 401) window.dispatchEvent(new Event('factory:unauthorized'))
   if (!response.ok) {
     const message = await response.text()
+    if (message.includes('unknown field `runtimeMode`')) {
+      throw new Error(
+        'This Factory server needs an update to save T3 approval modes. Your changes are still in the editor.',
+      )
+    }
     let detail
     try {
       detail = JSON.parse(message).error

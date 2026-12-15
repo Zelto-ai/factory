@@ -1,0 +1,32 @@
+{
+  "name": "@zelto/factory",
+  "version": "0.1.0",
+  "description": "Typed client for the Zelto Factory local API",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && tsc -p examples && node --test test/client.test.mjs",
+    "test:live": "npm run build && node --test test/local.test.mjs",
+    "example": "npm run build && node examples/support.ts",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^6.0.3"
+  }
+}

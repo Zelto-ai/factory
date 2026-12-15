@@ -1,0 +1,326 @@
+//! Local control plane. Publish only an individual signed hook via a reverse proxy.
+mod accounts;
+use accounts::Accounts;
+use axum::{
+    Extension, Json, Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, State, rejection::JsonRejection},
+    http::{HeaderMap, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use factory::{
+    service::{Action, Service, StateRead, now},
+    triggers::{self, Delivery},
+};
+use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
+use tokio::{net::TcpListener, time::sleep};
+
+type Shared = Arc<Service>;
+type ApiError = (StatusCode, Json<Value>);
+fn bad(error: String) -> ApiError {
+    (StatusCode::BAD_REQUEST, Json(json!({"error":error})))
+}
+async fn state(
+    State(app): State<Shared>,
+    Extension(accounts): Extension<Accounts>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let user = accounts.require(&headers)?;
+    if user.owner {
+        return state_response(&app, &headers, now());
+    }
+    let mut body = app.state().map_err(bad)?;
+    Service::filter_state(&user, &mut body);
+    Ok(Json(body).into_response())
+}
+
+fn state_response(app: &Service, headers: &HeaderMap, at: i64) -> Result<Response, ApiError> {
+    let matches = |token: &str| {
+        let quoted = format!("\"{token}\"");
+        headers
+            .get_all(header::IF_NONE_MATCH)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .map(str::trim)
+            .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == quoted)
+    };
+    let (mut response, revision) = match app.conditional_state(at, matches).map_err(bad)? {
+        StateRead::Unchanged(tag) => (StatusCode::NOT_MODIFIED.into_response(), Some(tag)),
+        StateRead::Fresh { body, revision } => (Json(body).into_response(), revision),
+    };
+    if let Some(token) = revision {
+        response
+            .headers_mut()
+            .insert(header::ETAG, format!("W/\"{token}\"").parse().unwrap());
+    }
+    Ok(response)
+}
+async fn command(
+    State(app): State<Shared>,
+    Extension(accounts): Extension<Accounts>,
+    headers: HeaderMap,
+    body: Result<Json<Action>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let user = accounts.require(&headers)?;
+    let Json(action) = body.map_err(|e| (e.status(), Json(json!({"error":e.body_text()}))))?;
+    let result = if matches!(
+        action,
+        Action::Profile { .. }
+            | Action::T3 { .. }
+            | Action::InstallAgent { .. }
+            | Action::Listener { .. }
+            | Action::BoardSync { .. }
+            | Action::Messages { .. }
+            | Action::Discussion { .. }
+            | Action::Channels { .. }
+            | Action::Chat { .. }
+    ) {
+        tokio::task::spawn_blocking(move || app.execute_as(&user, action))
+            .await
+            .map_err(|_| bad("Setup interrupted.".into()))?
+    } else {
+        app.execute_as(&user, action)
+    };
+    result.map(Json).map_err(|e| {
+        if e.starts_with("Forbidden") {
+            (StatusCode::FORBIDDEN, Json(json!({"error":e})))
+        } else {
+            bad(e)
+        }
+    })
+}
+async fn hook(
+    State(app): State<Shared>,
+    Path((workspace, id)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let unavailable = || {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error":"No active webhook."})),
+        )
+    };
+    let cfg = app.config().map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":"Configuration unavailable."})),
+        )
+    })?;
+    let ws = cfg.workspace(&workspace).map_err(|_| unavailable())?;
+    let (_, t) = ws
+        .triggers()
+        .find(|(dest, t)| dest.enabled() && t.id == id)
+        .ok_or_else(unavailable)?;
+    match triggers::receive(&ws.id, t, &headers, &body, now())
+        .map_err(|(status, e)| (status, Json(json!({"error":e}))))?
+    {
+        Delivery::Challenge(challenge) => Ok(challenge.into_response()),
+        Delivery::Ignore => Ok(StatusCode::OK.into_response()),
+        Delivery::Task { id, input } => {
+            let task = app
+                .runtime
+                .run_triggered(ws, &t.id, &input, &id)
+                .map_err(|_| {
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Json(json!({"error":"Could not queue task."})),
+                    )
+                })?;
+            Ok(Json(json!({"id":task.id})).into_response())
+        }
+    }
+}
+
+async fn local(State(port): State<u16>, req: axum::extract::Request, next: Next) -> Response {
+    let headers = req.headers();
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or_default();
+    if (host != format!("127.0.0.1:{port}") && host != format!("localhost:{port}"))
+        || headers
+            .get(header::ORIGIN)
+            .is_some_and(|o| o.as_bytes() != format!("http://{host}").as_bytes())
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let mut res = next.run(req).await;
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    res.headers_mut().insert(header::CONTENT_SECURITY_POLICY,"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'".parse().unwrap());
+    res
+}
+
+fn router(app: Shared, port: u16, accounts: Accounts) -> Router {
+    let api = Router::new()
+        .route("/", get(crate::editor::file))
+        .route("/fonts.txt", get(crate::editor::file))
+        .route(
+            "/favicon.ico",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml")],
+                    include_str!("../ui/public/assets/app-blue.svg"),
+                )
+            }),
+        )
+        .route("/assets/{name}", get(crate::editor::file))
+        .route(
+            "/api/v1/session",
+            get(accounts::session)
+                .post(accounts::authenticate)
+                .layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/pictures/{workspace}/{user}/{revision}",
+            get(accounts::picture),
+        )
+        .route("/api/v1/state", get(state))
+        .route("/api/v1/command", post(command))
+        .layer(DefaultBodyLimit::max(12 * 1024 * 1024))
+        .layer(Extension(accounts))
+        .layer(middleware::from_fn_with_state(port, local));
+    let hooks = Router::new()
+        .route("/hooks/{workspace}/{trigger}", post(hook))
+        .layer(DefaultBodyLimit::max(256 * 1024));
+    api.merge(hooks).with_state(app)
+}
+
+async fn worker(app: Shared) {
+    loop {
+        match app.config() {
+            Ok(cfg) => match app.runtime.tick(&cfg, &app.sessions).await {
+                Ok(true) => {
+                    tokio::task::yield_now().await;
+                    continue;
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    eprintln!("Worker paused: {e}");
+                    sleep(Duration::from_secs(2)).await;
+                }
+            },
+            Err(_) => sleep(Duration::from_secs(1)).await,
+        }
+        sleep(Duration::from_millis(400)).await;
+    }
+}
+
+async fn scheduler(app: Shared) {
+    loop {
+        if let Err(e) = app.config().and_then(|cfg| app.schedule(&cfg, now())) {
+            eprintln!("Check the factory definition or task store: {e}");
+        }
+        sleep(Duration::from_secs(5)).await;
+    }
+}
+
+pub async fn serve(
+    service: Service,
+    port: u16,
+    workers: u8,
+    local_no_auth: bool,
+) -> Result<(), String> {
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|e| format!("Could not bind port {port}: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let accounts = Accounts::new(&service, port, local_no_auth)?;
+    let app = Arc::new(service);
+    let ipc = factory::service::listener_ipc::serve(app.clone())?;
+    let registry = app.listeners.clone();
+    #[cfg(unix)]
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|_| "Could not register shutdown signal.")?;
+    for _ in 0..workers {
+        tokio::spawn(worker(app.clone()));
+    }
+    tokio::spawn(scheduler(app.clone()));
+    eprintln!("Factory is ready at http://127.0.0.1:{port}");
+    let result = axum::serve(listener, router(app, port, accounts))
+        .with_graceful_shutdown(async move {
+            #[cfg(unix)]
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => (),
+                _ = term.recv() => (),
+            }
+            #[cfg(not(unix))]
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await;
+    // Worker tasks also own the service. Explicitly stop listeners before
+    // relinquishing the per-project lock to the next server.
+    registry.shutdown();
+    drop(ipc);
+    result.map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[tokio::test]
+    async fn state_validators_track_http_external_file_clock_and_restart_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("factory.yaml");
+        let yaml = "version: 1\nworkspaces: [{id: test, name: Demo}]\n";
+        fs::write(&path, yaml).unwrap();
+        let app = Service::open(&path).unwrap();
+        let other = Service::open(&path).unwrap();
+        let at = 1_800_000_000;
+        let mut headers = HeaderMap::new();
+        let refresh = |service: &Service, headers: &mut HeaderMap, time| {
+            let response = state_response(service, headers, time).unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let tag = response.headers()[header::ETAG].clone();
+            assert_ne!(headers.get(header::IF_NONE_MATCH), Some(&tag));
+            headers.insert(header::IF_NONE_MATCH, tag);
+        };
+        refresh(&app, &mut headers, at);
+        let response = state_response(&app, &headers, at + 59).unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(
+            response.headers()[header::ETAG],
+            headers[header::IF_NONE_MATCH]
+        );
+        assert!(
+            axum::body::to_bytes(response.into_body(), 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        app.runtime.set_paused("test", true).unwrap();
+        refresh(&app, &mut headers, at);
+        other.runtime.set_paused("test", false).unwrap();
+        refresh(&app, &mut headers, at);
+        fs::write(&path, yaml.replace("Demo", "Live")).unwrap();
+        refresh(&app, &mut headers, at);
+        refresh(&app, &mut headers, at + 60);
+        let reopened = Service::open(&path).unwrap();
+        refresh(&reopened, &mut headers, at + 60);
+        fs::write(&path, "invalid").unwrap();
+        assert!(state_response(&reopened, &headers, at + 60).is_err());
+    }
+
+    #[test]
+    fn concurrent_change_suppresses_the_validator_for_a_mixed_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("factory.yaml");
+        fs::write(&path, "version: 1\nworkspaces: [{id: test, name: Demo}]\n").unwrap();
+        let app = Service::open(&path).unwrap();
+        let read = app
+            .conditional_state(now(), |_| {
+                app.runtime.set_paused("test", true).unwrap();
+                false
+            })
+            .unwrap();
+        assert!(matches!(read, StateRead::Fresh { revision: None, .. }));
+    }
+}

@@ -1,0 +1,80 @@
+version: 1
+workspaces:
+  - id: studio
+    name: Studio
+    boards:
+      - {id: approved, name: Approved research, review: true}
+      - {id: archive, name: Archive, review: true}
+      - {id: scripts, name: Scripts}
+    factories:
+      - id: research
+        name: Research
+        agents:
+          - id: researcher
+            name: Researcher
+            provider: mock
+            instructions: |-
+              Summarize current evidence with sources and state uncertainties.
+              Topic: {{input}}
+            outputs: [approved, archive]
+            triggers:
+              - id: morning
+                kind: schedule
+                enabled: false
+                cron: '0 9 * * 1-5'
+                timezone: America/Los_Angeles
+                task: Advances in grid storage
+              - id: topic
+                kind: webhook
+                enabled: false
+                secret_env: FACTORY_HOOK_STUDIO_TOPIC
+      - id: script
+        name: Script
+        agents:
+          - id: writer
+            name: Scriptwriter
+            provider: mock
+            instructions: |-
+              Write a 60-second script from the approved brief.
+              {{input}}
+            watches: [approved]
+            outputs: [scripts]
+  - id: sandbox
+    name: Sandbox
+    boards:
+      - {id: approved, name: Approved research, review: true}
+      - {id: archive, name: Archive, review: true}
+      - {id: scripts, name: Scripts}
+    factories:
+      - id: research
+        name: Research
+        agents:
+          - id: researcher
+            name: Researcher
+            provider: mock
+            instructions: |-
+              Summarize current evidence with sources and state uncertainties.
+              Topic: {{input}}
+            outputs: [approved, archive]
+            triggers:
+              - id: morning
+                kind: schedule
+                enabled: false
+                cron: '0 9 * * 1-5'
+                timezone: America/Los_Angeles
+                task: Advances in grid storage
+              - id: topic
+                kind: webhook
+                enabled: false
+                secret_env: FACTORY_HOOK_SANDBOX_TOPIC
+      - id: script
+        name: Script
+        agents:
+          - id: writer
+            name: Scriptwriter
+            provider: mock
+            instructions: |-
+              Write a 60-second script from the approved brief.
+              {{input}}
+            watches: [approved]
+            outputs: [scripts]

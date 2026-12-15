@@ -1,0 +1,51 @@
+name: Package Factory
+on:
+  workflow_dispatch:
+  push:
+    branches: [stack/44-send-back]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check native Rust target
+        run: |
+          rustup toolchain install stable --profile minimal
+          test "$(rustc -vV | sed -n 's/^host: //p')" = "${{ matrix.target }}"
+      - name: Package and check the installed CLI, canvas and API
+        run: ./scripts/package.sh "$RUNNER_TEMP/packages"
+      - name: Install Chromium
+        working-directory: ui
+        run: npx playwright install --with-deps chromium
+      - name: Exercise account setup and workspace access in Chromium
+        run: python3 scripts/check-install.py "$RUNNER_TEMP"/packages/*.tar.gz --browser
+      - uses: actions/upload-artifact@v4
+        with:
+          name: factory-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/packages/*.tar.gz
+            ${{ runner.temp }}/packages/*.tar.gz.sha256

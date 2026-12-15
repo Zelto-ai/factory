@@ -1,68 +1,136 @@
-# Factory
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="ui/public/assets/factory-dark.svg">
+    <img alt="Factory" src="ui/public/assets/factory-light.svg" width="218">
+  </picture>
+</h1>
 
-Build a pipeline for work that follows the same steps every time. Connect model sessions, text templates and human reviews on a visual canvas. Pass the approved result into another pipeline and track the workflow in Git.
+Build teams of agents and people that pick up work from shared boards. You can draw a factory, edit its YAML in Git, or give a coding agent the tools to build it for you. The same Rust engine runs all three.
 
-![Factory showing the release notes pipeline with an agent, a human review and a handoff to Distribution](assets/workspace.png)
+[![The Research factory on the canvas, from Topics through the Researcher to Approved briefs](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run-research.png)](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run.mp4)
 
-## Run locally
+[Watch a topic become a script](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run.mp4) · [Read the content starter](examples/content/factory.yaml) · [Build a factory with an agent](docs/agents.md)
 
-Install stable Rust and Git, then run the following commands.
+## Install the preview
 
-```sh
-git clone https://github.com/Zelto-ai/factory.git
-cd factory
-cargo run --locked
-```
-
-Open [127.0.0.1:4141](http://127.0.0.1:4141). The Rust binary serves the editor and runs the pipelines. No Node build, API key or cloud account is required.
-
-## Try a review
-
-1. Open **Release notes** and choose **Run pipeline**. Enter a few changes, such as “Added search and fixed CSV exports.”
-2. Copy the generated prompt to a model session you already use. Paste its reply into Factory and continue. You can also type a sample reply to test the flow.
-3. Edit the draft and approve it. **Distribution** receives the approved text, formats a newsletter and pauses for a second review.
-4. Open **Run history** to resume a pending review or inspect each step's output. The example ends with a local draft. It never sends email.
-
-Use the **+** buttons between steps to insert a step. Select a step to edit its settings or move it. **Git changes** shows the diff and recent commits for [factory.json](factory.json). Committing from the editor only commits that file and never pushes.
-
-## Use your own session
-
-**Manual session** works with any model interface that accepts text. Factory does not read browser cookies or sign in to an account.
-
-To automate a step, put a JSON map of session names to command arguments in a private file outside the repo. For a local round trip on macOS or Linux, try this example.
-
-```json
-{
-  "Local echo": ["cat"]
-}
-```
+Use [the install guide](docs/install.md) for requirements, platform archives and upgrades. On macOS or Linux with stable Rust, a C compiler and Node 24, start from this checkout.
 
 ```sh
-FACTORY_SESSIONS="$HOME/.config/factory/sessions.json" cargo run --locked
+./scripts/install.sh
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+mkdir my-factory && cd my-factory
+factory init --template content
+factory serve
 ```
 
-Select **Local echo** in an agent step and save it. The command receives the instructions, a blank line, the previous output and a newline on standard input. Factory uses UTF-8 standard output as the next component. Replace `cat` with a wrapper for your preferred model CLI. The wrapper manages credentials and any conversation state. Factory starts a new process for each step.
+Open the loopback URL printed by Factory, then create your owner account. The executable includes the editor. Each project keeps its own settings, users and history.
 
-Only run trusted workflows and commands. Commands inherit your account permissions and environment and may send input to a provider. The editor sees session names only. Keep secrets out of prompts and templates, which are tracked in Git.
+## Make your first script
 
-## Execution model
+The content starter runs offline with two template agents. You can try the complete handoff without connecting a model.
 
-- Each run takes a snapshot of the ordered steps, including linked pipelines. Later edits apply to new runs. The order is deterministic. Model responses can vary.
-- A handoff must be last. Rust rejects loops, missing destinations and empty pipelines.
-- Reviews pause until you approve or reject. Rejection ends the run. An approval passes the reviewed text forward.
-- Inputs and outputs are text up to 64 KiB each. A command failure or a 120-second timeout stops the run. There are no automatic retries.
-- This is a local, single-user prototype. Writes are serialized. Run history, including prompts and results, lives in plaintext in the Git-ignored `.factory/runs.json`. Keep that directory private.
+1. Open **Factories → Research**. Click **+** on **Topics**, enter “How a two-person team plans a launch in 15 minutes” and choose **Add task**.
+2. Open **Channels → Available**. Pick up the **Approved briefs** task and open it under **Assigned to me**. Replace the template in **Review draft** with your brief, then choose **Approve and release**.
+3. Return to **Available** and do the same for **Ready to record**. In **Factories → Script**, open the queued result to read your script. Nothing publishes automatically.
+
+[Watch both reviews](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run.mp4) · [Connect a model to write original drafts](docs/local-agents.md)
+
+### Who writes the draft?
+
+Choose an agent on the canvas and look under **Provider**. An unconfigured agent stays disabled until you choose its provider and enable it. With **mock**, Factory inserts the input into a template. To generate a draft with Codex or Ollama, [authorize the agent on the worker machine](docs/local-agents.md). A review on the output channel lets someone decide whether to pass that draft along.
+
+## Connect T3 Code
+
+In T3 Code, open **Settings → Sharing & access → Use in another app (MCP)** and copy the MCP URL. In Factory, open **Settings → T3 Code** in the intended workspace. Paste the URL and approve access in T3. Choose a T3 environment, project, provider and model in agent settings or the Chat picker. [Connection guide and permissions](integrations/t3/README.md)
+
+Existing manual agents load disabled and keep their connections. Select a provider, enable the agent and save. Human approvals stay on channels.
+
+## Start in Chat
+
+Choose a provider and model in the composer. Use your existing Codex CLI sign-in with ChatGPT, [enable Claude Code on your personal machine](docs/chat-providers.md#use-claude-code-on-your-personal-machine), or [set up a local Ollama model](docs/chat-providers.md#use-ollama-locally). Try “Build a podcast factory with an episode ideas board, an outline writer and a human review step.” Review the proposed changes, request a revision, then choose **Approve** and **Open canvas**. No model is required to edit the canvas directly.
+
+[![Chat proposing a podcast factory](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat-proposal.png)](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat.mp4)
+
+[Watch a real Codex turn from prompt to canvas](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat.mp4) · [Chat access, history and commands](docs/chat-providers.md)
+
+## Try the support example from source
+
+Use stable Rust and Node 24. From the repository root, build the editor before compiling the binary.
+
+```sh
+(cd ui && npm ci && npm run build)
+cargo run --locked -- serve
+```
+
+Open [127.0.0.1:4141](http://127.0.0.1:4141). Create the local owner account and choose **Factories**. The support example uses mock agents and needs no external credentials.
+
+1. Choose **New task** in Customer support and enter “CSV exports skip the last row.”
+2. Open [Channels](docs/channels.md), pick up the draft on **Approved specs** and look under **Assigned to me**. Edit the text and choose **Approve and release**.
+3. Follow the handoff from **Approved specs** to Engineering. The developer picks up the reviewed text from the same board.
+4. Open **Resolved** to read the simulated result. It stays queued there because the board has no downstream worker.
+5. Select **Spec writer** and open **Triggers**. Preview a weekday schedule or configure a signed endpoint. Both start disabled. Choose a board’s **Triggers** tab to queue incoming events for whichever worker is available.
+
+Drag boards and agents from the sidebar to [place them on the canvas](SPEC.md#canvas-placement). The **+** beside a board adds it to this factory. The **−** removes an unused board from this canvas while keeping its workspace history.
+
+When you create an agent in the editor, Factory suggests a random icon and color. Change either under **Appearance** during creation or later in **Settings**. The lower-right badge on the canvas shows the configured provider, even while the agent is running or paused. [Agent appearance](SPEC.md#agent-appearance) travels with your factory definition.
+
+Press **⌘K** or **Ctrl+K** for commands. Use **B** for boards, **A** for agents, **N** for notes, **P** for freehand drawing and **F** to fit. Drag a connection from a board to an agent to watch it. Connect an agent to more than one board for independent outputs.
+
+The binary embeds the Vite assets at compile time. Rebuild the UI and then Cargo after editing the canvas. To use hot reload, leave the Rust server on port 4141 and run `npm run dev` inside `ui/`.
+
+## Share reviews with your team
+
+Open **Channels** to post messages, share images, reply in threads, pick up available work, see tasks assigned to you or check team assignments. Use **Find a channel** to filter by name or ID. Open the channel gear to manage reviews and subscriptions. [Set up a review channel](docs/channels.md) or [open Vercel Board](docs/board-inspector.md).
+
+## Set up your workspace
+
+Open **New workspace** to choose a logo and a starter, then create private invitation links for other users. Open **Settings → Definition** to validate or save your workspace JSON. In the account menu, upload a [personal picture](docs/accounts.md#your-profile-picture) for channel messages and team lists. [Accounts and workspace access](docs/accounts.md) explains roles, local connectivity and storage. Each installation has its own accounts.
+
+## Start a content factory
+
+Choose **Content** when creating a workspace, or run `factory init --template content` in an empty directory. [Turn notes into a short video script](examples/content/README.md) with separate reviews for the brief and script. Both agents use mock templates until you [authorize a model for an agent](docs/local-agents.md).
+
+## Run headlessly
+
+Rust alone builds the CLI, workers, API and stdio MCP server. Use an isolated copy of the starter to experiment without changing the repository.
+
+```sh
+cargo build --locked
+export PATH="$PWD/target/debug:$PATH"
+cd "$(mktemp -d)"
+factory init
+factory validate
+factory doctor -w studio
+factory plan -w studio
+factory simulate -w studio writer "CSV exports skip the last row"
+factory enqueue -w studio inbox "CSV exports skip the last row" --key ticket-42
+factory work -w studio
+factory tasks -w studio
+```
+
+The built-in [starter](examples/support/factory.yaml) keeps both agents on the mock provider and disables incoming triggers. Editing the project at the repository root does not change what `factory init` installs.
+
+Inspect a draft with `factory tasks -w studio TASK_ID`. Approve the revision you saw with `factory approve -w studio TASK_ID --version VERSION`. Run `factory work -w studio` again to process the handoff. Add `--json` to automate the same commands. Use `factory serve` for continuous workers and schedules.
+
+Open **Activity** to search workspace tasks and review a handoff. Use **Doctor** to [diagnose a stalled workflow](docs/runtime.md#check-a-workspace). Owners and workspace admins can open **Settings** on the left to update the workspace name and logo or manage members.
+
+## Interfaces and integrations
+
+| Goal | Start here |
+| --- | --- |
+| Write a portable definition or generate JSON Schema | [Definition format](SPEC.md) |
+| Operate the CLI, local API and trusted session commands | [Runtime guide](docs/runtime.md) |
+| Let a coding agent build and validate a factory | [MCP tools](docs/agents.md) and [agent skill](skills/build-factory/SKILL.md) |
+| Write a typed client | [TypeScript SDK and runnable example](sdk/README.md) |
+| Schedule an agent or receive webhook and Slack events | [Trigger setup and local signing example](docs/triggers.md) |
+| Sync Linear, Slack, Jira and GitHub | [Vercel Board setup](docs/board-sync.md) · [Optional deployed adapters](integrations/vercel-board/deploy/README.md) |
+| Start one T3 thread per task in an approved worktree | [Opt-in T3 host adapter](integrations/t3/README.md) |
+| Reopen an earlier factory.json pipeline | [Original editor](docs/legacy.md) via `factory legacy` |
+
+Factory is a local operator tool. Workspaces isolate routing inside one trusted project. A caller with access to the control API can manage every workspace. Keep the API private. Local task history is plaintext in `.factory/` and should stay out of Git. Review commands and credentials before connecting real workers.
 
 ## Development
 
-The [engine](src/engine.rs) validates plans and advances runs. The [server](src/main.rs) handles persistence and embeds the [web editor](web). Restart Cargo after editing web files.
+Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. After building, run `python3 scripts/check-hooks.py` and `python3 scripts/check-mcp.py` for isolated protocol checks. For browser tests, build the embedded editor, then run `npm test`, `npx playwright install chromium` and `npm run test:e2e` from `ui/`.
 
-```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-```
-
-The visual handoffs and human checkpoints were inspired by Agustin Suarez's [Factory Floor](https://github.com/S4M3R/factory-floor).
-
-[MIT license](LICENSE)
+[Vision](VISION.md) · [Architecture](ARCHITECTURE.md) · [Inspired by Factory Floor](https://github.com/S4M3R/factory-floor) · [MIT license](LICENSE)

@@ -1,0 +1,52 @@
+.running-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--field);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.running-task strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.running-task img {
+  border-radius: 5px;
+}
+.running-task time {
+  color: #87ebca;
+  font-variant-numeric: tabular-nums;
+}
+.running-task dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 14px;
+}
+.running-task dl div {
+  display: contents;
+}
+.running-task dd {
+  margin: 0;
+}
+.running-task dt,
+.run-thread span {
+  color: var(--soft);
+}
+.run-thread {
+  border-top: 1px solid var(--edge);
+  padding-top: 7px;
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.run-thread code {
+  user-select: all;
+  color: #b3d6fc;
+}

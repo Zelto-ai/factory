@@ -1,0 +1,600 @@
+import { test as base, expect, type Page } from '@playwright/test'
+import { once } from 'node:events'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { resolve, join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+const binary = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
+const test = base.extend<{ claude: boolean; home: { page: Page; cwd: string; url: string } }>({
+  claude: false,
+  home: async ({ page, claude }, use, info) => {
+    const cwd = info.outputPath('chat')
+    mkdirSync(cwd, { recursive: true })
+    // Only fixture executables can be resolved. No user login or network.
+    const env = { PATH: cwd, HOME: cwd, FACTORY_CLAUDE: claude ? '1' : '0' }
+    writeFileSync(
+      join(cwd, 'codex'),
+      `#!${process.execPath}
+    if(process.argv[2]==='debug'){
+      console.log(JSON.stringify({models:[
+        {slug:'gpt-6.2-sol',display_name:'GPT-6.2-Sol',visibility:'list',default_reasoning_level:'low',supported_reasoning_levels:[{effort:'low'},{effort:'high'}]},
+        {slug:'hidden',display_name:'Hidden',visibility:'hide'},
+      ]}))
+      process.exit(0)
+    }
+    if(process.argv[2]==='login'){console.error('Logged in using ChatGPT');process.exit(0)}
+    const prompt=process.getBuiltinModule('fs').readFileSync(0,'utf8')
+    if(prompt.startsWith('You are one workflow step.')){
+      console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Episode outline for review'}}))
+      console.log(JSON.stringify({type:'turn.completed'}))
+      process.exit(0)
+    }
+    const {request,history}=JSON.parse(prompt.trim().split('\\n').at(-1))
+    if(request==='Wait')setTimeout(()=>{},30000)
+    else {
+      const revise=request==='Revise'&&history.some(x=>x.draft)
+      process.getBuiltinModule('fs').writeFileSync(process.getBuiltinModule('path').join(process.env.HOME,'last.txt'),request)
+      const reply=(request.includes('Active factory: support')||request==='Rename only')?{answer:'I can rename the writer.',changes:[{op:'rename',kind:'agent',id:'writer',name:'Story editor'}]}:{answer:revise?'Revised.':'Please review.',changes:[
+        {op:'add_factory',id:'podcast',name:revise?'Podcast studio':'Podcast'},
+        {op:'add_board',id:'episodes',name:'Episodes',review:true},
+        {op:'add_agent',factory:'podcast',id:'producer',name:'Producer',instructions:'Outline {{input}}',outputs:['episodes']}
+      ]}
+      if(request==='Remove gate')reply.changes=[{op:'set_board_review',id:'specs',review:false}]
+      if(request==='Mixed')reply.changes.push({op:'rename',kind:'agent',id:'writer',name:'Mixed rename'})
+      console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(reply)}}))
+      console.log(JSON.stringify({type:'turn.completed'}))
+    }`,
+      { mode: 0o700 },
+    )
+    if (claude) {
+      writeFileSync(
+        join(cwd, 'claude'),
+        `#!${process.execPath}
+const args = process.argv.slice(2)
+const input = process.getBuiltinModule('fs').readFileSync(0, 'utf8')
+const assert = process.getBuiltinModule('assert/strict')
+const print = data => console.log(JSON.stringify(data))
+if (args[0] === 'auth') {
+  assert.deepEqual(args, ['auth','status','--json'])
+  assert.equal(input, '')
+  print({loggedIn:true, authMethod:'claude.ai', subscriptionType:'max', email:'private@example.invalid'})
+} else {
+  assert.equal(args[0], '-p')
+  for (const flag of ['--safe-mode','--restricted','--no-session-persistence','--strict-mcp-config']) assert(args.includes(flag))
+  assert.equal(args[args.indexOf('--tools')+1], '')
+  if (args.includes('--input-format')) {
+    assert.deepEqual(JSON.parse(input), {type:'control_request',request_id:'factory',request:{subtype:'initialize'}})
+    print({type:'control_response',response:{subtype:'success',request_id:'factory',response:{models:[
+      {value:'default',displayName:'Default (recommended)'},
+      {value:'opus',displayName:'Opus 5.5',supportedEffortLevels:['high','xhigh','ultracode']},
+    ]}}})
+  } else {
+    assert.equal(args[args.indexOf('--model')+1], 'opus')
+    assert.equal(args[args.indexOf('--effort')+1], 'xhigh')
+    assert.equal(args[args.indexOf('--output-format')+1], 'json')
+    assert.equal(JSON.parse(input.trim().split('\\n').at(-1)).request, 'Plan my outline')
+    print({type:'result',subtype:'success',is_error:false,result:JSON.stringify({answer:'Outline ready.',changes:[]})})
+  }
+}`,
+        { mode: 0o700 },
+      )
+    }
+    execFileSync(binary, ['init'], { cwd, env })
+    const child = spawn(binary, ['serve', '--local-no-auth', '--port', '0'], { cwd, env })
+    const closed = once(child, 'exit')
+    try {
+      const [line] = await once(createInterface({ input: child.stderr }), 'line')
+      const url = line.split(' ').at(-1)!
+      await page.goto(url)
+      await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible()
+      await use({ page, cwd, url })
+    } finally {
+      child.kill()
+      await closed
+    }
+  },
+})
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+async function send(p: Page, text: string) {
+  await p.getByRole('textbox', { name: 'Message', exact: true }).fill(text)
+  await button(p, 'Send message').click()
+}
+async function choosePermission(p: Page, mode: string) {
+  const picker = button(p, 'Edit permissions')
+  await picker.click()
+  const menu = p.getByRole('listbox', { name: 'Edit permissions' })
+  await expect(menu.getByRole('option')).toHaveCount(4)
+  await expect(menu).toBeVisible()
+  expect(
+    await menu.evaluate((list) => {
+      const box = list.getBoundingClientRect()
+      const trigger = list.previousElementSibling!.getBoundingClientRect()
+      return (
+        box.top >= 0 &&
+        box.bottom <= innerHeight &&
+        (box.bottom <= trigger.top || box.top >= trigger.bottom)
+      )
+    }),
+  ).toBe(true)
+  await menu.getByRole('option', { name: mode, exact: true }).click()
+  await expect(picker).toHaveText(mode)
+  await expect(menu).toBeHidden()
+}
+
+test('CLI modes are per-send and Auto-apply still protects review gates', async ({
+  home: { cwd, url, page: p },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const original = readFileSync(file, 'utf8')
+  const sendCli = (message: string, ...args: string[]) =>
+    JSON.parse(
+      execFileSync(binary, ['chat', 'send', '-w', 'studio', '--json', message, ...args], {
+        cwd,
+        env: { PATH: cwd, HOME: cwd },
+        encoding: 'utf8',
+        stdio: 'pipe',
+      }),
+    )
+  expect(() => sendCli('Rename only', '--permission', 'ask-first', '--auto-apply')).toThrow()
+  const rejected = await p.request.post(url + '/api/v1/command', {
+    data: {
+      action: 'chat',
+      workspace: 'studio',
+      request: {
+        operation: 'send',
+        provider: 'codex',
+        model: 'default',
+        text: 'Change',
+        permission: 'plan_only',
+        auto_apply: true,
+      },
+    },
+  })
+  expect(rejected.status()).toBe(400)
+  expect(sendCli('Rename only', '--permission', 'plan-only').turns[0].status).toBe('answered')
+  expect(sendCli('Remove gate', '--permission', 'auto-apply').turns[0].status).toBe('proposed')
+  expect(sendCli('Mixed', '--permission', 'auto-accept-edits').turns[0].status).toBe('proposed')
+  expect(readFileSync(file, 'utf8')).toBe(original)
+  const saved = sendCli('Rename only', '--auto-apply')
+  expect(saved.turns[0].status).toBe('applied')
+  expect(sendCli('Build a podcast', '--thread', saved.thread.id).turns.at(-1).status).toBe('proposed')
+  expect(readFileSync(file, 'utf8')).not.toContain('Podcast')
+})
+
+test('A narrow canvas picker stays within the viewport and supports outside dismissal', async ({
+  home: { page: p },
+}) => {
+  await p.setViewportSize({ width: 320, height: 568 })
+  await button(p, 'Canvas').click()
+  await button(p, 'Ask agent to change this factory').click()
+  await button(p, 'Edit permissions').click()
+  const list = p.getByRole('listbox', { name: 'Edit permissions' })
+  await expect(list.getByRole('option', { name: 'Ask first' })).toBeFocused()
+  expect(
+    await list.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      return (
+        rect.left >= 0 &&
+        rect.right <= innerWidth &&
+        rect.top >= 0 &&
+        rect.bottom <= innerHeight &&
+        el.scrollWidth === el.clientWidth
+      )
+    }),
+  ).toBe(true)
+  // The menu can cover the entire composer on a small phone. Tap outside the popover.
+  await p.mouse.click(3, 3)
+  await expect(list).toBeHidden()
+  await choosePermission(p, 'Auto-accept edits')
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('Plan only ignores proposed edits from the model and supports keyboard selection', async ({
+  home: { page: p, cwd, url },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const original = readFileSync(file, 'utf8')
+  const trigger = button(p, 'Edit permissions')
+  await trigger.press('ArrowDown')
+  await expect(p.getByRole('option', { name: 'Ask first' })).toBeFocused()
+  await p.keyboard.press('End')
+  await p.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(trigger).toHaveText('Ask first')
+  await trigger.press('Enter')
+  await expect(p.getByRole('option', { name: 'Ask first' })).toBeFocused()
+  await p.keyboard.press('Home')
+  await p.keyboard.press('Enter')
+  await expect(trigger).toHaveText('Plan only')
+  await send(p, 'Build a podcast')
+  await expect(p.getByRole('log')).toContainText('Please review.')
+  await expect(trigger).toHaveText('Plan only')
+  await choosePermission(p, 'Ask first')
+  await expect(button(p, 'Approve')).toHaveCount(0)
+  const thread = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('thread')
+  const command = (request: unknown) =>
+    p.request.post(url + '/api/v1/command', { data: { action: 'chat', workspace: 'studio', request } })
+  const { turns } = await (await command({ operation: 'read', thread })).json()
+  expect(turns[0]).toMatchObject({ status: 'answered', changes: [] })
+  expect(turns[0].details).toBeFalsy()
+  expect((await command({ operation: 'apply', thread, turn: turns[0].id })).ok()).toBe(false)
+  expect(readFileSync(file, 'utf8')).toBe(original)
+})
+
+test('Auto-accept edits saves renames, holds mixed batches, and resets on navigation', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  await choosePermission(p, 'Auto-accept edits')
+  await send(p, 'Rename only')
+  await expect(p.getByText('Changes applied', { exact: true })).toBeVisible()
+  const renamed = readFileSync(file, 'utf8')
+  expect(renamed).toContain('Story editor')
+  await expect(button(p, 'Edit permissions')).toHaveText('Auto-accept edits')
+  await send(p, 'Mixed')
+  await expect(button(p, 'Approve')).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toBe(renamed)
+  await button(p, 'New chat').click()
+  await expect(button(p, 'Edit permissions')).toHaveText('Ask first')
+  await p.getByRole('navigation', { name: 'Chat history' }).getByText('Rename only').click()
+  await expect(button(p, 'Edit permissions')).toHaveText('Ask first')
+})
+
+test('Chat starts at home, revises before apply and opens the new canvas', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml'),
+    before = readFileSync(file, 'utf8')
+  await p.getByRole('button', { name: /Choose model/ }).click()
+  await p.getByRole('option', { name: /^gpt-5.4$/i }).click()
+  await send(p, 'Build a podcast')
+  await expect(button(p, 'Approve')).toBeVisible()
+  await expect(p).toHaveURL(/thread=/)
+  await p.getByRole('button', { name: /Choose model/ }).click()
+  await button(p, 'Ollama').click()
+  await expect(p.getByText(/This conversation stays with Codex/)).toBeVisible()
+  await p.keyboard.press('Escape')
+  await p.reload()
+  await expect(p.getByRole('button', { name: /Choose model, gpt-5.4$/i })).toBeVisible()
+  await expect(button(p, 'Approve')).toBeVisible()
+  await send(p, 'Revise')
+  await expect(p.getByText('Revised.', { exact: true })).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  await button(p, 'Approve').click()
+  await button(p, 'Open canvas').click()
+  await expect(p).toHaveURL(/factory=podcast/)
+  await expect(p.getByTestId('rf__node-board:episodes')).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toContain('Podcast studio')
+  await button(p, 'Chat').click()
+  const history = p.getByRole('navigation', { name: 'Chat history' })
+  await expect(history.getByText('Build a podcast')).toBeVisible()
+  await expect(history.getByText('Applied', { exact: true })).toBeVisible()
+  await button(p, 'New chat').click()
+  await history.getByLabel('Search chats').fill('absent')
+  await expect(history.getByText('No matching chats.')).toBeVisible()
+  await history.getByLabel('Search chats').fill('podcast')
+  await history.getByText('Build a podcast').click()
+  await expect(p.getByRole('log')).toContainText('Revised.')
+})
+test('Stop cancels the actual pending turn on a phone', async ({ home: { page: p } }) => {
+  await p.setViewportSize({ width: 390, height: 844 })
+  await send(p, 'Wait')
+  await button(p, 'Stop').click()
+  await expect(p.getByText('Stopped', { exact: true }).first()).toBeVisible()
+  await p.reload()
+  await expect(p.getByText('Stopped', { exact: true }).first()).toBeVisible()
+  await button(p, 'Edit and retry').click()
+  await expect(p.getByRole('textbox', { name: 'Message' })).toHaveValue('Wait')
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+test('stale proposal, wrong workspace and duplicate apply cannot write', async ({
+  home: { cwd, page: p, url },
+}) => {
+  const chat = async (workspace: string, request: unknown) =>
+    p.request.post(url + '/api/v1/command', { data: { action: 'chat', workspace, request } })
+  await send(p, 'Build a podcast')
+  await expect(button(p, 'Approve')).toBeVisible()
+  const thread = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('thread')
+  expect((await chat('sandbox', { operation: 'read', thread })).ok()).toBe(false)
+  const { turns } = await (await chat('studio', { operation: 'read', thread })).json()
+  const switched = await chat('studio', {
+    operation: 'send',
+    thread,
+    text: 'Private follow-up',
+    provider: 'ollama',
+    model: 'local',
+  })
+  expect(switched.status()).toBe(400)
+  expect((await switched.json()).error).toContain('different provider')
+  const file = join(cwd, 'factory.yaml')
+  const original = readFileSync(file, 'utf8')
+  const updated = original.replace('Customer support', 'Fresh support')
+  expect(updated).not.toBe(original)
+  writeFileSync(file, updated)
+  const apply = { operation: 'apply', thread, turn: turns[0].id }
+  expect((await chat('studio', apply)).ok()).toBe(false)
+  expect(readFileSync(file, 'utf8')).toBe(updated)
+  writeFileSync(file, original)
+  const results = await Promise.all([chat('studio', apply), chat('studio', apply)])
+  expect(results.filter((r) => r.ok())).toHaveLength(1)
+  expect((await chat('studio', { operation: 'delete', thread })).ok()).toBe(true)
+  expect((await chat('studio', { operation: 'read', thread })).ok()).toBe(false)
+})
+
+test('an owner can authorize a saved agent, review its text and revoke the model', async ({
+  home: { page: p, url },
+}) => {
+  await send(p, 'Build a podcast')
+  await button(p, 'Approve').click()
+  await button(p, 'Open canvas').click()
+  const producer = p.getByTestId('rf__node-agent:producer')
+  await producer.click()
+  await expect(p.getByLabel('Provider')).toHaveValue('unconfigured')
+  await p.getByLabel('Provider').selectOption('factory-codex')
+  await p.getByRole('switch', { name: 'Agent enabled' }).click()
+  await expect(button(p, 'Authorize Codex for new tasks')).toHaveCount(0)
+  await button(p, 'Save agent').click()
+  await expect(button(p, 'Run once')).toBeDisabled()
+  const grants = async () =>
+    (
+      await (
+        await p.request.post(url + '/api/v1/command', {
+          data: { action: 'agent_grants', workspace: 'studio' },
+        })
+      ).json()
+    ).agents[0]
+  expect((await grants()).granted).toBe(false)
+  await button(p, 'Authorize Codex for new tasks').click()
+  await button(p, 'Run once').click()
+  await p.getByPlaceholder('What needs to happen?').fill('Plan an episode about tides')
+  await button(p, 'Run once').click()
+  await button(p, /Episodes.*Needs review/).click({ timeout: 12000 })
+  await expect(p.getByLabel('Review draft')).toHaveValue('Episode outline for review', { timeout: 12000 })
+  await producer.click()
+  await button(p, 'Revoke access').click()
+  await expect(button(p, 'Run once')).toBeDisabled()
+  expect((await grants()).granted).toBe(false)
+  await button(p, 'Authorize Codex for new tasks').click()
+  await expect(button(p, 'Run once')).toBeEnabled()
+  const instructions = p.getByLabel('Instructions')
+  const original = await instructions.inputValue()
+  await instructions.fill('Different instructions')
+  await button(p, 'Save agent').click()
+  await expect(button(p, 'Authorize Codex for new tasks')).toBeEnabled()
+  await instructions.fill(original)
+  await button(p, 'Save agent').click()
+  await expect(button(p, 'Authorize Codex for new tasks')).toBeEnabled()
+  expect((await grants()).granted).toBe(false)
+})
+
+test('model search keeps a draft and stars, handles IME, and sends supported reasoning', async ({
+  home: { page: p, url },
+}) => {
+  const trigger = p.getByRole('button', { name: /Choose model/ })
+  const input = p.getByLabel('Message', { exact: true })
+  await input.fill('Build a podcast')
+  await trigger.click()
+  const search = p.getByRole('combobox', { name: 'Search models' })
+  await expect(search).toBeFocused()
+  await expect(p.getByRole('option', { name: 'Hidden' })).toHaveCount(0)
+  await search.fill('gpt62 sol')
+  await expect(p.getByRole('dialog').getByRole('option')).toHaveCount(1)
+  await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await expect(search).toBeVisible()
+  await button(p, 'Favorite GPT-6.2-Sol').click()
+  await search.press('Escape')
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await button(p, 'Favorites').click()
+  await expect(p.getByRole('dialog').getByRole('option')).toHaveCount(1)
+  await search.press('Enter')
+  await expect(trigger).toContainText('GPT-6.2-Sol')
+  await p.getByRole('button', { name: /Reasoning effort/ }).click()
+  await button(p, 'High').click()
+  await button(p, 'Close model picker').click()
+  await expect(input).toHaveValue('Build a podcast')
+  await button(p, 'Send message').click()
+  await expect(button(p, 'Approve')).toBeVisible()
+  await p.reload()
+  await expect(p.getByRole('button', { name: /Reasoning effort, high/i })).toBeVisible()
+  const thread = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('thread')
+  const result = await p.request.post(url + '/api/v1/command', {
+    data: { action: 'chat', workspace: 'studio', request: { operation: 'read', thread } },
+  })
+  expect((await result.json()).turns[0]).toMatchObject({ model: 'gpt-6.2-sol', effort: 'high' })
+  await trigger.click()
+  await button(p, 'Favorites').click()
+  await expect(p.getByRole('option', { name: 'GPT-6.2-Sol' })).toBeVisible()
+})
+
+test('the phone picker fits short screens, handles unavailable providers and keyboard navigation', async ({
+  home: { page: p },
+}) => {
+  await p.setViewportSize({ width: 360, height: 568 })
+  const trigger = p.getByRole('button', { name: /Choose model/ })
+  await trigger.click()
+  const search = p.getByRole('combobox', { name: 'Search models' })
+  await button(p, 'Ollama').click()
+  await expect(p.getByText(/FACTORY_OLLAMA=1/)).toBeVisible()
+  await search.fill('no matches here')
+  await expect(p.getByText('No matching models')).toBeVisible()
+  await search.fill('gpt54')
+  await search.press('ArrowDown')
+  await search.press('Enter')
+  await expect(trigger).toContainText(/5.4-mini/)
+  await trigger.click()
+  await p.setViewportSize({ width: 568, height: 280 })
+  const dialog = p.getByRole('dialog', { name: 'Choose a model' })
+  await expect
+    .poll(async () => {
+      const b = await dialog.boundingBox()
+      return b && b.x >= 0 && b.y >= 0 && b.x + b.width <= 568 && b.y + b.height <= 280
+    })
+    .toBe(true)
+  await button(p, 'Close model picker').click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('the keyboard shortcut opens the model picker without sending or losing a draft', async ({
+  home: { page: p },
+}) => {
+  const editor = p.getByLabel('Message', { exact: true })
+  await editor.fill('Draft')
+  await expect(p.getByRole('button', { name: /Choose model/ })).toBeEnabled()
+  await editor.press('Control+Shift+M')
+  const menu = p.getByRole('dialog', { name: 'Choose a model' })
+  await expect(menu).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(editor).toHaveValue('Draft')
+  await expect(p).not.toHaveURL(/thread=/)
+})
+
+test('Ask first rechecks independent additions, and the preview revision protects approval', async ({
+  home: { page: p, cwd, url },
+}) => {
+  const config = join(cwd, 'factory.yaml')
+  const original = readFileSync(config, 'utf8')
+  await expect(button(p, 'Edit permissions')).toHaveText('Ask first')
+  await send(p, 'Build a podcast')
+  const diagram = p.getByRole('region', { name: 'Workflow diagram' })
+  await expect(diagram).toBeVisible()
+  await expect(diagram).toContainText('Producer')
+  await expect(diagram.locator('.react-flow')).toBeVisible()
+  await expect(diagram.getByTestId('rf__node-agent:producer')).toBeVisible()
+  await expect(diagram.getByRole('button', { name: /Run once|New task in/ })).toHaveCount(0)
+  await button(p, 'Expand diagram').click()
+  await expect(diagram.getByTestId('rf__node-board:episodes')).toBeVisible()
+  await button(p, 'Restore split view').click()
+  expect(readFileSync(config, 'utf8')).toBe(original)
+  const thread = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('thread')
+  const invoke = (operation: string, extra: Record<string, unknown> = {}, workspace = 'studio') =>
+    p.request.post(url + '/api/v1/command', {
+      data: { action: 'chat', workspace, request: { thread, operation, ...extra } },
+    })
+  const turn = (await (await invoke('read')).json()).turns[0].id
+  const first = await (await invoke('preview', { turn })).json()
+  expect(first.updated).toBe(false)
+  expect((await invoke('preview', { turn }, 'sandbox')).ok()).toBe(false)
+  const updated = original.replace('Customer support', 'Support renamed')
+  writeFileSync(config, updated)
+  await p.reload()
+  await expect(p.getByText(/This new workflow still fits/)).toBeVisible()
+  expect((await invoke('apply', { turn, revision: first.revision })).ok()).toBe(false)
+  await button(p, 'Approve').click()
+  await expect(button(p, 'Open canvas')).toBeVisible()
+  expect(readFileSync(config, 'utf8')).toContain('Support renamed')
+})
+
+test('Auto-apply saves the approved kind of edit and displays a saved diagram', async ({
+  home: { page: p, cwd },
+}) => {
+  await choosePermission(p, 'Auto-apply')
+  await send(p, 'Build a podcast')
+  await expect(button(p, 'Open canvas')).toBeVisible()
+  await expect(button(p, 'Approve')).toHaveCount(0)
+  expect(readFileSync(join(cwd, 'factory.yaml'), 'utf8')).toContain('Podcast')
+  await p.reload()
+  await expect(button(p, 'Edit permissions')).toHaveText('Ask first')
+  await expect(p.getByRole('region', { name: 'Workflow diagram' })).toContainText('Producer')
+})
+
+test('a phone user can inspect the diagram and approve it there', async ({ home: { page: p } }) => {
+  await p.setViewportSize({ width: 390, height: 844 })
+  await send(p, 'Build a podcast')
+  await button(p, 'Show diagram').click()
+  await expect(p.getByRole('region', { name: 'Workflow diagram' })).toBeVisible()
+  await button(p, 'Approve').click()
+  await button(p, 'Open canvas').click()
+  await expect(p).toHaveURL(/factory=podcast/)
+})
+
+test.describe('Claude Code on a personal machine', () => {
+  test.use({ claude: true })
+  test('shows the local plan, sends selected effort and pins the conversation to Claude Code', async ({
+    home: { page: p },
+  }) => {
+    await p.getByRole('button', { name: /Choose model/ }).click()
+    const tabs = p.getByRole('navigation', { name: 'Providers' }).getByRole('button')
+    await expect(tabs.nth(2)).toHaveAccessibleName('Claude Code')
+    await expect(button(p, 'Claude Code').locator('img')).toHaveAttribute(
+      'src',
+      '/assets/client-claude.png',
+    )
+    await button(p, 'Claude Code').click()
+    await expect(p.getByText('Claude Max', { exact: true })).toBeVisible()
+    await expect(p.getByText(/private@example/)).toHaveCount(0)
+    await p.getByRole('option', { name: 'Opus 5.5' }).click()
+    await button(p, 'Reasoning effort, default').click()
+    await expect(button(p, 'Ultracode')).toHaveCount(0)
+    await button(p, 'Extra high').click()
+    await button(p, 'Close model picker').click()
+    await send(p, 'Plan my outline')
+    await expect(p.getByText('Outline ready.', { exact: true })).toBeVisible()
+    await p.reload()
+    await expect(button(p, 'Reasoning effort, xhigh')).toBeVisible()
+    await button(p, 'Choose model, Opus 5.5').click()
+    await button(p, 'Codex').click()
+    await expect(p.getByText(/This conversation stays with Claude Code/)).toBeVisible()
+    await p.getByRole('combobox', { name: 'Search models' }).fill('gpt')
+    await expect(p.getByRole('dialog').getByRole('option')).toHaveCount(0)
+  })
+})
+
+test('tag an agent, share a specific pin and approve a change on the same canvas', async ({
+  home: { page: p, cwd },
+}) => {
+  await button(p, 'Canvas').click()
+  const node = p.getByTestId('rf__node-agent:writer')
+  await expect(node).toBeVisible()
+  await p.keyboard.press('c')
+  await node.click()
+  const note = p.getByRole('textbox', { name: 'Comment', exact: true })
+  await note.fill('Rename @Spec w')
+  await expect(p.getByRole('option', { name: /Spec writer/ })).toBeVisible()
+  await note.press('Enter')
+  await expect(note).toHaveValue('Rename @agent:writer ')
+  await note.press('End')
+  await note.pressSequentially('to Story editor.')
+  await note.press('Enter')
+  await button(p, 'Comment 1').click()
+  const reply = p.getByLabel('Reply to comment')
+  await reply.fill('Use sentence case.')
+  await reply.press('Enter')
+  await expect(p.getByText('Use sentence case.', { exact: true })).toBeVisible()
+  await button(p, 'Ask agent').click()
+  const input = p.getByRole('textbox', { name: 'Message', exact: true })
+  await expect(input).toBeFocused()
+  await input.fill('Please rename @writer')
+  await p.getByRole('option', { name: /Spec writer/ }).click()
+  await expect(input).toHaveValue('Please rename @agent:writer ')
+  await button(p, 'Minimize chat').click()
+  await button(p, 'Ask agent to change this factory').click()
+  await expect(input).toHaveValue('Please rename @agent:writer ')
+  await button(p, 'Send message').click()
+  await expect(button(p, 'Approve')).toBeVisible()
+  await expect(node).toContainText('Spec writer')
+  const last = readFileSync(join(cwd, 'last.txt'), 'utf8')
+  expect(last).toContain('Active factory: support')
+  expect(last).toContain('Rename @agent:writer to Story editor.')
+  expect(last).toContain('Use sentence case.')
+  await button(p, 'Approve').click()
+  await expect(node).toContainText('Story editor')
+  await expect(p).toHaveURL(/factory=support/)
+  await button(p, 'Open in Chat').click()
+  await expect(p.getByRole('navigation', { name: 'Chat history' })).toContainText('Please rename')
+})
+
+test('canvas chat on mobile can apply an edit without a second confirmation', async ({
+  home: { page: p },
+}) => {
+  await p.setViewportSize({ width: 390, height: 844 })
+  await button(p, 'Canvas').click()
+  await button(p, 'Ask agent to change this factory').click()
+  await choosePermission(p, 'Auto-apply')
+  await send(p, 'Rename the writer')
+  await expect(p.getByText('Changes applied', { exact: true })).toBeVisible()
+  await expect(p.getByTestId('rf__node-agent:writer')).toContainText('Story editor')
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})

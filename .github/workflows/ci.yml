@@ -12,3 +12,29 @@ jobs:
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
       - run: node --check web/app.js
+      - run: cargo build --locked
+      - run: python3 scripts/check-hooks.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check the Vercel Board bridge against a local board
+        working-directory: integrations/vercel-board
+        run: npm ci && npm test && npm run smoke && npm run smoke -- --factory-cli
+      - run: python3 scripts/check-mcp.py
+      - run: node scripts/check-slack.mjs
+      - name: Check the TypeScript SDK against the Rust server
+        working-directory: sdk
+        run: npm ci && npm test && npm run test:live
+      - name: Build and unit test the canvas
+        working-directory: ui
+        run: npm ci && npm run build && npm test
+      - name: Embed the editor in the Rust binary
+        run: cargo build --locked
+      - name: Exercise the embedded editor with Chromium
+        working-directory: ui
+        run: npx playwright install --with-deps chromium && npm run test:e2e
+      - name: Test opt-in T3 adapter with a simulated host
+        run: FACTORY_BIN="$PWD/target/debug/factory" node --test integrations/t3/*.test.mjs
+      - name: Verify opt-in deployed Board adapters
+        working-directory: integrations/vercel-board/deploy
+        run: npm ci && npm test && node --env-file=sample.env check.mjs

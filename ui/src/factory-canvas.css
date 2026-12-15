@@ -1,0 +1,176 @@
+.factory-surface {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+.canvas-agent {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 18px;
+  width: min(560px, calc(100% - 420px));
+}
+.ask-factory {
+  background: #0c203ff7;
+  color: var(--soft);
+  border: 1px solid #5077a7;
+  border-radius: 15px;
+  box-shadow: 0 6px 24px #00102840;
+  min-height: 48px;
+  padding: 7px 10px 7px 16px;
+  width: 100%;
+  text-align: left;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 450;
+}
+.ask-factory:hover {
+  background: #102a50 !important;
+  border-color: #96caff;
+}
+.ask-factory img {
+  width: 20px;
+}
+.ask-factory span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ask-factory svg:last-child {
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  color: var(--ink);
+  background: #294a78;
+  border-radius: 50%;
+}
+.canvas-agent[data-expanded='true'] {
+  width: min(612px, calc(100% - 26px));
+  z-index: 7;
+}
+.canvas-conversation {
+  box-shadow: 0 10px 40px #00123363;
+  border: 1px solid #5482b6;
+  border-radius: 18px;
+  position: relative;
+  background: #102543;
+}
+.canvas-conversation .chat-surface,
+.canvas-conversation .chat-studio,
+.canvas-conversation .chat-workspace {
+  height: auto;
+  overflow: visible;
+  background: transparent;
+  border-radius: inherit;
+}
+.canvas-conversation .chat-workspace {
+  max-height: calc(100dvh - 164px);
+}
+.canvas-conversation .chat-toolbar {
+  padding: 6px 10px 0 16px;
+  gap: 4px;
+}
+.canvas-conversation .chat-toolbar strong {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.canvas-conversation .chat-toolbar button {
+  min-height: 28px;
+}
+.canvas-conversation .chat-log {
+  max-height: min(350px, 40dvh);
+  flex: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+.canvas-conversation .chat-width {
+  width: calc(100% - 18px);
+}
+.canvas-conversation .chat-dock {
+  padding: 6px 0 9px;
+  margin-inline: auto;
+}
+.canvas-conversation .chat-foot {
+  display: none;
+}
+.canvas-conversation .chat-compose {
+  position: relative;
+  border-radius: 12px;
+  padding: 9px 8px;
+  background: #0a1b33;
+}
+.canvas-conversation .chat-compose textarea {
+  min-height: 34px;
+  max-height: 15dvh;
+  font-size: 14px;
+}
+.canvas-conversation .chat-actions {
+  margin-top: 1px;
+}
+.canvas-conversation .chat-setup {
+  font-size: 12px;
+  margin: 6px;
+  max-height: 84px;
+  overflow: auto;
+}
+.attached-pins {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.attached-pins button {
+  font-size: 12px;
+  flex: none;
+  color: #bedaff;
+  background: #224570;
+  max-width: 90%;
+  min-height: 28px;
+}
+.attached-pins span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.attached-pins svg {
+  width: 13px;
+}
+@container (max-width:740px) {
+  .canvas-agent {
+    bottom: 74px;
+    width: min(460px, calc(100% - 22px));
+  }
+  .canvas-agent[data-expanded='true'] {
+    bottom: 14px;
+  }
+}
+.factory-surface:has(.canvas-comment-list) .canvas-agent,
+.factory-surface:has(.canvas-comment-form) .canvas-agent {
+  display: none;
+}
+.sent-context {
+  font-size: 12px;
+  color: var(--soft);
+  margin-top: 6px;
+  text-align: right;
+}
+.sent-context p {
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 8px 12px;
+  background: #09203e;
+  border-radius: 8px;
+}
+.sent-context summary {
+  cursor: pointer;
+}

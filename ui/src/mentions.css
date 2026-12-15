@@ -1,0 +1,46 @@
+.component-options {
+  position: absolute;
+  z-index: 10;
+  bottom: calc(100% + 6px);
+  left: 0;
+  width: min(390px, 100%);
+  max-height: min(250px, 32vh);
+  overflow: auto;
+  background: #10243f;
+  border: 1px solid #3c577a;
+  padding: 5px;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #00102c66;
+}
+.component-options button {
+  display: flex;
+  width: 100%;
+  padding: 6px 8px;
+  gap: 8px;
+  min-height: 36px;
+  text-align: left;
+  font-size: 13px;
+}
+.component-options button[aria-selected='true'] {
+  background: #224675;
+}
+.component-options button > span {
+  flex: 1;
+}
+.component-options button > small {
+  color: var(--soft);
+  max-width: 45%;
+}
+.component-options button > span,
+.component-options button > small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-comment-form .component-options {
+  position: static;
+  max-height: min(160px, 25dvh);
+  width: 100%;
+  margin-top: 5px;
+  box-shadow: none;
+}

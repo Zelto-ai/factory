@@ -1,0 +1,84 @@
+.board-picker .bp-counts,
+.board-picker .bp-counts span,
+.board-picker th div,
+.board-picker .bp-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.board-picker .bp-counts {
+  gap: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.board-picker .bp-counts span + span {
+  color: #88edce;
+}
+.board-picker .bp-search {
+  position: relative;
+}
+.board-picker .bp-search svg {
+  position: absolute;
+  left: 10px;
+  color: var(--soft);
+}
+.board-picker .bp-search input {
+  padding-left: 34px;
+  width: 100%;
+  min-width: 0;
+}
+.board-picker table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.board-picker th,
+.board-picker td {
+  border-bottom: 1px solid var(--edge);
+  padding: 5px 0;
+  text-align: center;
+}
+.board-picker th {
+  font-size: 12px;
+  color: var(--soft);
+  font-weight: 500;
+}
+.board-picker th:first-child {
+  text-align: left;
+}
+.board-picker thead th:not(:first-child) {
+  width: 55px;
+}
+.board-picker th span {
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.board-picker td button {
+  width: 38px;
+  height: 34px;
+  justify-content: center;
+  border-radius: 8px;
+  background: #122944;
+  color: #849dbe;
+  border: 1px solid var(--edge);
+}
+.board-picker td button:hover {
+  border-color: var(--accent);
+}
+.board-picker td button[aria-pressed='true'] {
+  background: #1f528b;
+  color: #dfedff;
+  border-color: #6da6ee;
+}
+.board-picker td:last-child button[aria-pressed='true'] {
+  background: #104c50;
+  color: #90fadc;
+  border-color: #43a594;
+}
+.board-picker svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}

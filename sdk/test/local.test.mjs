@@ -1,0 +1,790 @@
+import { strict as assert } from "node:assert";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import test from "node:test";
+import { Factory, agentAvatar, suggestAgentAvatar } from "@zelto/factory";
+import { support } from "../examples/support.ts";
+
+async function server(t, authenticated = false) {
+  const cwd = await mkdtemp(join(tmpdir(), "factory-sdk-"));
+  await writeFile(
+    join(cwd, "factory.yaml"),
+    "version: 1\nworkspaces: [{id: test, name: Test}]\n",
+  );
+  const bin = resolve(process.env.FACTORY_BIN ?? "../target/debug/factory");
+  const args = ["serve", "--port", "0"];
+  if (!authenticated) args.push("--local-no-auth");
+  const child = spawn(bin, args, {
+    cwd,
+    env: { PATH: process.env.PATH, HOME: cwd },
+  });
+  const closed = once(child, "close");
+  t.after(async () => {
+    child.kill();
+    await closed.catch(() => {});
+    await rm(cwd, { recursive: true, force: true });
+  });
+  const stderr = createInterface({ input: child.stderr });
+  const [line] = await Promise.race([
+    once(stderr, "line"),
+    closed.then(() => {
+      throw Error("Factory exited before startup");
+    }),
+  ]);
+  const url = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+  assert.ok(url, line);
+  return authenticated ? url : new Factory({ baseUrl: url });
+}
+
+test(
+  "compiled SDK operates real Rust workers on an isolated configuration",
+  { timeout: 25_000 },
+  async (t) => {
+    const client = await server(t);
+    const { config } = await client.state();
+    assert.deepEqual(await client.validate(config), { valid: true });
+    assert.equal((await client.schema()).title, "Config");
+    assert.equal(
+      (await client.preview("0 9 * * 1-5", "America/Los_Angeles")).length,
+      5,
+    );
+    const result = await support(client);
+    assert.match(result.output, /Safari/);
+    assert.equal(result.factory, "engineering");
+    await assert.rejects(client.save(config, config), /changed on disk/);
+
+    const test = client.workspace("test");
+    assert.deepEqual(await test.pause(), { paused: true });
+    const report = await test.doctor();
+    assert.equal(report.workspace, "test");
+    assert.ok(report.checks.some((check) => check.level === "warning"));
+    assert.deepEqual(await test.tasks(), []);
+    await assert.rejects(client.workspace("missing").doctor(), /workspace/i);
+    await test.createBoard({ id: "inbox", name: "Inbox" });
+    await test.createBoard({ id: "drafts", name: "Drafts" });
+    assert.equal((await test.setBoardReview("drafts", true)).review, true);
+    await test.createFactory({ id: "auth", name: "Authentication" });
+    await assert.rejects(
+      test.createAgent("auth", {
+        id: "obsolete",
+        name: "Obsolete",
+        instructions: "Draft",
+        outputs: ["drafts"],
+        approval: true,
+      }),
+      /legacy approval|review: true/,
+    );
+    await assert.rejects(
+      test.createAgent("auth", { id: "old", name: "Old", provider: "manual" }),
+      /retired manual provider/,
+    );
+    const agent = await test.createAgent("auth", {
+      id: "reviewer",
+      name: "Reviewer",
+      provider: "mock",
+      watches: ["inbox"],
+      instructions: "Review {{input}}",
+      outputs: ["drafts"],
+      triggers: [
+        { kind: "schedule", id: "daily", cron: "0 8 * * *", enabled: false },
+      ],
+    });
+    assert.equal(agent.triggers[0].timezone, "UTC");
+    assert.equal(await test.simulate("reviewer", "sample"), "Review sample");
+    const queued = await test.enqueue("inbox", "A", { key: "case-42" });
+    assert.equal(
+      (await test.enqueue("inbox", "A", { key: "case-42" })).id,
+      queued.id,
+    );
+    assert.equal((await test.tasks()).length, 1);
+    assert.deepEqual(await test.resume(), { paused: false });
+    const first = await client.waitFor(queued);
+    // Changing the policy leaves existing channel reviews intact.
+    assert.equal((await test.setBoardReview("drafts", false)).review, undefined);
+    assert.equal(first.status, "completed");
+    const [held] = await test.tasks("drafts");
+    assert.equal(held.parent, first.id);
+    assert.equal(held.status, "review");
+    assert.equal(held.output, "Review A");
+    await assert.rejects(client.changes(held, "Please revise"));
+    assert.equal((await client.reject(held, "Rewrite")).status, "rejected");
+    await assert.rejects(client.approve(held), /Task has changed/);
+    const revised = await client.waitFor(await test.enqueue("inbox", "Revised"));
+    assert.equal(revised.status, "completed");
+    const next = (await test.tasks("drafts")).find((task) => task.parent === revised.id);
+    assert.equal(next.status, "queued");
+    assert.equal(next.input, "Review Revised");
+    await test.createAgent("auth", {
+      id: "missing",
+      name: "Missing",
+      provider: "unavailable",
+      instructions: "noop",
+    });
+    const failed = await client.waitFor(
+      await test.run("missing", "Test failure"),
+    );
+    assert.equal(failed.status, "failed");
+    const retried = await client.waitFor(await client.retry(failed));
+    assert.equal(retried.attempt, 2);
+    assert.equal(retried.status, "failed");
+  },
+);
+
+test(
+  "two approvals gate a content handoff without publishing",
+  { timeout: 25000 },
+  async (t) => {
+    const client = await server(t);
+    const starter = await client.template("content");
+    assert.equal((await client.state()).config.workspaces.length, 1);
+    assert.equal(starter.id, "content");
+    assert.equal(starter.factories.length, 2);
+    for (const { agents } of starter.factories) {
+      for (const agent of agents) {
+        assert.equal(agent.provider, "mock");
+        assert.equal(Object.hasOwn(agent, "approval"), false);
+        assert.ok(agent.triggers.every((trigger) => !trigger.enabled));
+      }
+    }
+    assert.deepEqual(
+      starter.boards.filter((b) => b.review).map((b) => b.id),
+      ["briefs", "recording"],
+    );
+    await client.createWorkspace({ ...starter, id: "video", name: "Video" });
+    const ws = client.workspace("video");
+    const topic = await ws.enqueue("topics", "Three deliveries, one ticket");
+    assert.equal((await client.waitFor(topic)).status, "completed");
+    const [brief] = await ws.tasks("briefs");
+    assert.equal(brief.status, "review");
+    assert.equal(brief.parent, topic.id);
+    assert.equal(brief.agent, "");
+    assert.equal((await ws.tasks("recording")).length, 0);
+    const released = await client.approve(brief, "How the inbox handles retries");
+    assert.equal(released.id, brief.id);
+    const script = await client.waitFor(released);
+    assert.equal(script.status, "completed");
+    assert.equal(script.input, "How the inbox handles retries");
+    const [review] = await ws.tasks("recording");
+    assert.equal(review.status, "review");
+    assert.equal(review.output, script.output);
+    const recording = await client.approve(review, "How many tickets arrived? Just one.");
+    assert.equal(recording.id, review.id);
+    assert.equal((await ws.tasks("recording")).length, 1);
+    assert.equal(recording.input, "How many tickets arrived? Just one.");
+    assert.equal(recording.parent, script.id);
+    assert.equal(recording.status, "queued");
+    assert.equal((await client.workspace("test").tasks()).length, 0);
+  },
+);
+
+test("workspace branding round-trips through Rust and survives invalid edits", async (t) => {
+  const client = await server(t);
+  const pilot = await client.createWorkspace({
+    id: "pilot",
+    name: "Pilot",
+    logo: "orbit",
+    boards: [{ id: "inbox", name: "Inbox" }],
+    factories: [
+      { id: "support", name: "Support", layout: { future: ["keep"] } },
+    ],
+  });
+  assert.equal(pilot.logo, "orbit");
+  const ws = client.workspace("pilot");
+  const logo =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQjtz2HwAD5wIqntaT4gAAAABJRU5ErkJggg==";
+  const updated = await ws.update({ name: "Support pilot", logo });
+  assert.deepEqual(updated, { ...pilot, name: "Support pilot", logo });
+  await assert.rejects(ws.update({ logo: "data:image/png;base64,broken" }));
+  const { config } = await client.state();
+  assert.deepEqual(
+    config.workspaces.find((w) => w.id === "pilot"),
+    updated,
+  );
+  const cleared = await ws.update({ logo: null });
+  assert.equal(cleared.logo, undefined);
+  assert.equal(cleared.name, "Support pilot");
+  assert.deepEqual(cleared.factories, pilot.factories);
+  assert.deepEqual(cleared.boards, pilot.boards);
+});
+
+test(
+  "authenticated clients isolate workspaces and observe live access changes",
+  { timeout: 30000 },
+  async (t) => {
+    const baseUrl = await server(t, true);
+    const owner = new Factory({ baseUrl });
+    const member = new Factory({ baseUrl });
+    assert.equal((await owner.session()).initialized, false);
+    await assert.rejects(owner.state(), { status: 401 });
+    const ownerAccount = {
+      name: "Owner",
+      email: "owner@example.org",
+      password: crypto.randomUUID(),
+    };
+    const userAccount = {
+      email: "user@example.org",
+      password: crypto.randomUUID(),
+    };
+    const key = { workspace: "test", board: "inbox" };
+    const start = {
+      operation: "start", ...key, scope: "acme", remote: "General", channel: "issues",
+    };
+    const status = { operation: "status", ...key };
+    const stop = { operation: "stop", ...key };
+    await assert.rejects(owner.listener(status), { status: 401 });
+    const initial = await owner.setup(ownerAccount);
+    const t3 = await owner.t3("test");
+    assert.equal(t3.connected, false);
+    assert.deepEqual(t3.environments, []);
+    assert.deepEqual(t3.connections, []);
+    await assert.rejects(owner.t3("missing"), /workspace/i);
+    assert.equal((await owner.listener(status)).state, "stopped");
+    assert.equal((await owner.listener(stop)).running, false);
+    // Invalid local input must fail before adapter setup or network access.
+    await assert.rejects(owner.listener(start), /input board/);
+    assert.ok(initial.user.owner);
+    assert.deepEqual(await owner.chat("test",{operation:"list"}), {threads:[]});
+    const preview = await owner.boardSync({operation:"create",scope:"acme",remote:"General",channel:"issues",provider:"linear",connector:"linear/acme"});
+    assert.equal(preview.result,"preview");
+    assert.equal(preview.plan.connect.connector,"linear/acme");
+    const [profile] = Object.values((await owner.connection()).mcpServers);
+    assert.equal(profile.args.at(-1), "--read-only");
+    const ws = owner.workspace("test");
+    await owner.createWorkspace({ id: "private", name: "Private" });
+    const privateWs = owner.workspace("private");
+    const revoked = await ws.invite(userAccount.email, "editor");
+    const { invites } = await ws.members();
+    assert.equal(invites.length, 1);
+    assert.equal("token" in invites[0], false);
+    assert.deepEqual(await ws.revoke(invites[0].id), { ok: true });
+    await assert.rejects(
+      member.accept({ ...revoked, ...userAccount, name: "Alex" }),
+    );
+    const invitation = await ws.invite(userAccount.email, "viewer");
+    const joined = await member.accept({
+      ...invitation,
+      ...userAccount,
+      name: "Alex",
+    });
+    assert.equal(joined.user.roles.test, "viewer");
+    for (const request of [status, start, stop]) {
+      await assert.rejects(member.listener(request), { status: 403 });
+    }
+    assert.ok(!joined.user.owner);
+    await assert.rejects(member.chat("test",{operation:"list"}), {status:403});
+    await assert.rejects(member.chat("test",{operation:"send",text:"should be denied",provider:"codex",model:"default"}), {status:403});
+    await assert.rejects(member.agentGrants("test"), {status:403});
+    await assert.rejects(member.grantAgent("test","writer","bad",true), {status:403});
+    await assert.rejects(member.revokeAgent("test","writer"), {status:403});
+    await assert.rejects(member.boardSync({operation:"status"}), {status:403});
+    await assert.rejects(member.boardSync({operation:"inspector_status"}), {status:403});
+    await assert.rejects(member.boardSync({operation:"inspector_stop"}), {status:403});
+    await assert.rejects(member.boardSync({operation:"inspector", local:true}), {status:403});
+    await assert.rejects(member.connection(), { status: 403 });
+    await assert.rejects(member.workspace("test").t3(), { status: 403 });
+    await assert.rejects(member.workspace("test").t3({ operation: "disconnect", connection: "Studio Mac" }), { status: 403 });
+    assert.deepEqual(
+      (await member.state()).config.workspaces.map((w) => w.id),
+      ["test"],
+    );
+    const shared = member.workspace("test");
+    await assert.rejects(shared.members(), { status: 403 });
+    await assert.rejects(shared.update({ name: "Renamed" }), { status: 403 });
+    await assert.rejects(member.workspace("private").members(), {
+      status: 403,
+    });
+    await ws.setRole(joined.user.id, "admin");
+    assert.equal((await member.session()).user.roles.test, "admin");
+    for (const request of [status, start, stop]) {
+      await assert.rejects(member.listener(request), { status: 403 });
+    }
+    assert.equal(
+      (await shared.update({ name: "Renamed", logo: "film" })).logo,
+      "film",
+    );
+    assert.equal((await shared.members()).members.length, 2);
+    assert.equal((await owner.state()).config.workspaces.length, 2);
+    const additional = await privateWs.invite(userAccount.email, "editor");
+    assert.equal((await member.logout()).user, null);
+    await assert.rejects(member.state(), { status: 401 });
+    await assert.rejects(
+      member.accept({
+        ...additional,
+        ...userAccount,
+        password: crypto.randomUUID(),
+      }),
+    );
+    const accepted = await member.accept({ ...additional, ...userAccount });
+    assert.equal(accepted.user.id, joined.user.id);
+    await ws.removeMember(joined.user.id);
+    assert.deepEqual(
+      (await member.state()).config.workspaces.map((w) => w.id),
+      ["private"],
+    );
+    await member.logout();
+    assert.equal(
+      (await member.login(userAccount)).user.roles.private,
+      "editor",
+    );
+    assert.equal((await member.session()).user.id, joined.user.id);
+    await assert.rejects(privateWs.removeMember(initial.user.id));
+  },
+);
+
+test("board subscriptions track private reviews without granting access", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  const viewer = new Factory({ baseUrl });
+  const { user } = await owner.setup({
+    name: "Owner",
+    email: "owner@example.org",
+    password: crypto.randomUUID(),
+  });
+  const ws = owner.workspace("test");
+  const board = await ws.createBoard({ id: "ideas", name: "Ideas", review: true });
+  assert.equal(board.review, true);
+  await ws.createFactory({
+    id: "content",
+    name: "Content",
+    agents: [
+      { id: "writer", name: "Writer", provider: "mock", instructions: "{{input}}", watches: ["ideas"] },
+    ],
+  });
+  const invite = await ws.invite("reviewer@example.org", "viewer");
+  const joined = await viewer.accept({
+    ...invite,
+    name: "Reviewer",
+    email: "reviewer@example.org",
+    password: crypto.randomUUID(),
+  });
+  const shared = viewer.workspace("test");
+  const id = joined.user.id;
+  await assert.rejects(shared.setBoardReview("ideas", false), { status: 403 });
+  const held = await ws.enqueue("ideas", "Unedited");
+  assert.equal(held.status, "review");
+  assert.equal(held.agent, "");
+  assert.deepEqual((await ws.reviews()).reviews, []);
+  const subscribed = await ws.subscribe("ideas", id);
+  assert.deepEqual(subscribed, { workspace: "test", board: "ideas", user: id, subscribed: true });
+  assert.deepEqual(await shared.subscribe("ideas"), subscribed);
+  assert.deepEqual((await shared.reviews()).reviews, [held]);
+  assert.deepEqual((await ws.reviews()).subscriptions, []);
+  assert.deepEqual((await ws.members()).subscriptions, [{ board: "ideas", user: id }]);
+  await assert.rejects(ws.reviews(id));
+  await assert.rejects(shared.unsubscribe("ideas", user.id));
+  await assert.rejects(viewer.approve(held));
+  await assert.rejects(owner.changes(held, "Please revise"));
+  assert.equal((await ws.subscribe("ideas")).user, user.id);
+  assert.deepEqual((await ws.reviews(user.id)).reviews, [held]);
+  const queued = await owner.approve(held, "Reviewed idea");
+  assert.equal(queued.id, held.id);
+  assert.equal(queued.input, "Reviewed idea");
+  assert.equal(queued.output, "");
+  await assert.rejects(owner.approve(held));
+  const completed = await owner.waitFor(queued);
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.output, "Reviewed idea");
+  const pending = await ws.enqueue("ideas", "Another idea");
+  assert.deepEqual((await shared.reviews()).reviews, [pending]);
+  assert.equal((await ws.unsubscribe("ideas", id)).subscribed, false);
+  assert.equal((await shared.unsubscribe("ideas")).subscribed, false);
+  assert.deepEqual((await shared.reviews()).reviews, []);
+  assert.deepEqual((await ws.reviews()).reviews, [pending]);
+  await owner.approve(pending, "Finished");
+  assert.deepEqual((await ws.reviews()).reviews, []);
+});
+
+test("channel assignments enforce scope, roles and the reviewed revision", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  const editor = new Factory({ baseUrl });
+  const { user } = await owner.setup({
+    name: "Owner",
+    email: "owner@example.org",
+    password: crypto.randomUUID(),
+  });
+  const ws = owner.workspace("test");
+  await ws.createBoard({ id: "ideas", name: "Ideas", review: true });
+  await ws.createBoard({ id: "drafts", name: "Drafts", review: true });
+  await ws.createFactory({
+    id: "studio",
+    name: "Studio",
+    agents: [{ id: "writer", name: "Writer", provider: "mock", watches: ["ideas"], outputs: ["drafts"] }],
+  });
+  const email = "writer@example.org";
+  const invitation = await ws.invite(email, "editor");
+  const joined = await editor.accept({
+    ...invitation, name: "Writer", email, password: crypto.randomUUID(),
+  });
+  const writer = joined.user.id;
+  const team = editor.workspace("test");
+  const draft = await ws.enqueue("ideas", "A pitch");
+  const channels = await team.channels();
+  assert.equal(channels.user, writer);
+  assert.deepEqual(channels.subscriptions, []);
+  assert.deepEqual(channels.available, [draft]);
+  assert.ok(channels.members.some((m) => m.id === writer && m.name === "Writer"));
+  await assert.rejects(team.pick({ ...draft, workspace: "other" }), /another workspace/);
+  await assert.rejects(team.assign(draft, user.id));
+  const picked = await team.pick(draft);
+  assert.equal(picked.assignee, writer);
+  assert.ok(picked.version > draft.version);
+  assert.deepEqual((await ws.channels()).others, [picked]);
+  assert.deepEqual((await team.channels()).assigned, [picked]);
+  await assert.rejects(ws.pick(draft));
+  await assert.rejects(owner.approve(picked));
+  const open = await team.release(picked);
+  assert.equal(open.assignee, undefined);
+  await assert.rejects(ws.assign(picked, user.id));
+  const assigned = await ws.assign(open, writer);
+  assert.equal(assigned.assignee, writer);
+  const queued = await editor.approve(assigned, "Edited pitch");
+  assert.equal(queued.assignee, undefined);
+  assert.equal((await owner.waitFor(queued)).status, "completed");
+  const [pending] = await ws.tasks("drafts");
+  assert.equal(pending.status, "review");
+  assert.deepEqual((await team.channels()).available, [pending]);
+  const mine = await ws.pick(pending);
+  await assert.rejects(team.release(mine));
+  const complete = await owner.approve(mine, "Done");
+  assert.equal(complete.assignee, undefined);
+  assert.deepEqual((await ws.channels()).assigned, []);
+  assert.deepEqual((await team.channels()).others, []);
+});
+
+test("discussion separates task links, threads, filtering and paging from agent work", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  await ws.createBoard({ id: "notes", name: "Notes" });
+  await ws.createBoard({ id: "other", name: "Other" });
+  const task = await ws.enqueue("notes", "Check the title");
+  const post = await ws.post("notes", "Ready to review", { key: "first", task: task.id });
+  assert.equal(post.task, task.id);
+  const retry = await ws.post("notes", "Ready to review", { key: "first", task: task.id });
+  assert.equal(retry.id, post.id);
+  await assert.rejects(ws.post("other", "Incorrect task", { task: task.id }));
+  await assert.rejects(ws.post("other", "Incorrect thread", { thread: post.id }));
+  const second = await ws.post("notes", "Second message");
+  const reply = await ws.post("notes", "This is a reply", { thread: post.id });
+  const page = await ws.messages("notes", { limit: 1 });
+  assert.deepEqual(page.messages.map((m) => m.id), [second.id]);
+  assert.ok(page.before);
+  const older = await ws.messages("notes", { before: page.before, limit: 1 });
+  assert.deepEqual(older.messages.map((m) => m.id), [post.id]);
+  assert.equal(older.messages[0].replies, 1);
+  assert.equal(older.before, null);
+  const thread = await ws.messages("notes", { thread: post.id });
+  assert.equal(thread.root.id, post.id);
+  assert.deepEqual(thread.messages.map((m) => m.id), [reply.id]);
+  const result = await ws.messages("notes", { search: "a reply" });
+  assert.deepEqual(result.messages.map((m) => m.id), [reply.id]);
+  const target = { board: "notes", id: post.id };
+  const { message: edited } = await ws.discussion({
+    ...target, operation: "edit", version: post.version, text: "Approved copy",
+  });
+  assert.equal(edited.text, "Approved copy");
+  await assert.rejects(ws.discussion({ ...target, operation: "delete", version: post.version }));
+  await ws.discussion({ ...target, operation: "follow", active: true });
+  await ws.discussion({ ...target, operation: "label", label: "editorial", active: true });
+  await ws.discussion({ ...target, operation: "pin", active: true });
+  await ws.discussion({ ...target, operation: "react", emoji: "👍", active: true });
+  const pinned = await ws.messages("notes", { pinned: true });
+  assert.equal(pinned.messages.length, 1);
+  const [current] = pinned.messages;
+  assert.equal(current.id, post.id);
+  assert.equal(current.following, true);
+  assert.deepEqual(current.labels, ["editorial"]);
+  assert.deepEqual(current.reactions, [{ emoji: "👍", count: 1, mine: true }]);
+  const deleted = await ws.discussion({ ...target, operation: "delete", version: current.version });
+  assert.equal(deleted.message.deleted, true);
+  assert.equal(deleted.message.text, "");
+  assert.deepEqual((await ws.messages("other")).messages, []);
+  assert.deepEqual(await ws.tasks(), [task]);
+});
+
+test("discussion uses current membership, isolates unread state and denies viewer writes", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  const viewer = new Factory({ baseUrl });
+  const setup = await owner.setup({
+    name: "Owner", email: "owner@example.org", password: crypto.randomUUID(),
+  });
+  const ws = owner.workspace("test");
+  await ws.createBoard({ id: "notes", name: "Notes" });
+  const hidden = await owner.createWorkspace({
+    id: "private", name: "Private", boards: [{ id: "notes", name: "Notes" }],
+  });
+  const privateWs = owner.workspace(hidden.id);
+  await privateWs.post("notes", "Private draft");
+  const email = "reader@example.org";
+  const invite = await ws.invite(email, "viewer");
+  const joined = await viewer.accept({ ...invite, name: "Reader", email, password: crypto.randomUUID() });
+  const reader = viewer.workspace("test");
+  const post = await ws.post("notes", "Public to the team");
+  const page = await reader.messages("notes");
+  assert.equal(page.user, joined.user.id);
+  assert.equal(page.role, "viewer");
+  assert.equal(page.latest, post.id);
+  assert.equal(page.messages[0].author, setup.user.id);
+  assert.equal(page.messages.length, 1);
+  assert.equal(page.unread.notes, 1);
+  await assert.rejects(viewer.workspace("private").messages("notes"), { status: 403 });
+  await assert.rejects(reader.post("notes", "No permission"), { status: 403 });
+  const read = await reader.discussion({ operation: "read", board: "notes", through: page.latest });
+  assert.equal(read.message, null);
+  assert.equal(read.read, page.latest);
+  assert.equal((await reader.messages("notes")).unread.notes ?? 0, 0);
+  await ws.setRole(joined.user.id, "editor");
+  const reply = await reader.post("notes", "Reviewed", { thread: post.id });
+  assert.equal(reply.author, joined.user.id);
+  assert.equal((await ws.messages("notes")).messages[0].unread, 1);
+  await assert.rejects(reader.discussion({
+    operation: "edit", board: "notes", id: post.id, version: post.version, text: "Not mine",
+  }));
+  await ws.removeMember(joined.user.id);
+  await assert.rejects(reader.messages("notes"), { status: 403 });
+});
+
+test("SDK image edits preserve existing canvas annotations", async (t) => {
+  const client = await server(t);
+  await client.createWorkspace(await client.template("support"));
+  const studio = client.workspace("studio");
+  const src = "data:image/png;base64," + (await readFile(new URL("../../ui/public/assets/app-blue-32.png", import.meta.url))).toString("base64");
+  const image = { src, alt: "Gate", x: 20, y: -25, width: 200, height: 200 };
+  const update = await studio.setImage("support", "logo", image);
+  assert.equal(update.factories[0].layout.annotations.at(-1).alt, "Gate");
+  await assert.rejects(studio.setImage("support", "start", image), /already in use/);
+  const removed = await studio.setImage("support", "logo", null);
+  assert.deepEqual(removed.factories[0].layout.annotations.map((item) => item.id), ["start"]);
+});
+
+test("agent appearance survives a round trip through the Rust service", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  const empty = await ws.createFactory({
+    id: "sales",
+    name: "Sales",
+    layout: { next: 1 },
+  });
+  const avatar = suggestAgentAvatar("test", empty, "rep");
+  await ws.createAgent("sales", {
+    id: "rep",
+    name: "Rep",
+    instructions: "Draft",
+  });
+  const saved = (await client.state()).config.workspaces[0].factories[0];
+  assert.deepEqual(saved.layout, { next: 1, agentAvatars: { rep: avatar } });
+  const edited = await ws.setAgentAvatar("sales", "rep", {
+    icon: "tuck",
+    color: "#fF8090",
+  });
+  assert.deepEqual(agentAvatar(edited.factories[0], "rep"), {
+    icon: "tuck",
+    color: "#ff8090",
+  });
+  const restored = await ws.setAgentAvatar("sales", "rep", null);
+  assert.deepEqual(agentAvatar(restored.factories[0], "rep"), {
+    icon: "gable",
+    color: "#86f8cf",
+  });
+  assert.equal(restored.factories[0].layout.next, 1);
+});
+
+test("SDK and CLI share the running server’s listener registry", {
+  timeout: 20_000, skip: process.platform === "win32",
+}, async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "factory-listener-"));
+  const env = { PATH: cwd, HOME: cwd };
+  const bin = resolve(process.env.FACTORY_BIN ?? "../target/debug/factory");
+  const cli = (...args) => JSON.parse(execFileSync(bin, [...args, "--json"], { cwd, env }));
+  // The listener sees only these two offline stand-ins. No Vercel
+  // credentials, real SDK installation or remote connection.
+  const tool = (name, script) => writeFile(join(cwd, name), "#!" + process.execPath + "\n" + script, { mode: 0o700 });
+  await tool("node", "if (process.argv[2] === 'bridge.mjs') setTimeout(() => {}, 30000)");
+  await tool("npm", `
+    const fs = require("node:fs");
+    const dir = "node_modules/@vercel/board/dist";
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(dir + "/index.node.mjs", "");
+  `);
+  cli("init");
+  const child = spawn(bin, ["serve", "--port", "0"], { cwd, env });
+  const closed = once(child, "close");
+  t.after(async () => {
+    child.kill();
+    await closed;
+    await rm(cwd, { recursive: true, force: true });
+  });
+  const [line] = await once(createInterface({ input: child.stderr }), "line");
+  const baseUrl = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+  assert.ok(baseUrl);
+  const owner = new Factory({ baseUrl });
+  await owner.setup({ name: "Owner", email: "owner@example.org", password: crypto.randomUUID() });
+  assert.equal((await owner.boardSync({ operation: "setup" })).installed, true);
+  const key = { workspace: "studio", board: "inbox" };
+  const start = {
+    ...key, operation: "start", scope: "team_demo", remote: "Test Board",
+    channel: "issues", publish: ["resolved=done"],
+  };
+  const args = ["-w", key.workspace, "--board", key.board];
+  const running = await owner.listener(start);
+  assert.ok(running.running);
+  assert.deepEqual(cli("board", "listener", "status", ...args), running);
+  await assert.rejects(owner.listener(start), /active listener/);
+  const stopped = cli("board", "listener", "stop", ...args);
+  assert.equal(stopped.state, "stopped");
+  assert.deepEqual(await owner.listener({ ...key, operation: "status" }), stopped);
+  assert.ok((await owner.listener(start)).running);
+  assert.deepEqual(await owner.listener({ ...key, operation: "stop" }), stopped);
+});
+
+test("canvas comments round-trip on a factory without crossing workspace or task boundaries", async (t) => {
+  const client = await server(t);
+  const sample = await client.template("support");
+  await client.createWorkspace(sample);
+  await client.createWorkspace({ ...sample, id: "second" });
+  const ws = client.workspace("studio");
+  const comment = await ws.addComment("support", {
+    id: "ask",
+    author: "Sam",
+    text: "Review the handoff",
+    target: "board:inbox",
+    x: -12.5,
+    y: 9,
+  });
+  assert.equal(comment.resolved, false);
+  assert.equal(comment.target, "board:inbox");
+  assert.equal(comment.x, -12.5);
+  assert.ok(Number.isInteger(comment.created));
+  const note = await ws.addComment("support", {
+    text: "Keep this example",
+    target: "annotation:start",
+  });
+  const writer = await ws.addComment("support", {
+    text: "Check the prompt",
+    target: "agent:writer",
+  });
+  const free = await ws.addComment("support", { text: "Check spacing" });
+  assert.equal(free.target, undefined);
+  assert.deepEqual(await ws.comments("support"), [comment, note, writer, free]);
+  assert.deepEqual(await ws.comments("engineering"), []);
+  assert.deepEqual(await client.workspace("second").comments("support"), []);
+  await assert.rejects(
+    ws.addComment("support", {
+      text: "Wrong factory",
+      target: "board:resolved",
+    }),
+  );
+  await assert.rejects(
+    ws.addComment("support", {
+      text: "Wrong factory",
+      target: "agent:developer",
+    }),
+  );
+  assert.equal((await ws.resolveComment("support", comment.id)).resolved, true);
+  assert.deepEqual(await ws.reopenComment("support", comment.id), comment);
+  assert.deepEqual(await ws.deleteComment("support", note.id), note);
+  assert.deepEqual(await ws.comments("support"), [comment, writer, free]);
+  assert.deepEqual(await ws.tasks(), []);
+});
+
+test("SDK threads move between anchors and remain editable after reloading", async (t) => {
+  const client = await server(t);
+  await client.createWorkspace(await client.template("support"));
+  const ws = client.workspace("studio");
+  const pin = await ws.addComment("support", {
+    id: "ask",
+    author: "Reviewer",
+    text: "Check",
+    target: "board:inbox",
+  });
+  await ws.resolveComment("support", pin.id);
+  await assert.rejects(
+    ws.replyComment("support", pin.id, { text: "Hold" }),
+    /Reopen/,
+  );
+  await ws.reopenComment("support", pin.id);
+  const thread = await ws.replyComment("support", pin.id, {
+    id: "first",
+    text: "Done",
+    author: "Sam",
+  });
+  assert.equal(thread.replies[0].text, "Done");
+  await ws.resolveComment("support", pin.id);
+  await assert.rejects(
+    ws.editComment("support", pin.id, "Late", "first"),
+    /Reopen/,
+  );
+  await ws.reopenComment("support", pin.id);
+  const edited = await ws.editComment("support", pin.id, "Revised", "first");
+  assert.deepEqual(edited.replies[0], {
+    ...thread.replies[0],
+    text: "Revised",
+  });
+  const renamed = await ws.editComment("support", pin.id, "Updated");
+  assert.equal(renamed.created, pin.created);
+  assert.equal(renamed.author, "Reviewer");
+  assert.deepEqual(renamed.replies, edited.replies);
+  const moved = await ws.moveComment("support", pin.id, { x: -10.5, y: 9 });
+  assert.equal(moved.target, "board:inbox");
+  await assert.rejects(
+    ws.moveComment("support", pin.id, {
+      target: "agent:developer",
+      x: 0,
+      y: 0,
+    }),
+  );
+  const attached = await ws.moveComment("support", pin.id, {
+    target: "annotation:start",
+    x: 5,
+    y: -12,
+  });
+  assert.equal(attached.target, "annotation:start");
+  const free = await ws.moveComment("support", pin.id, {
+    target: null,
+    x: 42,
+    y: 64,
+  });
+  assert.equal(free.target, undefined);
+  assert.deepEqual(free.replies, edited.replies);
+  assert.deepEqual(await ws.comments("support"), [free]);
+  assert.deepEqual(await ws.tasks(), []);
+});
+
+test("pictures belong to the authenticated account and update existing messages", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  const member = new Factory({ baseUrl });
+  await assert.rejects(owner.profile(), { status: 401 });
+  await owner.setup({ name: "Studio", email: "owner@example.org", password: crypto.randomUUID() });
+  const ws = owner.workspace("test");
+  await ws.createBoard({ id: "notes", name: "Notes" });
+  const email = "artist@example.org";
+  const invite = await ws.invite(email, "editor");
+  const { user } = await member.accept({ ...invite, name: "Artist", email, password: crypto.randomUUID() });
+  await member.workspace("test").post("notes", "Posted before upload");
+  const data = "data:image/png;base64," +
+    (await readFile(new URL("../../ui/public/assets/app-blue-32.png", import.meta.url))).toString("base64");
+  const updated = await member.setProfilePicture(data);
+  assert.equal(updated.id, user.id);
+  assert.match(updated.picture, /^[a-f0-9]{64}$/);
+  assert.equal((await member.session()).user.picture, updated.picture);
+  assert.match((await member.profile()).image, /^data:image\/png;base64,/);
+  assert.equal((await ws.members()).members.find(m => m.id === user.id).picture, updated.picture);
+  assert.equal((await ws.messages("notes")).messages[0].picture, updated.picture);
+  const png = await owner.memberPicture("test", user.id, updated.picture);
+  assert.equal(Buffer.from(png).toString("base64"), (await member.profile()).image.split(",")[1]);
+  await assert.rejects(owner.memberPicture("other", user.id, updated.picture), {status: 404});
+  assert.equal((await owner.profile()).picture, null);
+  await assert.rejects(owner.command({ action: "profile", user: user.id, picture: "" }));
+  await assert.rejects(member.setProfilePicture("https://example.invalid/avatar.png"));
+  assert.equal((await member.removeProfilePicture()).picture, null);
+  await assert.rejects(owner.memberPicture("test", user.id, updated.picture), { status: 404 });
+  assert.equal((await ws.messages("notes")).messages[0].picture, undefined);
+  await member.logout();
+  await assert.rejects(member.setProfilePicture(data), { status: 401 });
+});

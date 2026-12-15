@@ -1,0 +1,24 @@
+# Architecture decisions
+
+## One engine, four ways to use it
+
+Keep validation, lifecycle rules and routing in Rust. Axum serves the local API. The visual surface is a Vite + React Flow application. The human CLI, machine-readable CLI and MCP tools, and typed SDK should expose the same actions with the same preconditions. Avoid privileged paths through any client.
+
+## Workspace boundaries
+
+A workspace owns boards, factories, connections and worker resources. IDs resolve inside that workspace. Two workspaces may both have an inbox. Reading Studio's inbox must never claim a task in Sandbox. A local user with access to the whole configuration is the operator of every workspace in that file. Use separate processes, OS permissions and storage for mutually untrusted operators.
+
+A board is a queue. Several eligible agents may watch it, but only one wins a task. To create independent downstream work, send to several boards. An explicit broadcast subscription with independent acknowledgments remains a separate extension. Do not introduce hidden calls between factories.
+
+## Execution and persistence
+
+- Treat a trigger as a producer. Scheduled runs target one agent even when it has no input wire. Webhook events must be verified, scoped and deduplicated before they start work.
+- Distinguish inbound requests from outbound worker notifications. The latter wake a worker that still has to claim its task.
+- Pin the agent definition at submission for direct runs and at first claim for board tasks. Persist state transitions and check the expected revision before releasing new work. Keep human decisions durable without holding a worker open.
+- Put board operations behind an interface. Vercel Board is the target integration. Keep provider-specific IDs, leases and transport details outside the portable definition.
+- Store definitions and visual metadata in Git, runtime history locally in SQLite and credentials outside the repository. Treat artifacts as references when they exceed the text contract.
+- Treat session commands as trusted operator configuration. Selecting a repository or environment is distinct from provisioning and isolating it.
+
+## Validation path
+
+Use the sample support and engineering factories to test handoffs. Repeat delivery, restart during review, request changes, approve an edited spec and confirm the destination receives the approved text exactly once. Test the same board names in different workspaces. Use a disposable local provider before connecting external services.

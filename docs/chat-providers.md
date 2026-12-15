@@ -1,0 +1,132 @@
+# Chat providers
+
+Workspace chat runs a CLI on the Factory host under the account that started Factory. Only the project owner can use it. An agent on the canvas has its own provider setting. Connecting a coding client over [MCP](agents.md) is separate.
+
+## Use Codex with ChatGPT
+
+Install the [Codex CLI](https://developers.openai.com/codex/cli/) on the same machine as Factory. Run these commands as the user who starts Factory.
+
+```sh
+codex login
+codex login status
+```
+
+Choose **Sign in with ChatGPT**. Factory checks for `Logged in using ChatGPT` before each request. API-key and token-only logins do not qualify. If you installed the CLI after starting the server, restart Factory so it sees the updated PATH. Use **default** to let Codex select the model. The explicit choices are suggestions and access varies by [account and CLI version](https://developers.openai.com/codex/models).
+
+When you send a message, Codex sends the prompt and its supplied workspace context to OpenAI. Usage counts toward the signed-in account. Factory leaves credentials in Codex’s own store. It passes the host’s home directory and optional `CODEX_HOME` to Codex and does not forward API keys, Factory secrets or custom provider URLs.
+
+Each turn uses [non-interactive Codex](https://developers.openai.com/codex/noninteractive/) in a temporary working directory. Factory requests an ephemeral, read-only run, forces ChatGPT authentication and disables user settings, web search, shell tools, apps, plugins, hooks and subagents through CLI flags. It reads only the last assistant message from a completed turn. CLI diagnostics stay off the chat transcript. These controls depend on the installed CLI. Use a trusted host and current binaries. The runner targets CLI 0.177.1 and does not retry without restrictions if a flag is unsupported.
+
+## Use Claude Code on your personal machine
+
+Use this option only when you own the Factory project and run Factory yourself on a private machine. Keep the server on loopback. Never share or forward the port, run this on a shared host, or give other people access to your login.
+
+Install [Claude Code](https://code.claude.com/docs/en/quickstart) and sign in to your own Claude account directly in the CLI. From your Factory project, start the server with the opt-in enabled for this process.
+
+```sh
+claude auth login
+FACTORY_CLAUDE=1 factory serve
+```
+
+Open **Chat**, click the current model and select **Claude Code**. Choose a listed model and, if available, a reasoning level. The picker may show your plan name. Start a new conversation to switch from another provider. Restart Factory without `FACTORY_CLAUDE` to disable Claude Code.
+
+To use the CLI directly, enable the same option for each command. Replace `content` with your workspace ID.
+
+```sh
+FACTORY_CLAUDE=1 factory chat providers -w content --json
+FACTORY_CLAUDE=1 factory chat send -w content --provider claude --model default "Suggest a review step for editorial briefs."
+```
+
+Factory asks the installed CLI for sign-in status and initializes it to discover models and reasoning levels. Initialization can contact Anthropic without sending a chat message. Each submitted message sends your prompt, recent conversation and workspace context to Claude Code under your own account. Usage and plan limits apply. Factory never reads credential files or forwards API keys. Claude Code stays separate from canvas agents, triggers and background workers.
+
+Factory runs the [unmodified CLI](https://code.claude.com/docs/en/cli-reference) in a temporary directory with tools, commands, MCP connectors and session persistence disabled. Managed policies and hooks can still apply. Use a trusted installation. If discovery fails, update Claude Code, check your sign-in and refresh models. Factory requires the isolation flags supported by version 2.1.346 and never retries a turn with weaker settings. Review [Anthropic’s terms for integrations](https://code.claude.com/docs/en/legal-and-compliance) before distributing a setup.
+
+## Use Ollama locally
+
+Install [Ollama](https://docs.ollama.com/cli) on the host. Start its local server with [cloud features disabled](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features). If you already run the desktop app, configure that server instead of starting a second one.
+
+```sh
+OLLAMA_NO_CLOUD=1 ollama serve
+```
+
+In another terminal, install a text model that fits your machine, then launch Factory from your project folder.
+
+```sh
+ollama pull gemma4
+ollama list
+FACTORY_OLLAMA=1 factory serve
+```
+
+The pull downloads model files. Factory itself lists installed models only when enabled. It connects to `127.0.0.1:11434`, ignores custom hosts and excludes cloud tags and remote entries. It checks the installed list again before sending a prompt. Choose a model that supports text generation. Avoid image and audio paths in your conversation because the Ollama CLI can interpret them as file attachments. Factory rejects prompts containing potential attachments.
+
+## Limits
+
+Provider checks have a four-second timeout per command, except Claude Code model discovery, which allows 12 seconds. A turn has 150 seconds after its check. The runner accepts up to 256 KiB of prompt text including context and 64 KiB of assistant text. Cancellation stops the local CLI process. A request already sent to a provider may still count toward usage.
+
+## Pick a model
+
+Click the model in the composer or press **⌘ Shift M** on macOS or **Ctrl Shift M** on Linux. Search by name or provider, use ↑ and ↓ to move, then press Enter. Escape closes the menu and preserves your draft. Star frequently used models to keep them under Favorites in this browser, scoped to the current account and workspace.
+
+Factory asks the signed-in Codex CLI for its current model catalog. This check may contact OpenAI. If it fails, Factory tries the bundled offline list and keeps compatibility choices for older clients. A listed model can still be unavailable on your plan. For models that report supported reasoning levels, select the model and open **Reasoning** in the composer. The default leaves effort up to the CLI. Changing providers requires a new conversation.
+
+Use `factory chat providers -w content --json` to inspect the model catalog. To override reasoning, choose an effort listed for that model and add `--effort high` to `factory chat send`. SDK and MCP callers can pass the optional `effort` field on a send request. Each saved turn records the explicit setting. Omit effort for Ollama or any model with no reported reasoning levels.
+
+## Work with a proposal
+
+Chat is the owner's home page. Choose the provider and model under the composer. Factory remembers the choice in this browser per account and workspace. A message sends the current workspace's design context and recent conversation to that model. Each conversation stays with one provider. Choose another model within that provider or start a new chat to switch providers. Keep private data out of prompts. No model request is sent until you submit a message.
+
+Choose **Edit permissions** beside the model in Chat or on the canvas. The selected mode applies to your first message and follow-ups in this conversation. Starting a new chat, switching conversations or workspaces, and reloading all restore **Ask first**. You can open the picker with Enter, move with the arrow keys, select with Enter or close with Escape.
+
+| Mode | Effect on the workspace | CLI `--permission` | SDK, HTTP and MCP `permission` |
+| --- | --- | --- | --- |
+| Plan only | Get an answer. Factory discards any proposed operations and leaves existing drafts alone. | `plan-only` | `plan_only` |
+| Ask first (default) | Preview and approve every proposal before saving. | `ask-first` | `ask_first` |
+| Auto-accept edits | Save display name changes to factories, boards and agents. If any other edit is included, review the entire proposal. | `auto-accept-edits` | `auto_accept_edits` |
+| Auto-apply | Save eligible, validated proposals. Removing or bypassing a review gate still requires approval. | `auto-apply` | `auto_apply` |
+
+For example, **Auto-accept edits** can rename a writer to “Story editor”. If the same proposal changes the writer’s instructions or sends work to a new channel, Factory waits for approval before saving either edit. No mode grants shell access, authorizes a provider or enables a trigger.
+
+When a change needs approval, Chat opens a read-only preview of the Factory canvas. Zoom, inspect a node, expand the diagram or switch factories. On a phone use **Show diagram**. Expand **Review details** for the exact operations and press **Approve** to save.
+
+A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and disabled agents awaiting provider setup or local mock agents for simulations, configure [channel reviews](channels.md), rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
+
+To run a new agent with a model after applying a proposal, [choose its provider and review host access](local-agents.md). Chat sign-in alone cannot run it.
+
+History is local to the project in `.factory/chat.sqlite3`. The owner and trusted local operators share access. The definition contains no chat transcript. Deleting a conversation does not undo applied changes or remove a provider’s own records. Stopping a request interrupts the local process. Provider usage may already have occurred.
+
+## CLI, SDK and MCP
+
+```sh
+factory chat providers -w content
+factory chat send -w content --permission plan-only "Where should we review a draft?"
+factory chat send -w content --provider codex --model default "Add a mock podcast outline writer with human approval."
+factory chat list -w content
+factory chat read -w content THREAD
+factory chat send -w content --thread THREAD "Add a second review step."
+factory chat preview -w content THREAD TURN
+factory chat apply -w content THREAD TURN
+```
+
+The CLI and full-access MCP tool `factory_chat` wait for a response. Call the tool with `workspace` and `request`. For example, use `{"workspace":"content","request":{"operation":"list"}}`. The owner SDK method `client.chat("content", request)` uses the same request. Over HTTP, send returns the thread with a pending turn. Read it again until the turn settles, or issue cancel with both IDs. Review the exact turn before apply. Each conversation holds up to 100 turns. Start a new one after that.
+
+CLI, SDK, HTTP and MCP permissions apply to one send. Omit the field on the next send to return to **Ask first**, even when using the same thread. Existing clients can still use `--auto-apply` or `auto_apply: true` for **Auto-apply**. Combining either opt-in with an explicit mode is rejected.
+
+```ts
+await client.chat("content", {
+  operation: "send",
+  permission: "plan_only",
+  provider: "codex",
+  model: "default",
+  text: "Where should we review a draft?",
+})
+```
+
+For review, use the `preview` operation with the thread and turn IDs. It returns the proposed workspace, an `updated` indicator and a revision. Pass the reviewed revision as `--revision` or the `revision` field of `apply` to confirm the exact version you saw.
+
+## Returning to a conversation
+
+Open Chat to see recent conversations for this workspace in the left column. Search by title, model, provider or factory ID. The status indicates whether a proposal needs review, is running, or has already been applied. Deleting a conversation removes its local history and leaves applied work in place. The bottom composer on a factory diagram uses the same private history and provider settings. See [canvas comments and component mentions](canvas-comments.md).
+
+## Removing unused channels
+
+Ask “Remove unused channels from this factory” from its canvas. The model receives the IDs of unconnected boards placed on each diagram. The `detach_board` operation removes only the named factory’s saved board position. The server checks for active inputs and outputs both before and after the batch. It rejects an attempt to disconnect a channel in order to remove it. Existing messages, reviews, subscriptions, other factories, and the workspace channel remain intact. Ask to add the same channel back, or use the plus beside it in the factory sidebar.

@@ -1,0 +1,950 @@
+import {
+  commentTargetExists,
+  validComment,
+  validReply,
+  validText,
+  displayComment,
+  type CommentChange,
+} from "./comments.js";
+import type {
+  AgentInput,
+  CanvasComment,
+  CanvasCommentInput,
+  CanvasReplyInput,
+  CanvasCommentPosition,
+  CanvasImage,
+  Board,
+  BoardRequest,
+  ChatRequest,
+  T3Request,
+  Command,
+  Config,
+  ConfigInput,
+  Credentials,
+  DiscussionRequest,
+  FactoryInput,
+  ListenerRequest,
+  MessageQuery,
+  PostOptions,
+  ResultFor,
+  Revision,
+  Session,
+  State,
+  Task,
+  TaskRef,
+  Template,
+  WorkspaceInput,
+  WorkspaceRole,
+  WorkspaceUpdate,
+} from "./types.js";
+
+import {
+  agentIcons,
+  record,
+  suggestAgentAvatar,
+  validColor,
+  type AgentAvatar,
+} from "./avatars.js";
+export {
+  agentAvatar,
+  agentColors,
+  agentIcons,
+  suggestAgentAvatar,
+  type AgentAvatar,
+} from "./avatars.js";
+
+export type * from "./types.js";
+
+type AuthRequest =
+  | ({ action: "setup"; name: string } & Credentials)
+  | ({ action: "login" } & Credentials)
+  | ({ action: "accept"; token: string; name?: string } & Credentials)
+  | { action: "logout" };
+
+/** Encode selected T3 catalog IDs for an agent. Does not enable or run it. */
+export function t3Selection(ids: {
+  runtimeMode?: import("./types.js").T3RuntimeMode;
+  environment: string;
+  project: string;
+  provider: string;
+  model: string;
+}) {
+  return {
+    provider: "t3-connect",
+    ...(ids.runtimeMode ? { runtimeMode: ids.runtimeMode } : {}),
+    environment: ids.environment,
+    repo: ids.project,
+    model: JSON.stringify([ids.provider, ids.model]),
+  } as const;
+}
+
+export interface FactoryOptions {
+  baseUrl?: string;
+  fetch?: typeof globalThis.fetch;
+  /** Deadline for each request, in milliseconds. Defaults to 15 seconds. */
+  timeoutMs?: number;
+}
+
+export interface Submission {
+  /** Reuse for retries of the same submission, scoped to this workspace and destination. */
+  key?: string;
+  signal?: AbortSignal;
+}
+
+export interface WaitOptions {
+  /** Match a specific task revision or state. Defaults to any human or terminal state. */
+  until?: (task: Task) => boolean;
+  timeoutMs?: number;
+  intervalMs?: number;
+  signal?: AbortSignal;
+}
+
+export class FactoryError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 0) {
+    super(message);
+    this.name = "FactoryError";
+    this.status = status;
+  }
+}
+
+function find<T extends { id: string }>(
+  items: T[],
+  id: string,
+  kind: string,
+): T {
+  const item = items.find((entry) => entry.id === id);
+  if (!item) throw new FactoryError(`Unknown ${kind} '${id}'.`);
+  return item;
+}
+
+function writeAvatar(
+  factory: FactoryInput,
+  id: string,
+  avatar: AgentAvatar | null,
+) {
+  const layout = (factory.layout ??= {});
+  if (!record(layout)) throw new FactoryError("Expected a layout object.");
+  const map = layout.agentAvatars === undefined ? {} : layout.agentAvatars;
+  if (!record(map)) throw new FactoryError("Expected an agentAvatars object.");
+  const old = Object.hasOwn(map, id) ? map[id] : {};
+  if (!record(old)) throw new FactoryError("Expected an agent avatar object.");
+  const entry = { ...old };
+  if (avatar === null) {
+    delete entry.icon;
+    delete entry.color;
+  } else {
+    if (!agentIcons.includes(avatar.icon) || !validColor(avatar.color))
+      throw new FactoryError(
+        "Expected an agent icon and a six-digit hex color.",
+      );
+    entry.icon = avatar.icon;
+    entry.color = avatar.color.toLowerCase();
+  }
+  const next = { ...map, [id]: entry };
+  if (!Object.keys(entry).length) delete next[id];
+  layout.agentAvatars = next;
+}
+
+function deadline(ms: number, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+function delay(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted();
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    function stop() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
+/** Local Factory service. Each write is sent once, including on timeout. */
+export class Factory {
+  readonly #url: string;
+  readonly #fetch: typeof globalThis.fetch;
+  readonly #timeout: number | undefined;
+  #token?: string;
+  #identity = 0;
+  #cached?: { tag: string; state: State };
+
+  constructor(options: FactoryOptions = {}) {
+    this.#url = (options.baseUrl ?? "http://127.0.0.1:4141").replace(
+      /\/+$/,
+      "",
+    );
+    this.#fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+    this.#timeout = options.timeoutMs;
+  }
+
+  #reset(token?: string) {
+    this.#identity++;
+    this.#cached = undefined;
+    this.#token = token;
+  }
+
+  async #request<T>(
+    path: "state" | "command" | "session" | `pictures/${string}`,
+    command?: Command | AuthRequest,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const identity = this.#identity;
+    const previous = path === "state" ? this.#cached : undefined;
+    const headers = new Headers();
+    if (this.#token) headers.set("Authorization", "Bearer " + this.#token);
+    if (command) headers.set("Content-Type", "application/json");
+    if (previous) headers.set("If-None-Match", previous.tag);
+    const response = await this.#fetch(this.#url + "/api/v1/" + path, {
+      method: command ? "POST" : "GET",
+      headers,
+      body: command ? JSON.stringify(command) : undefined,
+      signal: deadline(this.#timeout ?? (command?.action === "board_sync" || command?.action === "t3" ? 150_000 : command?.action === "install_agent" ? 60_000 : 15_000), signal),
+      redirect: "error",
+    });
+    if (response.status === 401 && identity === this.#identity) this.#reset();
+    if (response.status === 304 && previous) return previous.state as T;
+    if (response.ok && path.startsWith("pictures/")) {
+      if (response.headers.get("Content-Type") !== "image/png")
+        throw new FactoryError("Factory returned an invalid picture.");
+      return new Uint8Array(await response.arrayBuffer()) as T;
+    }
+    const body = await response.text();
+    let data;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      const message =
+        response.ok || path === "session" || command?.action === "invite"
+          ? "Factory returned invalid JSON."
+          : body.slice(0, 240);
+      throw new FactoryError(message || response.statusText, response.status);
+    }
+    if (!response.ok) {
+      throw new FactoryError(
+        data?.error || `Factory returned HTTP ${response.status}`,
+        response.status,
+      );
+    }
+    if (path === "session" && command && command.action !== "logout") {
+      // Browsers handle HttpOnly cookies automatically. Node fetch exposes
+      // Set-Cookie but has no cookie jar. Only accept Factory's own session.
+      const cookie = response.headers.get("Set-Cookie");
+      const token = cookie?.match(
+        /^factory_session_\d+=([a-f0-9]{64})(?:;|$)/,
+      )?.[1];
+      this.#reset(token);
+    }
+    if (path === "state" && identity === this.#identity) {
+      const tag = response.headers.get("ETag");
+      this.#cached = tag ? { tag, state: data } : undefined;
+    }
+    return data;
+  }
+
+  /** Read a current member's PNG bytes using a revision from members() or messages(). */
+  memberPicture(workspace: string, user: string, revision: string, signal?: AbortSignal) {
+    if (!workspace || workspace === "." || workspace === ".." ||
+        ![user, revision].every(value => /^[a-f0-9]{64}$/.test(value)))
+      throw new FactoryError("Supply a workspace ID, member ID, and picture revision.");
+    return this.#request<Uint8Array>(
+      `pictures/${encodeURIComponent(workspace)}/${user}/${revision}`, undefined, signal,
+    );
+  }
+
+  /** Get the signed-in account and its current inline picture, if any. */
+  profile() {
+    return this.command({ action: "profile" });
+  }
+
+  /** Change your picture to a static PNG data URL, up to 256 × 256 and 96 KiB. */
+  setProfilePicture(picture: string) {
+    if (!picture) throw new FactoryError("Provide an image or call removeProfilePicture().");
+    return this.command({ action: "profile", picture });
+  }
+
+  removeProfilePicture() {
+    return this.command({ action: "profile", picture: "" });
+  }
+
+  session(signal?: AbortSignal) {
+    return this.#request<Session>("session", undefined, signal);
+  }
+
+  /** Create the instance owner. Available only before initial setup. */
+  setup({ name, email, password }: Credentials & { name: string }) {
+    return this.#request<Session>("session", {
+      action: "setup",
+      name,
+      email,
+      password,
+    });
+  }
+
+  login({ email, password }: Credentials) {
+    return this.#request<Session>("session", {
+      action: "login",
+      email,
+      password,
+    });
+  }
+
+  /** Accept a single-use invitation. New users must supply a display name. */
+  accept({
+    token,
+    name,
+    email,
+    password,
+  }: Credentials & { token: string; name?: string }) {
+    return this.#request<Session>("session", {
+      action: "accept",
+      token,
+      name,
+      email,
+      password,
+    });
+  }
+
+  async logout() {
+    try {
+      return await this.#request<Session>("session", { action: "logout" });
+    } finally {
+      this.#reset();
+    }
+  }
+
+  /** Raw v1 command with a return type inferred from the action. */
+  command<C extends Command>(
+    command: C,
+    signal?: AbortSignal,
+  ): Promise<ResultFor<C>> {
+    return this.#request("command", command, signal);
+  }
+
+  async state(signal?: AbortSignal): Promise<State> {
+    // Never let a caller mutate the private snapshot behind the validator.
+    return structuredClone(
+      await this.#request<State>("state", undefined, signal),
+    );
+  }
+
+  /** Owner only. Contains absolute host paths and no credentials. */
+  connection() {
+    return this.command({ action: "connection" });
+  }
+
+  /** Installs a local skill and configures the owner's MCP client. */
+  installAgent(client: "codex" | "claude" | "t3", write = false) {
+    return this.command({ action: "install_agent", client, write });
+  }
+
+  agentGrants(workspace:string,base?:Config["workspaces"][number]) {
+    return this.command({action:"agent_grants",workspace,base});
+  }
+
+  grantAgent(workspace:string,agent:string,fingerprint:string,confirm:true) {
+    return this.command({action:"grant_agent",workspace,agent,fingerprint,confirm});
+  }
+
+  revokeAgent(workspace:string,agent:string) {
+    return this.command({action:"revoke_agent",workspace,agent});
+  }
+
+  /** Owner only. Inspect or manage one workspace's T3 Connect MCP settings. */
+  t3(workspace: string, request: T3Request = { operation: "status" }, signal?: AbortSignal) {
+    return this.command({ ...request, action: "t3", workspace }, signal);
+  }
+
+  chat(workspace: string, request: ChatRequest) {
+    return this.command({action:"chat",workspace,request});
+  }
+
+  /** Owner only. Starting can claim remote tasks and publish approved results. */
+  listener(request: ListenerRequest, signal?: AbortSignal) {
+    return this.command({ action: "listener", request }, signal);
+  }
+
+  boardSync(request: BoardRequest) {
+    return this.command({action:"board_sync",request});
+  }
+
+  schema() {
+    return this.command({ action: "schema" });
+  }
+
+  validate(config: ConfigInput) {
+    return this.command({ action: "validate", config });
+  }
+
+  async preview(cron: string, timezone = "UTC") {
+    return (await this.command({ action: "preview", cron, timezone })).times;
+  }
+
+  /** Saves only if base still matches the definition on disk. */
+  async save(base: Config, config: ConfigInput) {
+    return (await this.command({ action: "save", base, config })).config;
+  }
+
+  /** Mutate a detached draft. A stale edit fails without replaying the callback. */
+  async edit(
+    change: (draft: ConfigInput) => void | Promise<void>,
+  ): Promise<Config> {
+    const { config: base } = await this.#request<State>("state");
+    const draft = structuredClone(base);
+    await change(draft);
+    return this.save(base, draft);
+  }
+
+  /** Fetch a starter workspace for inspection or customization without saving it. */
+  async template(template: Template) {
+    return (await this.command({ action: "template", template })).workspace;
+  }
+
+  async createWorkspace(workspace: WorkspaceInput) {
+    const config = await this.edit((draft) => {
+      draft.workspaces.push(workspace);
+    });
+    return find(config.workspaces, workspace.id, "workspace");
+  }
+
+  workspace(id: string) {
+    return new WorkspaceClient(this, id);
+  }
+
+  async task(ref: TaskRef, signal?: AbortSignal) {
+    const { tasks } = await this.#request<State>("state", undefined, signal);
+    const task = tasks.find(
+      (t) => t.workspace === ref.workspace && t.id === ref.id,
+    );
+    if (!task)
+      throw new FactoryError(
+        `Unknown task '${ref.id}' in workspace '${ref.workspace}'.`,
+      );
+    return structuredClone(task);
+  }
+
+  /** Poll up to 30s by default. A board without a consumer can stay queued indefinitely. */
+  async waitFor(ref: TaskRef, options: WaitOptions = {}): Promise<Task> {
+    const interval = options.intervalMs ?? 400;
+    if (!Number.isSafeInteger(interval) || interval <= 0)
+      throw new RangeError("intervalMs must be a positive integer.");
+    const signal = deadline(options.timeoutMs ?? 30_000, options.signal);
+    const until =
+      options.until ??
+      ((task) => task.status !== "queued" && task.status !== "running");
+    do {
+      signal.throwIfAborted();
+      const current = await this.task(ref, signal);
+      if (until(current)) return current;
+      await delay(interval, signal);
+    } while (true);
+  }
+
+  /** Pass the revision you reviewed. A stale approval never applies to a newer draft. */
+  approve(task: Revision, text?: string) {
+    return this.command({ action: "approve", ...revision(task), text });
+  }
+
+  reject(task: Revision, text?: string) {
+    return this.command({ action: "reject", ...revision(task), text });
+  }
+
+  /** @deprecated Only for pre-migration agent reviews. Edit and approve or reject a channel arrival. */
+  changes(task: Revision, text: string) {
+    return this.command({ action: "changes", ...revision(task), text });
+  }
+
+  answer(task: Revision, text: string) {
+    return this.command({ action: "answer", ...revision(task), text });
+  }
+
+  sendBack(task: Revision, text: string) {
+    return this.command({ action: "send_back", ...revision(task), text });
+  }
+
+  retry(task: Revision) {
+    return this.command({ action: "retry", ...revision(task) });
+  }
+}
+
+function revision({ workspace, id, version }: Revision) {
+  return { workspace, task: id, version };
+}
+
+export class WorkspaceClient {
+  readonly #client: Factory;
+  readonly id: string;
+
+  constructor(client: Factory, id: string) {
+    this.#client = client;
+    this.id = id;
+  }
+
+  async #edit(change: (workspace: WorkspaceInput) => void) {
+    const config = await this.#client.edit((draft) =>
+      change(find(draft.workspaces, this.id, "workspace")),
+    );
+    return find(config.workspaces, this.id, "workspace");
+  }
+
+  /** Update display details while preserving the workspace ID, boards and factories. */
+  update({ name, logo }: WorkspaceUpdate) {
+    return this.#edit((workspace) => {
+      if (name !== undefined) workspace.name = name;
+      if (logo === null) delete workspace.logo;
+      else if (logo !== undefined) workspace.logo = logo;
+    });
+  }
+
+  /** Owner only. Defaults to inspecting all T3 connections in this workspace. */
+  t3(request: T3Request = { operation: "status" }, signal?: AbortSignal) {
+    return this.#client.t3(this.id, request, signal);
+  }
+
+  /** Read local channel messages without advancing your read marker. */
+  messages(board: string, query: MessageQuery = {}) {
+    return this.#client.command({
+      ...query,
+      action: "messages",
+      workspace: this.id,
+      board,
+    });
+  }
+
+  /** Write a local discussion change as the signed-in user. */
+  discussion(request: DiscussionRequest) {
+    return this.#client.command({ action: "discussion", workspace: this.id, request });
+  }
+
+  /** Post a message or reply. This does not enqueue an agent task. */
+  async post(board: string, text: string, options: PostOptions = {}) {
+    const { message } = await this.discussion({
+      ...options,
+      operation: "post",
+      board,
+      text,
+    });
+    if (!message) throw new FactoryError("Missing posted message.");
+    return message;
+  }
+
+  /** All actionable channel tasks, including boards you do not follow. */
+  channels() {
+    return this.#client.command({ action: "channels", workspace: this.id });
+  }
+
+  #channelRevision(task: Revision) {
+    if (task.workspace !== this.id)
+      throw new FactoryError("The task belongs to another workspace.");
+    return revision(task);
+  }
+
+  /** Take an available task. Use the returned version for the next decision. */
+  async pick(task: Revision) {
+    return this.#client.command({ action: "pick", ...this.#channelRevision(task) });
+  }
+
+  /** Return this revision to the available queue. */
+  async release(task: Revision) {
+    return this.#client.command({ action: "release", ...this.#channelRevision(task) });
+  }
+
+  /** Assign to an eligible workspace member by ID. Requires admin access. */
+  async assign(task: Revision, user: string) {
+    return this.#client.command({ action: "assign", ...this.#channelRevision(task), user });
+  }
+
+  /** Pending approvals and pre-upgrade answers for the signed-in account. */
+  reviews(user?: string) {
+    return this.#client.command({ action: "reviews", workspace: this.id, user });
+  }
+
+  /** Owners and admins can also subscribe a workspace member by user ID. */
+  subscribe(board: string, user?: string) {
+    return this.#client.command({
+      action: "subscribe",
+      workspace: this.id,
+      board,
+      user,
+    });
+  }
+
+  /** Stop following a board without changing tasks or review requirements. */
+  unsubscribe(board: string, user?: string) {
+    return this.#client.command({
+      action: "unsubscribe",
+      workspace: this.id,
+      board,
+      user,
+    });
+  }
+
+  members() {
+    return this.#client.command({ action: "members", workspace: this.id });
+  }
+
+  /** Returns a sensitive, one-time token. No email is sent. */
+  invite(email: string, role: WorkspaceRole) {
+    return this.#client.command({
+      action: "invite",
+      workspace: this.id,
+      email,
+      role,
+    });
+  }
+
+  revoke(inviteId: string) {
+    return this.#client.command({
+      action: "revoke",
+      workspace: this.id,
+      id: inviteId,
+    });
+  }
+
+  setRole(userId: string, role: WorkspaceRole) {
+    return this.#client.command({
+      action: "set_role",
+      workspace: this.id,
+      id: userId,
+      role,
+    });
+  }
+
+  removeMember(userId: string) {
+    return this.#client.command({
+      action: "remove_member",
+      workspace: this.id,
+      id: userId,
+    });
+  }
+
+  async createBoard(board: Board) {
+    const workspace = await this.#edit((w) => (w.boards ??= []).push(board));
+    return find(workspace.boards, board.id, "board");
+  }
+
+  /** Apply a review requirement to future arrivals on this channel. */
+  async setBoardReview(boardId: string, review: boolean) {
+    if (typeof review !== "boolean")
+      throw new FactoryError("Set review to true or false.");
+    const workspace = await this.#edit((w) => {
+      const board = find(w.boards ?? [], boardId, "board");
+      if (review) board.review = true;
+      else delete board.review;
+    });
+    return find(workspace.boards, boardId, "board");
+  }
+
+  async createFactory(factory: FactoryInput) {
+    const workspace = await this.#edit((w) =>
+      (w.factories ??= []).push(factory),
+    );
+    return find(workspace.factories, factory.id, "factory");
+  }
+
+  /** All readable canvas pins, including resolved ones and pins whose target was removed. */
+  async comments(factoryId: string): Promise<CanvasComment[]> {
+    const { config } = await this.#client.state();
+    const ws = find(config.workspaces, this.id, "workspace");
+    const { layout } = find(ws.factories, factoryId, "factory");
+    return record(layout) && Array.isArray(layout.comments)
+      ? layout.comments.filter(validComment).map(displayComment)
+      : [];
+  }
+
+  /** Add a free pin or an offset relative to an existing canvas node. */
+  addComment(factoryId: string, input: CanvasCommentInput) {
+    return this.#changeComment(factoryId, { operation: "add", input });
+  }
+
+  /** Append to an existing thread, preserving the opening comment. */
+  replyComment(factoryId: string, id: string, input: CanvasReplyInput) {
+    return this.#changeComment(factoryId, { operation: "reply", id, input });
+  }
+
+  /** Change the text of the opening comment or one reply. */
+  editComment(factoryId: string, id: string, text: string, replyId?: string) {
+    return this.#changeComment(factoryId, {
+      operation: "edit",
+      id,
+      text,
+      replyId,
+    });
+  }
+
+  /** Move a whole thread. To detach from a node, pass target: null. */
+  moveComment(factoryId: string, id: string, position: CanvasCommentPosition) {
+    return this.#changeComment(factoryId, { operation: "move", id, position });
+  }
+
+  resolveComment(factoryId: string, id: string) {
+    return this.#changeComment(factoryId, { operation: "resolve", id });
+  }
+
+  reopenComment(factoryId: string, id: string) {
+    return this.#changeComment(factoryId, { operation: "reopen", id });
+  }
+
+  /** Remove a pin and return its prior contents. */
+  deleteComment(factoryId: string, id: string) {
+    return this.#changeComment(factoryId, { operation: "delete", id });
+  }
+
+  async #changeComment(factoryId: string, change: CommentChange) {
+    let result: CanvasComment;
+    await this.#edit((ws) => {
+      const factory = find(ws.factories ?? [], factoryId, "factory");
+      const layout = (factory.layout ??= {});
+      if (!record(layout)) throw new FactoryError("Expected a layout object.");
+      if (layout.comments === undefined) layout.comments = [];
+      if (!Array.isArray(layout.comments))
+        throw new FactoryError("Expected a comments array.");
+      const items: unknown[] = layout.comments;
+      if (change.operation === "add") {
+        const {
+          id = "comment-" + crypto.randomUUID(),
+          text,
+          x = 0,
+          y = 0,
+          author = "SDK",
+          target,
+        } = change.input;
+        const value = {
+          id,
+          text,
+          x,
+          y,
+          author,
+          created: Math.floor(Date.now() / 1000),
+          resolved: false,
+          ...(target === undefined ? {} : { target }),
+        };
+        if (!validComment(value))
+          throw new FactoryError(
+            "Check the comment ID, text (1–4000 characters), author (up to 128 characters) and coordinates.",
+          );
+        if (items.some((item) => record(item) && item.id === id))
+          throw new FactoryError("Choose an unused comment ID.");
+        if (target !== undefined && !commentTargetExists(ws, factory, target))
+          throw new FactoryError(
+            "Choose an existing board, agent or annotation on this canvas.",
+          );
+        items.push(value);
+        result = displayComment(value);
+        return;
+      }
+      const matches = items.filter(
+        (item) => record(item) && item.id === change.id,
+      );
+      if (!matches.length) throw new FactoryError("Unknown comment ID.");
+      const [item] = matches;
+      if (matches.length !== 1 || !validComment(item))
+        throw new FactoryError(
+          "This comment ID is ambiguous or malformed. Check the layout.",
+        );
+      switch (change.operation) {
+        case "delete":
+          items.splice(items.indexOf(item), 1);
+          break;
+        case "resolve":
+        case "reopen":
+          item.resolved = change.operation === "resolve";
+          break;
+        case "reply": {
+          if (item.resolved)
+            throw new FactoryError("Reopen the comment before replying.");
+          const {
+            id = "reply-" + crypto.randomUUID(),
+            text,
+            author = "SDK",
+          } = change.input;
+          const reply = {
+            id,
+            text,
+            author,
+            created: Math.floor(Date.now() / 1000),
+          };
+          if (!validReply(reply))
+            throw new FactoryError(
+              "Check the reply ID, text (1–4000 characters) and author (up to 128 characters).",
+            );
+          if (item.replies === undefined) item.replies = [];
+          if (!Array.isArray(item.replies))
+            throw new FactoryError("Expected a replies array.");
+          if (item.replies.some((r) => record(r) && r.id === id))
+            throw new FactoryError("Choose an unused reply ID.");
+          item.replies.push(reply);
+          break;
+        }
+        case "edit": {
+          if (!validText(change.text))
+            throw new FactoryError("Use 1–4000 characters of comment text.");
+          if (change.replyId === undefined) item.text = change.text;
+          else {
+            if (item.resolved)
+              throw new FactoryError("Reopen the comment before editing a reply.");
+            const matches = Array.isArray(item.replies)
+              ? item.replies.filter((r) => record(r) && r.id === change.replyId)
+              : [];
+            if (matches.length !== 1 || !validReply(matches[0]))
+              throw new FactoryError(
+                "Choose a unique, valid reply ID in this thread.",
+              );
+            matches[0].text = change.text;
+          }
+          break;
+        }
+        case "move": {
+          const { x, y, target } = change.position;
+          if (!Number.isFinite(x) || !Number.isFinite(y))
+            throw new FactoryError(
+              "Use finite numbers for both comment coordinates.",
+            );
+          if (target === null) delete item.target;
+          else if (target !== undefined) {
+            if (
+              typeof target !== "string" ||
+              !commentTargetExists(ws, factory, target)
+            )
+              throw new FactoryError(
+                "Choose an existing board, agent or annotation on this canvas.",
+              );
+            item.target = target;
+          }
+          item.x = x;
+          item.y = y;
+          break;
+        }
+      }
+      result = displayComment(item);
+    });
+    return result!;
+  }
+
+  /** Insert or update one image by ID, or remove it with null. */
+  setImage(factoryId: string, id: string, image: Omit<CanvasImage, "id"> | null) {
+    return this.#edit((workspace) => {
+      const factory = find(workspace.factories ?? [], factoryId, "factory");
+      const layout = (factory.layout ??= {});
+      if (typeof layout !== "object" || Array.isArray(layout))
+        throw new FactoryError("Expected a layout object.");
+      const value = layout as { annotations?: unknown[] };
+      const items = (value.annotations ??= []);
+      if (!Array.isArray(items)) throw new FactoryError("Expected an annotations array.");
+      const index = items.findIndex((item) =>
+        !!item && typeof item === "object" && "id" in item && item.id === id
+      );
+      if (index >= 0 && (items[index] as {type?:unknown}).type !== "image")
+        throw new FactoryError("The annotation ID is already in use.");
+      if (image === null) {
+        if (index < 0) throw new FactoryError("Unknown image.");
+        items.splice(index, 1);
+      } else {
+        const next = { ...image, type: "image", id };
+        if (index < 0) items.push(next);
+        else items[index] = next;
+      }
+    });
+  }
+
+  /** Update one agent's appearance. Pass null to restore mint Gable. */
+  setAgentAvatar(
+    factoryId: string,
+    agentId: string,
+    avatar: AgentAvatar | null,
+  ) {
+    return this.#edit((w) => {
+      const factory = find(w.factories ?? [], factoryId, "factory");
+      find(factory.agents ?? [], agentId, "agent");
+      writeAvatar(factory, agentId, avatar);
+    });
+  }
+
+  async createAgent(
+    factoryId: string,
+    agent: AgentInput,
+    avatar?: AgentAvatar,
+  ) {
+    const workspace = await this.#edit((w) => {
+      const factory = find(w.factories ?? [], factoryId, "factory");
+      writeAvatar(
+        factory,
+        agent.id,
+        avatar ?? suggestAgentAvatar(w.id, factory, agent.id),
+      );
+      (factory.agents ??= []).push(agent);
+    });
+    const factory = find(workspace.factories, factoryId, "factory");
+    return find(factory.agents, agent.id, "agent");
+  }
+
+  async tasks(board?: string): Promise<Task[]> {
+    const { tasks, config } = await this.#client.state();
+    find(config.workspaces, this.id, "workspace");
+    return tasks.filter(
+      (task) =>
+        task.workspace === this.id &&
+        (board === undefined || task.board === board),
+    );
+  }
+
+  enqueue(board: string, input: string, options: Submission = {}) {
+    return this.#client.command(
+      {
+        action: "enqueue",
+        workspace: this.id,
+        board,
+        input,
+        key: options.key,
+      },
+      options.signal,
+    );
+  }
+
+  run(agent: string, input: string, options: Submission = {}) {
+    return this.#client.command(
+      {
+        action: "run",
+        workspace: this.id,
+        agent,
+        input,
+        key: options.key,
+      },
+      options.signal,
+    );
+  }
+
+  async simulate(agent: string, input: string) {
+    return (
+      await this.#client.command({
+        action: "simulate",
+        workspace: this.id,
+        agent,
+        input,
+      })
+    ).output;
+  }
+
+  /** Inspect a workspace on the server without starting any work. */
+  doctor(signal?: AbortSignal) {
+    return this.#client.command(
+      { action: "doctor", workspace: this.id },
+      signal,
+    );
+  }
+
+  pause() {
+    return this.#client.command({ action: "pause", workspace: this.id });
+  }
+
+  resume() {
+    return this.#client.command({ action: "resume", workspace: this.id });
+  }
+}

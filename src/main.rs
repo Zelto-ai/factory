@@ -1,6 +1,9 @@
-mod engine;
+mod cli;
+mod editor;
 mod git;
-mod session;
+mod mcp;
+mod server;
+use factory::{engine, session};
 
 use axum::{
     Json, Router,
@@ -186,6 +189,15 @@ async fn local_only(req: axum::extract::Request, next: Next) -> Response {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let result = cli::run().await;
+    if let Err(error) = result {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+async fn legacy() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:4141").await?;
     if !Path::new(FILE).exists() {
         return Err("Start Factory from a directory containing factory.json.".into());
@@ -224,7 +236,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "image/svg+xml")],
-                    include_str!("../assets/icon.svg"),
+                    include_str!("../ui/public/assets/app-blue.svg"),
+                )
+            }),
+        )
+        .route(
+            "/factory-light.svg",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml")],
+                    include_str!("../ui/public/assets/factory-light.svg"),
+                )
+            }),
+        )
+        .route(
+            "/factory-dark.svg",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml")],
+                    include_str!("../ui/public/assets/factory-dark.svg"),
                 )
             }),
         )

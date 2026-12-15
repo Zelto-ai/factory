@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build a Factory"
+  short_description: "Create and test headless factories"
+  default_prompt: "Use $build-factory to turn a support workflow into a tested Factory definition."

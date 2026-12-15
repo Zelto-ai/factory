@@ -1,0 +1,178 @@
+.auth-screen {
+  height: 100dvh;
+  overflow-y: auto;
+  padding: 40px 20px;
+  background-color: var(--nav);
+  background-image:
+    linear-gradient(#94caff0a 1px, transparent 1px), linear-gradient(90deg, #94caff0a 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: center;
+}
+.auth-inner {
+  margin: auto;
+  max-width: 416px;
+  width: 100%;
+  padding: clamp(22px, 5vw, 36px);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+}
+.auth-brand {
+  width: 113px;
+  display: block;
+  margin-bottom: 32px;
+}
+.auth-inner h1 {
+  font-size: 24px;
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+.auth-inner p {
+  margin: 10px 0 0;
+  color: var(--soft);
+  line-height: 1.6;
+}
+.auth-inner .link {
+  font-size: 13px;
+}
+.auth-inner label {
+  display: grid;
+  gap: 7px;
+  margin-top: 18px;
+  font-weight: 550;
+}
+.auth-inner input {
+  min-height: 42px;
+  padding-inline: 12px;
+}
+.auth-inner small {
+  display: block;
+  margin-top: 7px;
+}
+.auth-inner .error {
+  color: var(--red);
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.auth-inner .primary,
+.auth-retry button {
+  margin-top: 24px;
+  min-height: 42px;
+  width: 100%;
+}
+.auth-inner .auth-cancel {
+  margin-top: 10px;
+  color: var(--soft);
+  width: 100%;
+}
+.account-toggle {
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  background: #19465b;
+  color: #a5f7e4;
+  font-weight: 620;
+}
+.account-menu {
+  position: fixed;
+  inset: calc(var(--header) - 3px) 12px auto auto;
+  margin: 0;
+  padding: 14px 8px 8px;
+  width: min(296px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--header) - 12px);
+  overflow-y: auto;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.account-menu strong,
+.account-menu small {
+  display: block;
+  padding: 0 10px;
+}
+.account-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  padding-inline: 10px;
+}
+@media (max-width: 410px) {
+  header:has(.account-toggle) .brand {
+    display: none;
+  }
+}
+
+.viewer-badge {
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1.5;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+span.factory-title {
+  display: flex;
+  min-width: 0;
+}
+
+.account-toggle,
+.account-preview,
+.member-picture,
+.room-face {
+  overflow: hidden;
+  flex: none;
+}
+.account-toggle {
+  height: 30px;
+}
+.account-toggle > .portrait,
+.account-preview > .portrait,
+.member-picture > .portrait,
+.room-face > .portrait {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: block;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.account-preview,
+.member-picture {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: #19465b;
+  color: #a5f7e4;
+  font-weight: 620;
+  border-radius: 50%;
+}
+.account-heading {
+  display: flex;
+  align-items: center;
+  padding: 0 10px 12px;
+}
+.account-heading > div {
+  min-width: 0;
+}
+.account-preview {
+  width: 56px;
+  height: 56px;
+  font-size: 21px;
+}
+.account-menu small {
+  line-height: 1.45;
+}
+.account-menu .profile-error {
+  color: var(--red);
+}
+.profile-save {
+  display: flex;
+  gap: 8px;
+  padding: 10px 8px 4px;
+}
+.account-menu .profile-save button {
+  justify-content: center;
+  flex: 1;
+}

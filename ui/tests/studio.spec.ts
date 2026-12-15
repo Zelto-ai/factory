@@ -1730,6 +1730,7 @@ test('running task shows the captured T3 target, elapsed time and thread search 
     json.tasks = [
       {
         id: 'task-42',
+        t3Thread: { environmentId: 'mac', threadId: 'mcp:launch:abc' },
         workspace: workspace.id,
         agent: agent.id,
         factory: factory.id,
@@ -1784,6 +1785,7 @@ test('running task shows the captured T3 target, elapsed time and thread search 
   const details = p.getByRole('region', { name: 'Run details' })
   await expect(details).toContainText('Claude Opus 5.5')
   await expect(details).toContainText('Studio Mac')
+  await expect(details.getByRole('link')).toHaveAttribute('href', 't3-thread://v2/mac/mcp:launch:abc')
   await expect(details).toContainText('Factory writer · task-42 · 1')
   await expect(details.locator('time')).toContainText('1m')
   await expect(button(p, 'Copy thread title')).toBeVisible()

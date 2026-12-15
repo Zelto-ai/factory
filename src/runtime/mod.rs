@@ -99,6 +99,15 @@ pub trait BoardProvider: Send + Sync {
     fn paused(&self) -> Result<Vec<String>>;
     fn set_paused(&self, workspace: &str, paused: bool) -> Result<()>;
     fn claim(&self, config: &Config) -> Result<Option<Task>>;
+    /// A provider with persistent leases can also reclaim an expired worker
+    /// when its previous execution can be observed without starting it again.
+    fn claim_or_resume(
+        &self,
+        config: &Config,
+        _can_resume: &dyn Fn(&Task) -> bool,
+    ) -> Result<Option<Task>> {
+        self.claim(config)
+    }
     /// Extend only a live claim held by this attempt. Never revive an expired worker.
     fn renew(&self, task: &Task) -> Result<()>;
     fn settle(&self, task: Task) -> Result<Task>;
@@ -184,6 +193,17 @@ impl Task {
             Status::Running,
             format!("{} · attempt {}", self.agent, self.attempt),
         );
+    }
+
+    // A new attempt always passes through Queued. Consecutive Running
+    // transitions mean a new lease on the existing remote execution.
+    pub(crate) fn reconnecting_to_t3(&self) -> bool {
+        matches!(self.history.as_slice(), [.., previous, last]
+            if previous.status == Status::Running && last.status == Status::Running)
+            && self
+                .snapshot
+                .as_ref()
+                .is_some_and(|a| a.provider == "t3-connect")
     }
 
     fn fail(&mut self, error: String) {
@@ -439,7 +459,12 @@ impl Runtime {
     /// Process at most one claim. Agent failures become durable task history,
     /// while storage failures propagate to the worker loop.
     pub async fn tick(&self, config: &Config, sessions: &Sessions) -> Result<bool> {
-        let Some(mut task) = self.boards.claim(config)? else {
+        let Some(mut task) = self.boards.claim_or_resume(config, &|task| {
+            self.project
+                .as_deref()
+                .is_some_and(|project| crate::service::t3::has_receipt(project, task))
+        })?
+        else {
             return Ok(false);
         };
         if task.worker()?.provider == "manual" {

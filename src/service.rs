@@ -407,9 +407,13 @@ impl Service {
         tasks.retain(|task| cfg.workspace(&task.workspace).is_ok());
         let mut paused = self.runtime.paused()?;
         paused.retain(|id| cfg.workspace(id).is_ok());
-        Ok(
-            json!({"config":cfg,"providers":providers,"schedules":schedules,"tasks":tasks,"paused":paused}),
-        )
+        let mut body = json!({"config":cfg,"providers":providers,"schedules":schedules,"tasks":tasks,"paused":paused});
+        for (row, task) in body["tasks"].as_array_mut().unwrap().iter_mut().zip(&tasks) {
+            if let Some(target) = t3::thread_target(&self.path, task) {
+                row["t3Thread"] = target;
+            }
+        }
+        Ok(body)
     }
 
     pub fn execute(&self, action: Action) -> Result<Value, String> {

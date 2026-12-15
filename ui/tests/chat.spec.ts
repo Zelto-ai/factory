@@ -6,9 +6,16 @@ import { resolve, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const binary = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
-const test = base.extend<{ claude: boolean; home: { page: Page; cwd: string; url: string } }>({
+const test = base.extend<{
+  openRouter: boolean
+  agentCli: readonly [string, string] | null
+  claude: boolean
+  home: { page: Page; cwd: string; url: string }
+}>({
   claude: false,
-  home: async ({ page, claude }, use, info) => {
+  agentCli: null,
+  openRouter: false,
+  home: async ({ page, claude, agentCli, openRouter }, use, info) => {
     const cwd = info.outputPath('chat')
     mkdirSync(cwd, { recursive: true })
     // Only fixture executables can be resolved. No user login or network.
@@ -16,6 +23,7 @@ const test = base.extend<{ claude: boolean; home: { page: Page; cwd: string; url
     writeFileSync(
       join(cwd, 'codex'),
       `#!${process.execPath}
+    if(process.env.OPENROUTER_API_KEY) process.exit(1)
     if(process.argv[2]==='debug'){
       console.log(JSON.stringify({models:[
         {slug:'gpt-6.2-sol',display_name:'GPT-6.2-Sol',visibility:'list',default_reasoning_level:'low',supported_reasoning_levels:[{effort:'low'},{effort:'high'}]},
@@ -79,6 +87,21 @@ if (args[0] === 'auth') {
 }`,
         { mode: 0o700 },
       )
+    }
+    if (openRouter)
+      Object.assign(env, {
+        FACTORY_OPENROUTER: '1',
+        OPENROUTER_API_KEY: 'fixture-only-never-send',
+        FACTORY_OPENROUTER_MODELS: 'openrouter/auto,example/test',
+      })
+    if (agentCli) {
+      const [name, program] = agentCli
+      installAgent(cwd, name, program)
+      Object.assign(env, {
+        ['FACTORY_' + name.toUpperCase()]: '1',
+        FACTORY_ORCA_WORKTREE: cwd,
+        FACTORY_HOOK_TEST: 'private',
+      })
     }
     execFileSync(binary, ['init'], { cwd, env })
     const child = spawn(binary, ['serve', '--local-no-auth', '--port', '0'], { cwd, env })
@@ -597,4 +620,239 @@ test('canvas chat on mobile can apply an edit without a second confirmation', as
   await expect(p.getByText('Changes applied', { exact: true })).toBeVisible()
   await expect(p.getByTestId('rf__node-agent:writer')).toContainText('Story editor')
   expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})
+
+const cliAgents = [
+  ['Orca', process.platform === 'linux' ? 'orca-ide' : 'orca'],
+  ['Antigravity', 'agy'],
+  ['Cursor', 'cursor-agent'],
+  ['Hermes', 'hermes'],
+  ['Grok', 'grok'],
+] as const
+
+// Each CLI gets only the fixture directory in PATH. Match the vendor wire
+// formats, including separate Orca receipts and Antigravity's streamed result.
+function installAgent(cwd: string, name: string, binary: string) {
+  writeFileSync(
+    join(cwd, binary),
+    `#!${process.execPath}
+const args = process.argv.slice(2)
+const fs = process.getBuiltinModule('fs')
+const assert = process.getBuiltinModule('assert/strict')
+const print = data => console.log(JSON.stringify(data))
+const name = '${name}'
+assert.equal(process.env.FACTORY_HOOK_TEST, undefined)
+assert.equal(process.env.FACTORY_PASSWORD, undefined)
+assert.notEqual(process.cwd(), process.env.HOME)
+assert(!args.some(x => ['--yolo','--force','--trust','--dangerously-skip-permissions'].includes(x)))
+if (args.includes('--help')) {
+  console.log('Grok --single --no-auto-update --no-memory --no-subagents --disable-web-search --model --max-turns --disallowed-tools Cursor --mode --print --input-format --output-format --sandbox --safe-mode --toolsets --cli --query-file --quiet')
+  process.exit(0)
+}
+let text = fs.readFileSync(0,'utf8')
+const session = 'a7a79bf9-57fd-43c7-941f-0a51eee81ee7'
+const address = 'orca_session_id:' + session
+if(name === 'Orca'){
+  assert.equal(args[0], 'agent')
+  assert.equal(args.at(-1), '--json')
+  const reply = result => {print({result});process.exit(0)}
+  if(args[1] === 'installed') reply({agents:[{id:'writer'},{id:'--bad'}]})
+  if(args[1] === 'launch') {
+    assert.equal(args[3], 'writer')
+    assert.equal(args[5], 'path:' + fs.realpathSync(process.env.HOME))
+    reply({outcome:{kind:'structured',sessionId:session}})
+  }
+  if(args[1] === 'send') {
+    assert.equal(args[2],address)
+    fs.writeFileSync('input.txt',args[3])
+    reply({status:'accepted',receipt:{kind:'chat',orcaSessionId:session,requestId:'req-1'}})
+  }
+  if(args[1] === 'wait'){
+    assert.equal(args[2],'req-1')
+    reply({requestId:'req-1',status:'done',outcome:'success',turn:'own'})
+  }
+  assert.equal(args[1],'read')
+  assert.equal(args[2],address)
+  text=fs.readFileSync('input.txt','utf8')
+} else if(name === 'Grok'){
+  assert.deepEqual(args.slice(0,-1),['--no-auto-update','--sandbox','read-only','--no-memory','--no-subagents','--disable-web-search','--max-turns','1','--disallowed-tools','Bash,Edit,Read,Grep,MCPTool,WebFetch,WebSearch','--output-format','plain','--single'])
+  text=args.at(-1)
+} else if(name === 'Cursor'){
+  assert.deepEqual(args.slice(0,-1),['--print','--mode','ask','--sandbox','enabled','--output-format','json','--'])
+  text=args.at(-1)
+} else if(name === 'Antigravity'){
+  assert.deepEqual(args,['--sandbox','--input-format','stream-json','--output-format','stream-json'])
+  text=JSON.parse(text).message.content
+} else {
+  assert.deepEqual(args,['chat','--cli','--safe-mode','--toolsets','none','--quiet','--query-file','-'])
+}
+const task = text.startsWith('You are one workflow step.')
+assert(text.includes(task ? 'Plan an episode' : 'Build a podcast'))
+const answer=task ? name+' draft' : JSON.stringify({answer:name+' ready.',changes:[
+  {op:'add_factory',id:'podcast',name:'Podcast'},
+  {op:'add_board',id:'episodes',name:'Episodes',review:true},
+  {op:'add_agent',factory:'podcast',id:'producer',name:'Producer',instructions:'Outline {{input}}',outputs:['episodes']}
+]})
+if(name === 'Orca') print({result:{orcaSessionId:session,kind:'chat',state:'done',limited:false,entries:[
+  {kind:'message',role:'user',text:text.trim()},{kind:'message',role:'assistant',text:answer}
+]}})
+if(name === 'Cursor') print({type:'result',subtype:'success',is_error:false,result:answer})
+if(name === 'Antigravity'){
+  print({event:'init'})
+  print({event:'step_update',step_update:{text_delta:'do not display'}})
+  print({event:'result',result:{status:'SUCCESS',response:answer}})
+}
+if(name === 'Hermes' || name === 'Grok') console.log(answer)
+`,
+    { mode: 0o700 },
+  )
+}
+
+for (const [name, program] of cliAgents) {
+  test.describe(name, () => {
+    test.use({ agentCli: [name, program] })
+    test('sends an owner chat and runs a separately authorized canvas task', async ({
+      home: { page: p, url },
+    }) => {
+      const trigger = p.getByRole('button', { name: /Choose model/ })
+      await trigger.click()
+      const icon = '/assets/client-' + name.toLowerCase() + '.png'
+      const managed = ['Cursor', 'Orca', 'Hermes'].includes(name)
+      const provider = name.toLowerCase()
+      const sendDirect = () =>
+        p.request.post(url + '/api/v1/command', {
+          data: {
+            action: 'chat',
+            workspace: 'studio',
+            request: {
+              operation: 'send',
+              provider,
+              model: name === 'Orca' ? 'writer' : 'default',
+              text: 'Build a podcast',
+            },
+          },
+        })
+      if (managed) {
+        await expect(button(p, name)).toHaveCount(0)
+        await p.getByRole('combobox', { name: 'Search models' }).fill(name)
+        await expect(p.getByText('No matching models')).toBeVisible()
+        await button(p, 'Close model picker').click()
+        expect((await sendDirect()).status()).toBe(400)
+        await button(p, 'Settings').click()
+        await button(p, name).click()
+        await button(p, 'Connect ' + name).click()
+        await expect(p.getByText('Connected', { exact: true })).toBeVisible()
+        await p.reload()
+        await expect(p.getByText('Connected', { exact: true })).toBeVisible()
+        await button(p, 'Refresh').click()
+        await button(p, 'Chat').click()
+        await trigger.click()
+      }
+      const tabIcon = button(p, name).locator('img')
+      await expect(tabIcon).toHaveAttribute('src', icon)
+      await expect
+        .poll(() => tabIcon.evaluate((img: HTMLImageElement) => img.naturalWidth))
+        .toBeGreaterThan(0)
+      await button(p, name).click()
+      if (managed) await expect(p.getByText('Workspace connection')).toBeVisible()
+      await p.getByRole('dialog').getByRole('option').click()
+      await send(p, 'Build a podcast')
+      await expect(trigger.locator('img')).toHaveAttribute('src', icon)
+      await expect(p.getByText(name + ' ready.', { exact: true })).toBeVisible()
+      await button(p, 'Approve').click()
+      await button(p, 'Open canvas').click()
+      const producer = p.getByTestId('rf__node-agent:producer')
+      await producer.click()
+      await p.getByLabel('Provider').selectOption('factory-' + name.toLowerCase())
+      if (managed) await expect(button(p, name + ' connection settings')).toBeVisible()
+      await expect(p.locator('.provider-field img')).toHaveAttribute('src', icon)
+      if (name === 'Orca') await p.getByLabel('Orca agent').selectOption('writer')
+      await p.getByRole('switch', { name: 'Agent enabled' }).click()
+      await button(p, 'Save agent').click()
+      await expect(button(p, 'Run once')).toBeDisabled()
+      await expect(producer.getByRole('img', { name, exact: true })).toHaveAttribute('src', icon)
+      await button(p, 'Authorize ' + name + ' for new tasks').click()
+      await button(p, 'Run once').click()
+      await p.getByPlaceholder('What needs to happen?').fill('Plan an episode')
+      await button(p, 'Run once').click()
+      await button(p, /Episodes.*Needs review/).click({ timeout: 12000 })
+      await expect(p.getByLabel('Review draft')).toHaveValue(name + ' draft', { timeout: 12000 })
+      await producer.click()
+      await button(p, 'Revoke access').click()
+      await expect(button(p, 'Run once')).toBeDisabled()
+      const rejected = await p.request.post(url + '/api/v1/command', {
+        data: {
+          action: 'chat',
+          workspace: 'studio',
+          request: {
+            operation: 'send',
+            provider: name.toLowerCase(),
+            model: '--bad',
+            text: 'unlisted model',
+          },
+        },
+      })
+      expect(rejected.status()).toBe(400)
+      if (managed) {
+        await button(p, name + ' connection settings').click()
+        p.once('dialog', (d) => d.accept())
+        await button(p, 'Disconnect').click()
+        await expect(p.getByText('Disconnected', { exact: true })).toBeVisible()
+        expect((await sendDirect()).status()).toBe(400)
+        await button(p, 'Chat').click()
+        await p.getByRole('navigation', { name: 'Chat history' }).getByText('Build a podcast').click()
+        await expect(trigger).toBeDisabled()
+        await expect(button(p, name + ' connection settings')).toBeVisible()
+        await button(p, 'New chat').click()
+        await trigger.click()
+        await expect(button(p, name)).toHaveCount(0)
+      }
+    })
+  })
+}
+
+test.describe('OpenRouter', () => {
+  test.use({ openRouter: true })
+  test('lists only host-approved models, keeps the key private and authorizes the saved model', async ({
+    home: { page: p, url },
+  }) => {
+    const api = (request: object) =>
+      p.request.post(url + '/api/v1/command', {
+        data: { action: 'chat', workspace: 'studio', request },
+      })
+    const catalog = await (await api({ operation: 'providers' })).json()
+    expect(JSON.stringify(catalog)).not.toContain('fixture-only-never-send')
+    expect(catalog.providers).toContainEqual(
+      expect.objectContaining({
+        id: 'openrouter',
+        available: true,
+        models: ['openrouter/auto', 'example/test'],
+      }),
+    )
+    const trigger = p.getByRole('button', { name: /Choose model/ })
+    await trigger.click()
+    await button(p, 'OpenRouter').click()
+    await p.getByRole('option', { name: 'example/test' }).click()
+    await expect(trigger.locator('img')).toHaveAttribute('src', '/assets/client-openrouter.png')
+    await expect(trigger).toContainText('example/test')
+    const rejected = await api({
+      operation: 'send',
+      provider: 'openrouter',
+      model: 'example/other',
+      text: 'not allowed',
+    })
+    expect(rejected.status()).toBe(400)
+    await button(p, 'Factories').first().click()
+    const writer = p.getByTestId('rf__node-agent:writer')
+    await writer.click()
+    await p.getByLabel('Provider', { exact: true }).selectOption('factory-openrouter')
+    await p.getByLabel('Model', { exact: true }).selectOption('example/test')
+    await button(p, 'Save agent').click()
+    await expect(writer.getByRole('img', { name: 'OpenRouter' })).toBeVisible()
+    await expect(button(p, 'Run once')).toBeDisabled()
+    await button(p, 'Authorize OpenRouter for new tasks').click()
+    await expect(button(p, 'Run once')).toBeEnabled()
+    await button(p, 'Revoke access').click()
+    await expect(button(p, 'Run once')).toBeDisabled()
+  })
 })

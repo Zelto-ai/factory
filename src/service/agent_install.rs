@@ -147,6 +147,7 @@ impl Setup<'_> {
     fn command(&self, program: &str) -> Command {
         let mut cmd = Command::new(program);
         cmd.current_dir(self.cwd)
+            .env_remove("OPENROUTER_API_KEY")
             .kill_on_drop(true)
             .stdin(Stdio::null())
             .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")

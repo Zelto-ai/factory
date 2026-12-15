@@ -1,3 +1,4 @@
+import { isConnection } from './providers'
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
@@ -37,6 +38,9 @@ const captions: Partial<Record<NonNullable<Selection['page']>, string>> = {
   members: 'Settings',
   definition: 'Settings',
   t3: 'Settings',
+  cursor: 'Settings',
+  orca: 'Settings',
+  hermes: 'Settings',
 }
 const shortcuts: Record<string, Tool> = {
   v: 'select',
@@ -68,6 +72,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     selection.page === 'settings' ||
     selection.page === 'members' ||
     selection.page === 'definition' ||
+    isConnection(selection.page) ||
     selection.page === 't3'
       ? selection.page
       : undefined

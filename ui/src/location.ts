@@ -1,3 +1,4 @@
+import { connectionIds, isConnection } from './providers'
 import { statusText, type Config } from './api'
 import type { ActivityFilter, Selection } from './editor'
 
@@ -23,6 +24,7 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
     page === 'doctor' ||
     page === 'members' ||
     page === 'definition' ||
+    isConnection(page) ||
     page === 't3' ||
     page === 'settings'
   )
@@ -50,9 +52,17 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
 export function selectionHash(selection: Selection) {
   const params = new URLSearchParams({ workspace: selection.workspace })
   if (
-    !['chat', 'channels', 'activity', 'doctor', 'settings', 'members', 'definition', 't3'].includes(
-      selection.page ?? '',
-    ) &&
+    ![
+      'chat',
+      'channels',
+      'activity',
+      'doctor',
+      'settings',
+      'members',
+      'definition',
+      't3',
+      ...connectionIds,
+    ].includes(selection.page ?? '') &&
     selection.factory !== undefined
   )
     params.set('factory', selection.factory)

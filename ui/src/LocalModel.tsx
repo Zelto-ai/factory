@@ -2,12 +2,8 @@ import { useEffect, useState } from 'react'
 import { request, type Agent } from './api'
 import { chat, type ChatProvider } from './chat-api'
 import { useEditor } from './editor'
+import { isConnection, localProviders } from './providers'
 
-export const localProviders: Record<string, string> = {
-  'factory-codex': 'Codex · ChatGPT',
-  'factory-ollama': 'Ollama · Local',
-}
-export const isLocal = (provider: string) => Object.hasOwn(localProviders, provider)
 type Permission = {
   agent: string
   fingerprint: string
@@ -24,22 +20,28 @@ export function LocalModel({
   saved,
   update,
   onAccess,
+  onReady,
   reviewOnly = false,
 }: {
   agent: Agent
   saved: boolean
   update: (patch: Partial<Agent>) => void
   onAccess: (granted: boolean) => void
+  onReady?: (provider?: string) => void
   reviewOnly?: boolean
 }) {
-  const { workspace: base, notify } = useEditor()
+  const { workspace: base, notify, openSettings } = useEditor()
   const workspace = base.id
-  const [host, setHost] = useState<ChatProvider>()
+  const [host, setHost] = useState<ChatProvider | null>()
   const [permission, setPermission] = useState<Permission>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [refresh, reload] = useState(0)
-  const codex = agent.provider === 'factory-codex'
+  const name = localProviders[agent.provider].split(' · ')[0]
+  const providerId = agent.provider.slice('factory-'.length)
+  const connection = isConnection(providerId) ? providerId : undefined
+  const orca = agent.provider === 'factory-orca'
+  const field = orca ? 'Orca agent' : 'Model'
   const active = permission?.triggers.filter((t) => t.enabled) ?? []
   useEffect(() => {
     let current = true
@@ -47,7 +49,7 @@ export function LocalModel({
     setHost(undefined)
     chat(workspace, { operation: 'providers' })
       .then(({ providers }) => {
-        if (current) setHost(providers?.find((p) => 'factory-' + p.id === agent.provider))
+        if (current) setHost(providers?.find((p) => 'factory-' + p.id === agent.provider) ?? null)
       })
       .catch((e) => {
         if (current) setError(e.message)
@@ -81,6 +83,15 @@ export function LocalModel({
     }
   }, [base, workspace, agent.id, agent.provider, agent.model, saved, onAccess, refresh])
 
+  useEffect(() => {
+    onReady?.(
+      host?.available && host.models.includes(agent.model) && 'factory-' + host.id === agent.provider
+        ? agent.provider
+        : undefined,
+    )
+    return () => onReady?.(undefined)
+  }, [host, agent.provider, agent.model, onReady])
+
   async function authorize() {
     if (!saved || !permission || pending) return
     setPending(true)
@@ -113,25 +124,52 @@ export function LocalModel({
     <div className="local-model">
       {!reviewOnly && (
         <>
-          <label>
-            Model
-            <select
-              aria-label="Model"
-              required
-              value={agent.model}
-              onChange={(e) => update({ model: e.target.value })}
-            >
-              {!host?.models.includes(agent.model) && (
-                <option value={agent.model}>{agent.model || 'Select a model'}</option>
-              )}
-              {host?.models.map((m) => (
-                <option key={m} value={m}>
-                  {m === 'default' ? 'Codex default' : m}
-                </option>
-              ))}
-            </select>
-          </label>
-          {!host?.available && <small>{host?.detail ?? 'Checking this host…'}</small>}
+          {connection && <strong>{name}</strong>}
+          {connection && host === null ? (
+            <small>
+              Connect {name} in workspace settings to choose {orca ? 'an agent' : 'a model'}.
+            </small>
+          ) : (
+            <label>
+              {field}
+              <select
+                aria-label={field}
+                required
+                value={agent.model}
+                onChange={(e) => update({ model: e.target.value })}
+              >
+                {!host?.models.includes(agent.model) && (
+                  <option value={agent.model}>
+                    {agent.model || (orca ? 'Select an agent' : 'Select a model')}
+                  </option>
+                )}
+                {host?.models.map((m) => (
+                  <option key={m} value={m}>
+                    {m === 'default' ? name + ' default' : m}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {host?.available && !host.models.includes(agent.model) && agent.model && (
+            <small>This selection is unavailable. Choose a listed {field.toLowerCase()}.</small>
+          )}
+          {(orca || agent.provider === 'factory-openrouter') && host?.available && (
+            <small>{host.detail}</small>
+          )}
+          {!(connection && host === null) && !host?.available && (
+            <small>{host?.detail ?? 'Checking this host…'}</small>
+          )}
+          {connection && (
+            <>
+              <button type="button" className="secondary" onClick={() => reload((n) => n + 1)}>
+                Refresh choices
+              </button>
+              <button type="button" className="link" onClick={() => openSettings(connection)}>
+                {name} connection settings
+              </button>
+            </>
+          )}
         </>
       )}
       {error && (
@@ -139,7 +177,7 @@ export function LocalModel({
           {error}
         </p>
       )}
-      {(error || (host && !host.available)) && (
+      {(error || ((!connection || reviewOnly) && host && !host.available)) && (
         <button type="button" disabled={pending} onClick={() => reload((n) => n + 1)}>
           Check again
         </button>
@@ -157,9 +195,13 @@ export function LocalModel({
               {agent.watches.length
                 ? ' from ' + agent.watches.join(', ') + ' or direct runs'
                 : ' from direct runs'}{' '}
-              {codex
-                ? 'send input to Codex and use this host’s ChatGPT allowance'
-                : 'run on this host with Ollama'}
+              {agent.provider === 'factory-ollama'
+                ? 'run on this host with Ollama'
+                : agent.provider === 'factory-codex'
+                  ? 'send input to Codex and use this host’s ChatGPT allowance'
+                  : agent.provider === 'factory-openrouter'
+                    ? 'send input to OpenRouter and the selected model provider and may spend API credits before review'
+                    : 'send input to ' + name + ' and may use paid credits or tools before review'}
               . Results go to your review channels.
             </small>
             {active.length > 0 && (
@@ -188,7 +230,7 @@ export function LocalModel({
                 disabled={pending || !host?.available || !host.models.includes(agent.model)}
                 onClick={authorize}
               >
-                Authorize {codex ? 'Codex' : 'Ollama'} for new tasks
+                Authorize {name} for new tasks
               </button>
             )}
           </>

@@ -71,6 +71,7 @@ async fn command(
         action,
         Action::Profile { .. }
             | Action::T3 { .. }
+            | Action::AgentConnection { .. }
             | Action::InstallAgent { .. }
             | Action::Listener { .. }
             | Action::BoardSync { .. }

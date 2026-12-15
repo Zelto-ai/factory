@@ -41,7 +41,7 @@ The content starter runs offline with two template agents. You can try the compl
 
 ### Who writes the draft?
 
-Choose an agent on the canvas and look under **Provider**. An unconfigured agent stays disabled until you choose its provider and enable it. With **mock**, Factory inserts the input into a template. To generate a draft with Codex or Ollama, [authorize the agent on the worker machine](docs/local-agents.md). A review on the output channel lets someone decide whether to pass that draft along.
+Choose an agent on the canvas and look under **Provider**. An unconfigured agent stays disabled until you choose its provider and enable it. With **mock**, Factory inserts the input into a template. To use a model, [configure a provider](docs/chat-providers.md) and [authorize the agent on the worker machine](docs/local-agents.md). A review on the output channel lets someone decide whether to pass that draft along.
 
 ## Connect T3 Code
 
@@ -51,7 +51,7 @@ Existing manual agents load disabled and keep their connections. Select a provid
 
 ## Start in Chat
 
-Choose a provider and model in the composer. Use your existing Codex CLI sign-in with ChatGPT, [enable Claude Code on your personal machine](docs/chat-providers.md#use-claude-code-on-your-personal-machine), or [set up a local Ollama model](docs/chat-providers.md#use-ollama-locally). Try “Build a podcast factory with an episode ideas board, an outline writer and a human review step.” Review the proposed changes, request a revision, then choose **Approve** and **Open canvas**. No model is required to edit the canvas directly.
+Choose a provider and model in the composer. [Set up Codex, Claude Code or Ollama](docs/chat-providers.md), [connect Antigravity](docs/chat-providers.md#use-orca-antigravity-cursor-or-hermes), or [enable Grok or OpenRouter](docs/chat-providers.md#use-grok-or-openrouter). Connect [Cursor, Orca or Hermes](docs/chat-providers.md#use-orca-antigravity-cursor-or-hermes) in workspace **Settings** to use them in Chat and on the canvas. Try “Build a podcast factory with an episode ideas board, an outline writer and a human review step.” Review the proposed changes, request a revision, then choose **Approve** and **Open canvas**. No model is required to edit the canvas directly.
 
 [![Chat proposing a podcast factory](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat-proposal.png)](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat.mp4)
 

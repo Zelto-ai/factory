@@ -16,6 +16,8 @@ import type {
   Board,
   BoardRequest,
   ChatRequest,
+  AgentConnectionProvider,
+  AgentConnectionOperation,
   T3Request,
   Command,
   Config,
@@ -358,6 +360,10 @@ export class Factory {
   }
 
   /** Owner only. Inspect or manage one workspace's T3 Connect MCP settings. */
+  agentConnection(workspace: string, provider: AgentConnectionProvider, operation: AgentConnectionOperation = "status", signal?: AbortSignal) {
+    return this.command({ action: "agent_connection", workspace, provider, operation }, signal);
+  }
+
   t3(workspace: string, request: T3Request = { operation: "status" }, signal?: AbortSignal) {
     return this.command({ ...request, action: "t3", workspace }, signal);
   }
@@ -504,6 +510,10 @@ export class WorkspaceClient {
   }
 
   /** Owner only. Defaults to inspecting all T3 connections in this workspace. */
+  agentConnection(provider: AgentConnectionProvider, operation: AgentConnectionOperation = "status", signal?: AbortSignal) {
+    return this.#client.agentConnection(this.id, provider, operation, signal);
+  }
+
   t3(request: T3Request = { operation: "status" }, signal?: AbortSignal) {
     return this.#client.t3(this.id, request, signal);
   }

@@ -1,10 +1,10 @@
 # Let a canvas agent use a model on this host
 
-Connect one or more output boards. On each board open **Reviews** and enable **Require approval**. Save the agent with a model and enable it. Use `factory-codex` with `default` or a supported Codex model, or `factory-ollama` with an installed local model. See [host setup](chat-providers.md). Signing in for chat alone grants no canvas agent access.
+Connect one or more output boards. On each board open **Reviews** and enable **Require approval**. Save the agent with a model and enable it. Use `factory-codex` with `default` or a supported Codex model, or `factory-ollama` with an installed local model. Connect Cursor, Orca or Hermes in workspace **Settings** before saving an agent that uses it. Disconnecting invalidates its grants for future tasks. For `factory-orca`, set `model` to the installed Orca agent ID. For `factory-antigravity`, `factory-cursor`, `factory-hermes` and `factory-grok`, choose `default` or a listed model. For `factory-openrouter`, select an explicit OpenRouter model ID. See [host setup](chat-providers.md#use-orca-antigravity-cursor-or-hermes) and [Grok and OpenRouter](chat-providers.md#use-grok-or-openrouter). Signing in for chat alone grants no canvas agent access.
 
 A workspace owner must review the saved agent and explicitly authorize it on the worker host. Check its instructions, watched boards, upstream agents and triggers first. Anyone who can submit work to an authorized route can cause the model to run. This includes direct requests, board submissions, handoffs from another factory, schedules and webhooks.
 
-**Human approval happens after generation.** Codex may send task content to the provider and consume the host account's subscription allowance before anyone reviews the output. Retries and new submissions can consume more. Revoke access to block future calls. Revocation cannot cancel a call already in progress.
+**Human approval happens after generation.** The selected agent may send task content to its provider, use tools or consume the host account's subscription allowance before anyone reviews the output. Retries and new submissions can consume more. Revoke access to block future calls. Revocation cannot cancel a call already in progress.
 
 ## What happens to queued work?
 
@@ -14,7 +14,7 @@ Only requests submitted after authorization qualify. An older request stays inel
 
 Factory keeps permissions under `$HOME/.config/zelto-factory/` on the worker host. Each file contains a fingerprint and a queue cutoff. It contains no prompts, task bodies or credentials. Run the worker and the service managing permissions as the same OS user.
 
-The permission binds the canonical project path, local queue identity, workspace, factory, agent and upstream route. Changing the model, instructions, wiring, or relevant triggers makes the existing permission ineffective for that configuration. Moving canvas nodes leaves it intact. Moving the project or copying it to another host requires fresh authorization. Revoke before retiring an agent to prevent future reuse of its exact configuration at the same location.
+The permission binds the canonical project path, local queue identity, workspace, factory, agent and upstream route. Changing the model, instructions, wiring, or relevant triggers makes the existing permission ineffective for that configuration. The Orca grant also binds the configured worktree path. Moving canvas nodes leaves it intact. Moving the project or copying it to another host requires fresh authorization. Revoke before retiring an agent to prevent future reuse of its exact configuration at the same location.
 
 ## Try a content workflow
 

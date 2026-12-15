@@ -167,6 +167,7 @@ def check(exe, cwd, env, read_only):
                 assert "factory_send_back" not in names
                 assert "factory_discussion" not in names
                 assert "factory_t3" not in names
+                assert "factory_agent_connection" not in names
                 assert call("messages", workspace="studio", board="inbox")["messages"] == []
                 mutation = {"name": "factory_discussion", "arguments": {"workspace": "studio",
                             "request": {"operation": "post", "board": "inbox", "text": "No write"}}}
@@ -182,7 +183,12 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  13 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 42
+            assert len(tools) == 43
+            agent = call("agent_connection", workspace="studio", provider="cursor", operation="status")
+            assert agent["id"] == "cursor" and not agent["connected"]
+            status = subprocess.check_output([exe, "agent-connection", "cursor", "-w", "studio", "--json"],
+                                             cwd=cwd, env=env)
+            assert json.loads(status) == agent
             assert "factory_send_back" in {tool["name"] for tool in tools}
             disconnected = call("t3", workspace="studio", operation="status")
             assert not disconnected["connected"] and disconnected["environments"] == []

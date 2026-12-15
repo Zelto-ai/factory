@@ -54,6 +54,13 @@ enum Command {
     },
     /// Revoke local model access for future tasks
     RevokeAgent { agent: String },
+    /// Check or manage a workspace connection to a CLI on the Factory host
+    AgentConnection {
+        #[arg(value_enum)]
+        provider: factory::service::agent_connection::Provider,
+        #[arg(value_enum, default_value = "status")]
+        operation: factory::service::ConnectionOperation,
+    },
     /// Manage this workspace's T3 Connect MCP connections and inspect available settings
     T3 {
         #[arg(value_enum, default_value = "status")]
@@ -766,6 +773,36 @@ async fn execute(cli: &Cli) -> Output {
             };
             if let Some(action) = permission {
                 return Ok((Service::execute_at(&cli.config, action)?, String::new()));
+            }
+            if let Command::AgentConnection {
+                provider,
+                operation,
+            } = &cli.command
+            {
+                let value = Service::execute_at(
+                    &cli.config,
+                    Action::AgentConnection {
+                        workspace: ws.id.clone(),
+                        provider: *provider,
+                        operation: *operation,
+                    },
+                )?;
+                let state = if value["connected"] == false {
+                    "disconnected"
+                } else if value["available"] == true {
+                    "connected"
+                } else {
+                    "unavailable"
+                };
+                let mut text = format!(
+                    "{} · {state}\n{}",
+                    value["name"].as_str().unwrap_or_default(),
+                    value["detail"].as_str().unwrap_or_default()
+                );
+                for model in value["models"].as_array().into_iter().flatten() {
+                    text.push_str(&format!("\n  {}", model.as_str().unwrap_or_default()));
+                }
+                return Ok((value, text));
             }
             if let Command::T3 {
                 operation,

@@ -701,6 +701,17 @@ test("chat permissions apply only to the send that requests them", async () => {
   assert.deepEqual(calls.at(-1).body.request, send);
 });
 
+test("workspace agent connections default to status and bind operations to the workspace", async () => {
+  const { client, calls } = fixture(() => ({ connected: false }));
+  const content = client.workspace("content");
+  await content.agentConnection("cursor");
+  assert.deepEqual(calls[0].body, { action: "agent_connection", workspace: "content", provider: "cursor", operation: "status" });
+  for (const operation of ["connect", "refresh", "disconnect"]) {
+    await content.agentConnection("orca", operation);
+    assert.deepEqual(calls.at(-1).body, { action: "agent_connection", workspace: "content", provider: "orca", operation });
+  }
+});
+
 test("T3 Connect operations stay scoped to the selected workspace", async () => {
   const state = { connected: false, environments: [], connections: [] };
   const { client, calls } = fixture(() => state);

@@ -3,6 +3,7 @@ import { request, type Workspace } from './api'
 export type ChatProvider = {
   id: string
   name: string
+  accountLabel?: string
   models: string[]
   catalog?: { id: string; name: string; efforts: string[]; defaultEffort?: string }[]
   available: boolean

@@ -6,12 +6,13 @@ import { resolve, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const binary = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
-const test = base.extend<{ home: { page: Page; cwd: string; url: string } }>({
-  home: async ({ page }, use, info) => {
+const test = base.extend<{ claude: boolean; home: { page: Page; cwd: string; url: string } }>({
+  claude: false,
+  home: async ({ page, claude }, use, info) => {
     const cwd = info.outputPath('chat')
     mkdirSync(cwd, { recursive: true })
     // Only fixture executables can be resolved. No user login or network.
-    const env = { PATH: cwd, HOME: cwd }
+    const env = { PATH: cwd, HOME: cwd, FACTORY_CLAUDE: claude ? '1' : '0' }
     writeFileSync(
       join(cwd, 'codex'),
       `#!${process.execPath}
@@ -43,6 +44,39 @@ const test = base.extend<{ home: { page: Page; cwd: string; url: string } }>({
     }`,
       { mode: 0o700 },
     )
+    if (claude) {
+      writeFileSync(
+        join(cwd, 'claude'),
+        `#!${process.execPath}
+const args = process.argv.slice(2)
+const input = process.getBuiltinModule('fs').readFileSync(0, 'utf8')
+const assert = process.getBuiltinModule('assert/strict')
+const print = data => console.log(JSON.stringify(data))
+if (args[0] === 'auth') {
+  assert.deepEqual(args, ['auth','status','--json'])
+  assert.equal(input, '')
+  print({loggedIn:true, authMethod:'claude.ai', subscriptionType:'max', email:'private@example.invalid'})
+} else {
+  assert.equal(args[0], '-p')
+  for (const flag of ['--safe-mode','--restricted','--no-session-persistence','--strict-mcp-config']) assert(args.includes(flag))
+  assert.equal(args[args.indexOf('--tools')+1], '')
+  if (args.includes('--input-format')) {
+    assert.deepEqual(JSON.parse(input), {type:'control_request',request_id:'factory',request:{subtype:'initialize'}})
+    print({type:'control_response',response:{subtype:'success',request_id:'factory',response:{models:[
+      {value:'default',displayName:'Default (recommended)'},
+      {value:'opus',displayName:'Opus 5.5',supportedEffortLevels:['high','xhigh','ultracode']},
+    ]}}})
+  } else {
+    assert.equal(args[args.indexOf('--model')+1], 'opus')
+    assert.equal(args[args.indexOf('--effort')+1], 'xhigh')
+    assert.equal(args[args.indexOf('--output-format')+1], 'json')
+    assert.equal(JSON.parse(input.trim().split('\\n').at(-1)).request, 'Plan my outline')
+    print({type:'result',subtype:'success',is_error:false,result:JSON.stringify({answer:'Outline ready.',changes:[]})})
+  }
+}`,
+        { mode: 0o700 },
+      )
+    }
     execFileSync(binary, ['init'], { cwd, env })
     const child = spawn(binary, ['serve', '--local-no-auth', '--port', '0'], { cwd, env })
     const closed = once(child, 'exit')
@@ -320,4 +354,36 @@ test('a phone user can inspect the diagram and approve it there', async ({ home:
   await button(p, 'Approve').click()
   await button(p, 'Open canvas').click()
   await expect(p).toHaveURL(/factory=podcast/)
+})
+
+test.describe('Claude Code on a personal machine', () => {
+  test.use({ claude: true })
+  test('shows the local plan, sends selected effort and pins the conversation to Claude Code', async ({
+    home: { page: p },
+  }) => {
+    await p.getByRole('button', { name: /Choose model/ }).click()
+    const tabs = p.getByRole('navigation', { name: 'Providers' }).getByRole('button')
+    await expect(tabs.nth(2)).toHaveAccessibleName('Claude Code')
+    await expect(button(p, 'Claude Code').locator('img')).toHaveAttribute(
+      'src',
+      '/assets/client-claude.png',
+    )
+    await button(p, 'Claude Code').click()
+    await expect(p.getByText('Claude Max', { exact: true })).toBeVisible()
+    await expect(p.getByText(/private@example/)).toHaveCount(0)
+    await p.getByRole('option', { name: 'Opus 5.5' }).click()
+    await button(p, 'Reasoning effort, default').click()
+    await expect(button(p, 'Ultracode')).toHaveCount(0)
+    await button(p, 'Extra high').click()
+    await button(p, 'Close model picker').click()
+    await send(p, 'Plan my outline')
+    await expect(p.getByText('Outline ready.', { exact: true })).toBeVisible()
+    await p.reload()
+    await expect(button(p, 'Reasoning effort, xhigh')).toBeVisible()
+    await button(p, 'Choose model, Opus 5.5').click()
+    await button(p, 'Codex').click()
+    await expect(p.getByText(/This conversation stays with Claude Code/)).toBeVisible()
+    await p.getByRole('combobox', { name: 'Search models' }).fill('gpt')
+    await expect(p.getByRole('dialog').getByRole('option')).toHaveCount(0)
+  })
 })

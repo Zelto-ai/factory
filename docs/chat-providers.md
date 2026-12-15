@@ -17,6 +17,30 @@ When you send a message, Codex sends the prompt and its supplied workspace conte
 
 Each turn uses [non-interactive Codex](https://developers.openai.com/codex/noninteractive/) in a temporary working directory. Factory requests an ephemeral, read-only run, forces ChatGPT authentication and disables user settings, web search, shell tools, apps, plugins, hooks and subagents through CLI flags. It reads only the last assistant message from a completed turn. CLI diagnostics stay off the chat transcript. These controls depend on the installed CLI. Use a trusted host and current binaries. The runner targets CLI 0.177.1 and does not retry without restrictions if a flag is unsupported.
 
+## Use Claude Code on your personal machine
+
+Use this option only when you own the Factory project and run Factory yourself on a private machine. Keep the server on loopback. Never share or forward the port, run this on a shared host, or give other people access to your login.
+
+Install [Claude Code](https://code.claude.com/docs/en/quickstart) and sign in to your own Claude account directly in the CLI. From your Factory project, start the server with the opt-in enabled for this process.
+
+```sh
+claude auth login
+FACTORY_CLAUDE=1 factory serve
+```
+
+Open **Chat**, click the current model and select **Claude Code**. Choose a listed model and, if available, a reasoning level. The picker may show your plan name. Start a new conversation to switch from another provider. Restart Factory without `FACTORY_CLAUDE` to disable Claude Code.
+
+To use the CLI directly, enable the same option for each command. Replace `content` with your workspace ID.
+
+```sh
+FACTORY_CLAUDE=1 factory chat providers -w content --json
+FACTORY_CLAUDE=1 factory chat send -w content --provider claude --model default "Suggest a review step for editorial briefs."
+```
+
+Factory asks the installed CLI for sign-in status and initializes it to discover models and reasoning levels. Initialization can contact Anthropic without sending a chat message. Each submitted message sends your prompt, recent conversation and workspace context to Claude Code under your own account. Usage and plan limits apply. Factory never reads credential files or forwards API keys. Claude Code stays separate from canvas agents, triggers and background workers.
+
+Factory runs the [unmodified CLI](https://code.claude.com/docs/en/cli-reference) in a temporary directory with tools, commands, MCP connectors and session persistence disabled. Managed policies and hooks can still apply. Use a trusted installation. If discovery fails, update Claude Code, check your sign-in and refresh models. Factory requires the isolation flags supported by version 2.1.346 and never retries a turn with weaker settings. Review [Anthropic’s terms for integrations](https://code.claude.com/docs/en/legal-and-compliance) before distributing a setup.
+
 ## Use Ollama locally
 
 Install [Ollama](https://docs.ollama.com/cli) on the host. Start its local server with [cloud features disabled](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features). If you already run the desktop app, configure that server instead of starting a second one.
@@ -37,7 +61,7 @@ The pull downloads model files. Factory itself lists installed models only when 
 
 ## Limits
 
-Provider checks have a four-second timeout. A turn has 150 seconds after its check. The runner accepts up to 256 KiB of prompt text including context and 64 KiB of assistant text. Cancellation stops the local CLI process. A request already sent to a provider may still count toward usage.
+Provider checks have a four-second timeout per command, except Claude Code model discovery, which allows 12 seconds. A turn has 150 seconds after its check. The runner accepts up to 256 KiB of prompt text including context and 64 KiB of assistant text. Cancellation stops the local CLI process. A request already sent to a provider may still count toward usage.
 
 ## Pick a model
 
@@ -45,7 +69,7 @@ Click the model in the composer or press **⌘ Shift M** on macOS or **Ctrl Shif
 
 Factory asks the signed-in Codex CLI for its current model catalog. This check may contact OpenAI. If it fails, Factory tries the bundled offline list and keeps compatibility choices for older clients. A listed model can still be unavailable on your plan. For models that report supported reasoning levels, select the model and open **Reasoning** in the composer. The default leaves effort up to the CLI. Changing providers requires a new conversation.
 
-Use `factory chat providers -w content --json` to inspect the model catalog. To override reasoning, choose an effort listed for that model and add `--effort high` to `factory chat send`. SDK and MCP callers can pass the optional `effort` field on a send request. Each saved turn records the explicit setting. Omit effort for Ollama, the default model, or models without reported reasoning support.
+Use `factory chat providers -w content --json` to inspect the model catalog. To override reasoning, choose an effort listed for that model and add `--effort high` to `factory chat send`. SDK and MCP callers can pass the optional `effort` field on a send request. Each saved turn records the explicit setting. Omit effort for Ollama or any model with no reported reasoning levels.
 
 ## Work with a proposal
 

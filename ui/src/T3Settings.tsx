@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { CheckCircle2, ExternalLink, RefreshCw, Unplug } from 'lucide-react'
+import { CheckCircle2, ExternalLink, RefreshCw, Unplug, Plug, Copy, ArrowDown } from 'lucide-react'
 import { request } from './api'
 import { useEditor } from './editor'
 import { describe } from './store'
@@ -136,15 +136,36 @@ export function T3Settings() {
             if (!busy && url.trim()) void send('connect')
           }}
         >
-          <ol>
-            <li>
-              In T3 Code, open <b>Settings → Sharing &amp; access</b>.
-            </li>
-            <li>
-              Choose <b>Use in another app (MCP)</b> and copy the MCP URL.
-            </li>
-            <li>Paste the URL below and approve access in T3 Code.</li>
-          </ol>
+          <div className="t3-tutorial" aria-label="T3 connection guide">
+            <div>
+              <b>1</b>
+              <span>
+                In T3 Code, open <strong>Settings → Sharing &amp; access</strong>.
+              </span>
+            </div>
+            <figure aria-label="Example of the T3 authorized clients menu">
+              <span>Authorized clients</span>
+              <strong>
+                <Plug />
+                Use in another app (MCP)
+              </strong>
+            </figure>
+            <div>
+              <b>2</b>
+              <span>
+                Choose <strong>Use in another app (MCP)</strong> and copy the MCP URL.
+              </span>
+            </div>
+            <figure>
+              <code>https://your-environment…/mcp</code>
+              <Copy />
+            </figure>
+            <div>
+              <b>3</b>
+              <span>Paste the URL here, then approve Factory in T3 Code.</span>
+            </div>
+            <ArrowDown />
+          </div>
           <label>
             MCP URL
             <input

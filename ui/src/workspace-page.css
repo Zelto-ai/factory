@@ -405,10 +405,66 @@
   align-items: center;
   gap: 12px;
 }
-.t3-settings ol {
-  margin: 0;
-  padding-left: 22px;
-  line-height: 1.8;
+.t3-tutorial {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 0;
+}
+.t3-tutorial > div,
+.t3-tutorial figure,
+.t3-tutorial figure strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.t3-tutorial > div {
+  line-height: 1.5;
+  font-size: 13px;
+  color: #bfd2ea;
+}
+.t3-tutorial strong {
+  color: #eef6ff;
+  font-weight: 550;
+}
+.t3-tutorial b {
+  width: 23px;
+  height: 23px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: #214779;
+  color: #b8d8ff;
+  font-size: 12px;
+  border-radius: 50%;
+}
+.t3-tutorial figure {
+  margin: 0 0 5px 32px;
+  background: #080f1c;
+  border: 1px solid #2a425e;
+  border-radius: 10px;
+  padding: 12px 14px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.t3-tutorial figure strong {
+  background: #152949;
+  border: 1px solid #6aaaff;
+  border-radius: 7px;
+  padding: 7px 10px;
+}
+.t3-tutorial figure svg {
+  width: 15px;
+  color: #a4cbff;
+}
+.t3-tutorial figure code {
+  font-size: 11px;
+  color: #bddaff;
+  white-space: normal;
+}
+.t3-tutorial > svg {
+  color: #86baff;
+  margin-left: 3px;
 }
 .t3-settings .setup-actions {
   flex-wrap: wrap;

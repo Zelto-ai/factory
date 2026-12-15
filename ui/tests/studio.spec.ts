@@ -617,9 +617,15 @@ test('dropped JPEG can be dragged and resized from the corner on the canvas', as
   await p.mouse.down()
   await p.mouse.move(x + 60, y + 30, { steps: 8 })
   await p.mouse.up()
+  // Read one rendered frame after the transient drag preview has cleared.
+  await expect(button(p, 'Resize image')).not.toHaveAttribute('style', /left:/)
+  await expect(button(p, 'Undo')).toBeEnabled()
   await expect.poll(async () => Number(await image.getAttribute('width'))).toBeGreaterThan(320)
-  const width = Number(await image.getAttribute('width'))
-  expect(Math.abs(width - 2 * Number(await image.getAttribute('height')))).toBeLessThanOrEqual(1)
+  const [width, height] = await image.evaluate((el) => [
+    Number(el.getAttribute('width')),
+    Number(el.getAttribute('height')),
+  ])
+  expect(Math.abs(width - 2 * height)).toBeLessThanOrEqual(1)
   await p.reload()
   await expect(image).toHaveAttribute('width', String(width))
 })

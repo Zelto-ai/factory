@@ -48,6 +48,7 @@ impl Template {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     State,
+    Connection,
     Template {
         template: Template,
     },
@@ -284,6 +285,22 @@ impl Service {
         use Action::*;
         match action {
             State => self.state(),
+            Connection => {
+                let executable = std::env::current_exe().map_err(err)?;
+                let safe_path = |p: &Path| {
+                    p.to_str()
+                        .filter(|s| !s.chars().any(char::is_control))
+                        .map(str::to_owned)
+                        .ok_or("Agent setup requires UTF-8 paths without control characters.")
+                };
+                let config = safe_path(&self.path)?;
+                let digest = format!("{:x}", Sha256::digest(config.as_bytes()));
+                let name = format!("factory-{}", &digest[..10]);
+                Ok(json!({"mcpServers": { (name): {
+                    "command": safe_path(&executable)?,
+                    "args": ["mcp", "--config", config, "--read-only"]
+                }}}))
+            }
             Template { template } => template.report(),
             Members { workspace } => self.membership(&workspace, |auth| auth.members(&workspace)),
             Invite {

@@ -5,7 +5,7 @@ import {
   Bot,
   Check,
   ChevronDown,
-  CircleHelp,
+  PlugZap,
   Factory,
   FileJson,
   Hash,
@@ -288,9 +288,13 @@ export function Sidebar({ hide }: { hide: () => void }) {
           </>
         )}
       </div>
-      <button className="nav-item help-link" onClick={() => open({ kind: 'help' })}>
-        <CircleHelp />
-        <span>Quick start</span>
+      <button
+        aria-label="Connect your agent"
+        className="nav-item help-link"
+        onClick={() => open({ kind: 'help' })}
+      >
+        <PlugZap />
+        <span>Connect your agent</span>
         <kbd>?</kbd>
       </button>
     </nav>
@@ -339,7 +343,7 @@ export function Palette({ close }: { close: () => void }) {
     ],
     ['Check workspace', Stethoscope, () => open({ kind: 'doctor' })],
     ['Activity', Activity, () => open({ kind: 'activity' })],
-    ['Quick start', CircleHelp, () => open({ kind: 'help' })],
+    ['Connect your agent', PlugZap, () => open({ kind: 'help' })],
   )
   for (const f of workspace.factories) {
     items.push(['Open ' + f.name, Factory, () => switchFactory(f.id)])

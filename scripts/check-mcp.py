@@ -38,6 +38,9 @@ def check(exe, cwd, env, read_only):
             rpc("notifications/initialized", {})
             tools = rpc("tools/list", {})["result"]["tools"]
             assert all(t["inputSchema"]["type"] == "object" for t in tools)
+            profile = call("connection")["mcpServers"]
+            assert len(profile) == 1
+            assert next(iter(profile.values()))["args"][-1] == "--read-only"
             base = call("state")["config"]
             assert call("template", template="support") == {"workspace": base["workspaces"][0]}
             content = call("template", template="content")["workspace"]
@@ -49,14 +52,14 @@ def check(exe, cwd, env, read_only):
             assert all(check["level"] == "ok" for check in report["checks"])
             assert not call("members", workspace="studio")["invites"]
             if read_only:
-                assert len(tools) == 8
+                assert len(tools) == 9
                 attack = {"name": "factory_state", "arguments": {"action": "pause", "workspace": "studio"}}
                 rpc("tools/call", attack)
                 assert "error" in rpc("tools/call", {"name": "factory_pause", "arguments": {"workspace": "studio"}})
                 assert not call("state")["paused"]
-                print("Read-only MCP  →  8 tools, writes blocked", flush=True)
+                print("Read-only MCP  →  9 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 22
+            assert len(tools) == 23
             attempted = rpc("tools/call", {"name": "factory_invite", "arguments": {
                 "workspace": "studio", "email": "qa@example.org", "role": "viewer"}})
             assert attempted["result"]["isError"]  # owner setup is required first

@@ -35,7 +35,7 @@ mkdir -p "$dir/licenses"
 mv "$tmp/bin/factory" "$dir/factory"
 cp LICENSE "$dir/"
 cp docs/install.md "$dir/"
-cp licenses/react-flow.txt ui/public/fonts.txt "$dir/licenses/"
+cp licenses/clients.md licenses/react-flow.txt ui/public/fonts.txt "$dir/licenses/"
 
 # Include only license and notice text, never the metadata JSON or local paths.
 cargo metadata --locked --offline --format-version 1 --filter-platform "$target" > "$tmp/cargo.json"

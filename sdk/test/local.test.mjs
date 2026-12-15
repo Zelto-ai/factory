@@ -197,6 +197,8 @@ test(
     };
     const initial = await owner.setup(ownerAccount);
     assert.ok(initial.user.owner);
+    const [profile] = Object.values((await owner.connection()).mcpServers);
+    assert.equal(profile.args.at(-1), "--read-only");
     const ws = owner.workspace("test");
     await owner.createWorkspace({ id: "private", name: "Private" });
     const privateWs = owner.workspace("private");
@@ -216,6 +218,7 @@ test(
     });
     assert.equal(joined.user.roles.test, "viewer");
     assert.ok(!joined.user.owner);
+    await assert.rejects(member.connection(), { status: 403 });
     assert.deepEqual(
       (await member.state()).config.workspaces.map((w) => w.id),
       ["test"],

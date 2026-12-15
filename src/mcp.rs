@@ -35,6 +35,9 @@ fn description(name: &str) -> &'static str {
         "revoke" => "Cancel a pending invitation by invitation ID.",
         "set_role" => "Change a workspace member's role to admin, editor or viewer by user ID.",
         "remove_member" => "Remove a user from this workspace by user ID.",
+        "connection" => {
+            "Read the local read-only MCP client profile. It contains private host paths."
+        }
         "schema" => "Read the portable Factory JSON Schema.",
         "validate" => "Check a proposed definition without saving or running it.",
         "save" => {
@@ -79,6 +82,7 @@ fn tools(read_only: bool) -> Vec<Tool> {
                         | "members"
                         | "doctor"
                         | "template"
+                        | "connection"
                         | "schema"
                         | "validate"
                         | "preview"
@@ -160,8 +164,8 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 22);
-    assert_eq!(tools(true).len(), 8);
+    assert_eq!(all.len(), 23);
+    assert_eq!(tools(true).len(), 9);
     for tool in all {
         assert_eq!(tool.input_schema["type"], "object");
         assert!(tool.input_schema["properties"].get("action").is_none());

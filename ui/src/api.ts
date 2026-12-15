@@ -93,6 +93,7 @@ type Command =
   | { action: 'set_role'; workspace: string; id: string; role: string }
   | { action: 'revoke' | 'remove_member'; workspace: string; id: string }
   | { action: 'template'; template: Template }
+  | { action: 'connection' }
   | { action: 'schema' }
   | { action: 'validate'; config: Config }
   | { action: 'save'; base: Config; config: Config }

@@ -56,6 +56,14 @@ test('owner setup, onboarding, invitation and live removal in separate browser s
     await expect(button(guest, 'Workspace Weekly video')).toBeVisible()
     await expect(button(guest, 'New task')).toHaveCount(0)
     await expect(guest).not.toHaveURL(/invite=/)
+    expect(
+      (await guest.request.post(url + '/api/v1/command', { data: { action: 'connection' } })).status(),
+    ).toBe(403)
+    await guest.keyboard.press('?')
+    const dialog = guest.getByRole('dialog', { name: 'Connect your agent' })
+    await expect(dialog.getByText('Ask the project owner')).toBeVisible()
+    await expect(dialog.locator('pre')).toHaveCount(0)
+    await guest.keyboard.press('Escape')
     const state = await (await guest.request.get(url + '/api/v1/state')).json()
     expect(state.config.workspaces.map((w: { id: string }) => w.id)).toEqual(['weekly-video'])
     expect(state.config.workspaces[0].logo).toMatch(/^data:image\/png;base64,/)

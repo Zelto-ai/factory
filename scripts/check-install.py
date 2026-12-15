@@ -27,7 +27,7 @@ def unpack(archive, tmp):
     check(checksum == [hashlib.sha256(archive.read_bytes()).hexdigest(), archive.name],
           "Archive checksum mismatch.")
     required = {"factory", "LICENSE", "install.md", "licenses/fonts.txt",
-                "licenses/react-flow.txt", "licenses/dependencies.txt"}
+                "licenses/clients.md", "licenses/react-flow.txt", "licenses/dependencies.txt"}
     with tarfile.open(archive, "r:gz") as package:
         for item in package:
             if item.isdir() and item.name in (name, name + "/licenses"):

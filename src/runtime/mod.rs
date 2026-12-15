@@ -68,6 +68,8 @@ pub trait BoardProvider: Send + Sync {
     fn paused(&self) -> Result<Vec<String>>;
     fn set_paused(&self, workspace: &str, paused: bool) -> Result<()>;
     fn claim(&self, config: &Config) -> Result<Option<Task>>;
+    /// Extend only a live claim held by this attempt. Never revive an expired worker.
+    fn renew(&self, task: &Task) -> Result<()>;
     fn settle(&self, task: Task) -> Result<Task>;
 }
 
@@ -302,7 +304,8 @@ impl Runtime {
         };
         if task.worker()?.provider == "manual" {
             task.transition(Status::Answer, "Waiting for a manual answer");
-        } else if let Err(error) = execute(&task, sessions)
+        } else if let Err(error) = self
+            .execute_claim(&task, sessions)
             .await
             .and_then(|out| task.finish(out))
         {
@@ -310,6 +313,17 @@ impl Runtime {
         }
         self.boards.settle(task)?;
         Ok(true)
+    }
+
+    async fn execute_claim(&self, task: &Task, sessions: &Sessions) -> Result<String> {
+        let work = execute(task, sessions);
+        tokio::pin!(work);
+        loop {
+            tokio::select! {
+                result=&mut work=>return result,
+                _=tokio::time::sleep(std::time::Duration::from_secs(45))=>self.boards.renew(task)?,
+            }
+        }
     }
 }
 
@@ -330,14 +344,7 @@ async fn execute(task: &Task, sessions: &Sessions) -> Result<String> {
     let command = sessions
         .get(&worker.provider)
         .ok_or_else(|| format!("Session '{}' is unavailable.", worker.provider))?;
-    crate::session::invoke_agent(
-        command,
-        &worker.instructions,
-        &input,
-        &task.workspace,
-        worker,
-    )
-    .await
+    crate::session::invoke_agent(command, &input, task, worker).await
 }
 
 #[cfg(test)]

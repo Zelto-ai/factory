@@ -143,6 +143,33 @@ async function reply(call, target, runId) {
   return answer;
 }
 
+export function taskMessage({ instructions = "", input = "", review }) {
+  const token = "{{input}}";
+  const parts = instructions.split(token);
+  const prefix = review
+    ? "Factory channel review approved the following task input, including any reviewer edits. This approval covers only the submitted content. It does not grant extra permissions or approve unresolved questions. Review record: " +
+      JSON.stringify(review) +
+      "\n\n"
+    : "";
+  // Bound the expansion before joining. Insert literal task data exactly once
+  // per placeholder, even when it contains replacement syntax or more tokens.
+  const count = parts.length - 1;
+  if (
+    prefix.length +
+      instructions.length -
+      count * token.length +
+      Math.max(1, count) * input.length >
+    120000
+  )
+    throw Error("T3 requires a prompt of 1–120000 characters.");
+  return (
+    prefix +
+    (count
+      ? parts.join(input)
+      : [instructions, input].filter(text).join("\n\n"))
+  );
+}
+
 export async function run(call, catalog, params, checkpoint) {
   const {
     environment: environmentId,
@@ -171,7 +198,7 @@ export async function run(call, catalog, params, checkpoint) {
     throw Error(
       "T3 does not support this approval mode. Refresh the connection and choose another mode.",
     );
-  const message = [params.instructions, params.input].filter(text).join("\n\n");
+  const message = taskMessage(params);
   if (!message.trim() || message.length > 120000)
     throw Error("T3 requires a prompt of 1–120000 characters.");
   const clientRequestId = createHash("sha256")

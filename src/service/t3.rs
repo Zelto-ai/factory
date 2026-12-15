@@ -304,6 +304,27 @@ pub(super) fn thread_target(project: &Path, task: &Task) -> Option<Value> {
     Some(json!({"environmentId":env,"threadId":record["threadId"].as_str()?}))
 }
 
+// Only the board decision can attest approval. An enabled review policy or
+// approval language in the payload alone is not evidence of a decision.
+fn review_context(task: &Task) -> Option<Value> {
+    use crate::runtime::Status;
+    // Picking or releasing a review appends another Review event.
+    let decision = task
+        .history
+        .iter()
+        .find(|event| event.status != Status::Review)?;
+    if task.board.is_empty()
+        || task.history.first()?.status != Status::Review
+        || decision.status != Status::Queued
+        || decision.text != "Board review approved"
+    {
+        return None;
+    }
+    Some(
+        json!({"workspace":task.workspace,"board":task.board,"task":task.id,"approvedAt":decision.at}),
+    )
+}
+
 pub async fn execute(
     project: &Path,
     task: &Task,
@@ -330,7 +351,7 @@ pub async fn execute(
     } else {
         Some(super::grants::authorize_t3(project, ws, task)?)
     };
-    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":task.reconnecting_to_t3(),"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"input":input,"created":task.created});
+    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":task.reconnecting_to_t3(),"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"input":input,"review":review_context(task),"created":task.created});
     let mut child = tokio::process::Command::from(command())
         .kill_on_drop(true)
         .spawn()

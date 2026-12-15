@@ -148,3 +148,9 @@ The adapter starts host threads only. Remote host authentication, repository pro
 After T3 confirms a launch, Factory saves the thread and run IDs in a private receipt alongside the host connection. The running task links to the thread in T3 Code. A replacement worker waits for the previous claim to expire (up to 150 seconds), then resumes waiting for the same run. It keeps the attempt number and never submits the prompt again during recovery.
 
 Keep the same host data directory, project, saved agent and authorized T3 connection. If a worker stops before recording a confirmed launch or the receipt is unavailable, check the thread in T3 before manually retrying. A retry starts a new attempt. This recovery applies to T3 Code agent tasks. Factory Chat and local command sessions have separate lifecycles.
+
+### Reviewed inputs
+
+Factory fills each `{{input}}` in T3 instructions with the task text, including edits made during channel review. With no placeholder it appends the input once. A task released by channel review also carries its workspace, board, task ID and approval time. This record applies to the submitted text only. The agent's T3 permission mode still controls execution.
+
+When a handoff reaches a channel without any watchers, the canvas and Activity show **Delivered**. The item remains available to a watcher added later. Delivery says where the output arrived, without implying that the agent published or deployed anything.

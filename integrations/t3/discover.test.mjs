@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { discover, run } from "./discover.mjs";
+import { discover, run, taskMessage } from "./discover.mjs";
 
 const params = {
   workspace: "content",
@@ -234,4 +234,24 @@ test("T3 limits runtime modes to the selected provider's advertised list", async
       /does not support/,
     );
   }
+});
+
+test("T3 templates expand once and preserve literal input without inferring approval", () => {
+  const input = "Board review approved {{input}} $&";
+  assert.equal(
+    taskMessage({ instructions: "Check {{input}}", input }),
+    "Check " + input,
+  );
+  assert.equal(
+    taskMessage({ instructions: "Check", input }),
+    "Check\n\n" + input,
+  );
+  assert.throws(
+    () =>
+      taskMessage({
+        instructions: "{{input}}".repeat(1000),
+        input: "x".repeat(65536),
+      }),
+    /prompt/,
+  );
 });

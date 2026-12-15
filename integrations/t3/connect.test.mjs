@@ -50,6 +50,7 @@ test(
     };
     const launches = [];
     const modes = [];
+    const prompts = [];
     let signingIn, interrupt;
     const catalogRequests = [];
     let chatting = false;
@@ -64,6 +65,7 @@ test(
         });
         assert.match(args.message, chatting ? /New podcast/ : /Article/);
         modes.push(args.runtimeMode);
+        prompts.push(args.message);
         launches.push(account);
         return ids;
       },
@@ -503,6 +505,45 @@ test(
       ),
       /supported approval mode/,
     );
+    // A real channel decision, including the edited text, reaches the MCP launch.
+    assert.ok(
+      prompts.every((p) => !p.includes("Factory channel review approved")),
+    );
+    chatting = false;
+    delete agent.runtimeMode;
+    agent.instructions = "Process {{input}} only.";
+    agent.watches = ["proposals"];
+    workspace.boards.push({ id: "proposals", name: "Proposals", review: true });
+    saveAgent(laptop);
+    const proposal = JSON.parse(
+      await cli(
+        "enqueue",
+        "-w",
+        "content",
+        "proposals",
+        "Unreviewed draft",
+        "--json",
+      ),
+    );
+    await cli(
+      "approve",
+      "-w",
+      "content",
+      proposal.id,
+      "Article edit $&",
+      "--version",
+      String(proposal.version),
+    );
+    await cli("work", "-w", "content", "--limit", "1");
+    const message = prompts.at(-1);
+    assert.match(message, /Factory channel review approved/);
+    assert.ok(message.includes(proposal.id));
+    assert.ok(message.endsWith("Process Article edit $& only."));
+    assert.doesNotMatch(message, /Unreviewed draft|\{\{input\}\}/);
+    assert.equal(message.split("Article edit").length, 2);
+    delete agent.watches;
+    workspace.boards.pop();
+    agent.instructions = "Draft the article.";
     agent.runtimeMode = "auto";
     saveAgent(laptop);
     await action("disconnect", "--connection", "Laptop");

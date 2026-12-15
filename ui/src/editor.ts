@@ -21,7 +21,7 @@ export type Panel =
     }
   | { kind: 'help' }
 export type ReportPage = 'activity' | 'doctor'
-export type ActivityFilter = Status | 'attention'
+export type ActivityFilter = Status | 'attention' | 'delivered'
 export type Selection = {
   workspace: string
   factory?: string

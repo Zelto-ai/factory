@@ -73,12 +73,14 @@ export function Toggle({
 
 export function Inspector({
   title,
+  titleEditor,
   icon,
   back,
   children,
   actions,
 }: {
   title: string
+  titleEditor?: ReactNode
   icon: ReactNode
   back?: Panel
   children: ReactNode
@@ -100,8 +102,8 @@ export function Inspector({
         ) : (
           icon
         )}
-        <h2 tabIndex={-1} ref={head}>
-          {title}
+        <h2 tabIndex={-1} ref={head} aria-label={titleEditor ? title : undefined}>
+          {titleEditor ?? title}
         </h2>
         {actions}
         <Icon label="Close panel" onClick={() => open()}>

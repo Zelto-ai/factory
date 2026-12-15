@@ -251,7 +251,16 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
   )
 }
 
-function DecisionForm({ task }: { task: Task }) {
+// Keep editing the revision the reviewer saw. A poll can transition the live
+// task through several states before another operator's changes are visible.
+function Decision({ current }: { current: Task }) {
+  const [editing, setEditing] = useState<Task>()
+  const task = editing ?? current
+  if (!needsAttention(task)) return null
+  return <DecisionForm key={task.version} task={task} current={current} pin={setEditing} />
+}
+
+function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: (task?: Task) => void }) {
   const { workspace, command, busy, dirty, notify } = useEditor()
   const [mode, setMode] = useState<'approve' | 'changes' | 'reject'>('approve')
   const review = task.status === 'review'
@@ -259,14 +268,18 @@ function DecisionForm({ task }: { task: Task }) {
   const [feedback, setFeedback] = useState('')
   const edited = output !== (review ? task.output : '') || !!feedback
   useEffect(() => {
+    pin(edited ? task : undefined)
     dirty(edited)
     return () => dirty(false)
-  }, [dirty, edited])
+  }, [dirty, edited, pin, task])
+  const stale = current.version !== task.version
   const action: Decision = review ? mode : task.status === 'failed' ? 'retry' : 'answer'
   async function submit() {
+    if (stale || busy) return
     const text = mode === 'approve' ? output : feedback
     const result = await command<Task>(workspace.id, { action, task: task.id, text, version: task.version })
     if (result) {
+      pin(undefined)
       dirty(false)
       notify(
         {
@@ -278,6 +291,46 @@ function DecisionForm({ task }: { task: Task }) {
         }[action],
       )
     }
+  }
+  if (stale) {
+    const localDraft = review && output === task.output ? '' : output
+    return (
+      <div className="decision">
+        <p role="alert" className="warning">
+          This task changed while you were editing. Your edits have not been sent. Copy what you want to
+          keep before continuing.
+        </p>
+        {current.status === 'review' && (
+          <div>
+            <h3>Latest draft</h3>
+            <pre>{current.output}</pre>
+          </div>
+        )}
+        {[
+          [review ? 'Unsent draft' : 'Unsent answer', localDraft],
+          ['Unsent feedback', feedback],
+        ].map(([label, text]) =>
+          text ? (
+            <div key={label}>
+              <div className="row apart">
+                <h3>{label}</h3>
+                <CopyText value={text} label={'Copy ' + label.toLowerCase()} />
+              </div>
+              <textarea readOnly aria-label={label} rows={4} value={text} />
+            </div>
+          ) : null,
+        )}
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            if (window.confirm('Discard your unsent edits and show the latest task?')) pin(undefined)
+          }}
+        >
+          Discard edits and view latest
+        </button>
+      </div>
+    )
   }
   if (task.status === 'failed')
     return (
@@ -424,7 +477,7 @@ export function TaskPanel({ task }: { task: Task }) {
             <pre>{task.output}</pre>
           </div>
         )}
-        {needsAttention(task) && <DecisionForm task={task} key={task.version} />}
+        <Decision current={task} />
         {children.length > 0 && (
           <div>
             <h3>Handoffs</h3>

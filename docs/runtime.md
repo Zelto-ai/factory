@@ -36,6 +36,12 @@ factory tasks -w studio
 
 The spec and development tasks are complete. The final result waits in the unstaffed `resolved` board. No actual repository was changed. Both agents use the mock provider.
 
+### When another reviewer acts first
+
+The CLI, MCP, SDK and editor all submit the revision they read. If another person or agent has already changed it, read the current task again before making a new decision. Never automatically replay an approval on a newer version.
+
+While the task panel is open, the editor keeps unsent text in memory when a new revision arrives. Copy any draft, feedback or manual answer you want to keep. Choose **Discard edits and view latest**, review the new content, then apply any relevant edits. Reloading the page or closing the tab loses unsent text.
+
 ## Continuous operation
 
 `factory serve` binds to 127.0.0.1:4141. Use `--port` for another port and `--workers` to adjust the default of two independent workers. Run one active server per project. It reloads the file between claims, checks [triggers](triggers.md) and runs tasks while the process is alive. Keep it on an always-on host for unattended operation.

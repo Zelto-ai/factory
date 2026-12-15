@@ -1,0 +1,28 @@
+name: Mac
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/mac.yml
+      - mac/**
+      - src/**
+      - Cargo.*
+      # Looks the app repeats or bundles.
+      - ui/src/style.css
+      - ui/src/avatars.ts
+      - ui/src/graph.ts
+      - ui/public/assets/**
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable build --locked
+      - name: Test the client against a live server over SSH
+        run: FACTORY_BIN="$PWD/target/debug/factory" ./mac/build.sh test
+      - run: ./mac/build.sh

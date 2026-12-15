@@ -4,6 +4,8 @@
 
 Keep validation, lifecycle rules and routing in Rust. Axum serves the local API. The visual surface is a Vite + React Flow application. The human CLI, machine-readable CLI and MCP tools, and typed SDK should expose the same actions with the same preconditions. Avoid privileged paths through any client.
 
+The [Mac app](mac/README.md) is another client of that API. It connects to several servers and executes nothing. Servers stay on loopback, and the app reaches remote ones through SSH.
+
 ## Workspace boundaries
 
 A workspace owns boards, factories, connections and worker resources. IDs resolve inside that workspace. Two workspaces may both have an inbox. Reading Studio's inbox must never claim a task in Sandbox. A local user with access to the whole configuration is the operator of every workspace in that file. Use separate processes, OS permissions and storage for mutually untrusted operators.

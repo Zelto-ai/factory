@@ -13,14 +13,14 @@ Run `cargo build --locked` and initialize a project with `factory init` if it ha
 }
 ```
 
-The read-only tool set includes `factory_state`, `factory_schema`, `factory_validate`, `factory_preview`, `factory_doctor` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
+The read-only tool set includes `factory_state`, `factory_schema`, `factory_template`, `factory_validate`, `factory_preview`, `factory_doctor` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
 
 Remove `--read-only` to expose save, enqueue, run, pause, resume, approve, reject, changes, answer and retry. All tool names start with `factory_`. This grants control of all workspaces in the file, including approval gates and live agent configuration. Keep the read-only profile for agents that must not be able to approve work. Use an independent project with mock providers for experiments.
 
 ## Build a factory without opening the editor
 
 1. Read `factory_state` and keep an unmodified copy of its config as the base.
-2. Construct a proposed configuration using `factory_schema`. Add a board to a workspace, a factory and an agent that watches the board.
+2. For a ready-made workspace, call `factory_template` with `template` set to `content` or `support`. Give the returned workspace an unused ID and append it to a copy of the config. Alternatively, construct a proposed configuration using `factory_schema`. Add a board to a workspace, a factory and an agent that watches the board.
 3. Send the proposed config to `factory_validate`. Then use `factory_save` with base and config. Concurrent changes require a fresh read.
 4. Check the saved workspace with `factory_doctor`. Resolve missing provider aliases and signing variables with the operator. The report reflects the MCP process environment, which may differ from the running server.
 5. Call `factory_simulate` to render one agent offline, or `factory_enqueue` with a stable key to create real work.

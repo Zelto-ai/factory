@@ -107,3 +107,37 @@ test(
     assert.equal(retried.status, "failed");
   },
 );
+
+
+test("two approvals gate a content handoff without publishing", { timeout: 25000 }, async (t) => {
+  const client = await server(t);
+  const starter = await client.template("content");
+  assert.equal((await client.state()).config.workspaces.length, 1);
+  assert.equal(starter.id, "content");
+  assert.equal(starter.factories.length, 2);
+  for (const { agents } of starter.factories) {
+    for (const agent of agents) {
+      assert.equal(agent.provider, "mock");
+      assert.ok(agent.approval);
+      assert.ok(agent.triggers.every((trigger) => !trigger.enabled));
+    }
+  }
+  await client.createWorkspace({ ...starter, id: "video", name: "Video" });
+  const ws = client.workspace("video");
+  const topic = await ws.enqueue("topics", "Three deliveries, one ticket");
+  const brief = await client.waitFor(topic);
+  assert.equal(brief.status, "review");
+  assert.equal((await ws.tasks("briefs")).length, 0);
+  await client.approve(brief, "How the inbox handles retries");
+  const [script] = await ws.tasks("briefs");
+  const review = await client.waitFor(script);
+  assert.equal(review.status, "review");
+  assert.equal(review.input, "How the inbox handles retries");
+  assert.equal((await ws.tasks("recording")).length, 0);
+  await client.approve(review, "How many tickets arrived? Just one.");
+  const [recording] = await ws.tasks("recording");
+  assert.equal(recording.input, "How many tickets arrived? Just one.");
+  assert.equal(recording.parent, script.id);
+  assert.equal(recording.status, "queued");
+  assert.equal((await client.workspace("test").tasks()).length, 0);
+});

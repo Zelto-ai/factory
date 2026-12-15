@@ -16,10 +16,37 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Built-in starter projects. Only the first workspace is imported into an
+/// existing project. Initialization keeps the entire original YAML file.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Template {
+    Support,
+    Content,
+}
+
+impl Template {
+    pub fn definition(self) -> &'static [u8] {
+        match self {
+            Self::Support => include_bytes!("../examples/support/factory.yaml"),
+            Self::Content => include_bytes!("../examples/content/factory.yaml"),
+        }
+    }
+
+    fn report(self) -> Result<Value, String> {
+        let config = Config::parse(self.definition())?;
+        // Config::validate requires at least one workspace.
+        Ok(json!({"workspace": config.workspaces[0]}))
+    }
+}
+
 #[derive(Deserialize, JsonSchema, Debug)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     State,
+    Template {
+        template: Template,
+    },
     Doctor {
         workspace: String,
     },
@@ -104,6 +131,9 @@ impl Service {
 
     /// A one-shot check must also work in a freshly cloned, read-only project.
     pub fn execute_at(path: &Path, action: Action) -> Result<Value, String> {
+        if let Action::Template { template } = action {
+            return template.report();
+        }
         Self::open_mode(path, matches!(action, Action::Doctor { .. }))?.execute(action)
     }
 
@@ -229,6 +259,7 @@ impl Service {
         use Action::*;
         match action {
             State => self.state(),
+            Template { template } => template.report(),
             Doctor { workspace } => self.doctor(self.config()?.workspace(&workspace)?),
             Schema => Ok(json!(schemars::schema_for!(Config))),
             Validate { config } => {

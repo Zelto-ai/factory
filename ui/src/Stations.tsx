@@ -19,7 +19,9 @@ function Handles() {
 }
 
 export function taskTitle(task: Task) {
-  return (task.input || task.output || task.id).trim().split('\n')[0]
+  const title = (task.input.trim() || task.output.trim() || task.id).replace(/\s+/g, ' ')
+  const prefix = title.match(/^.{120}(?=.)/u)?.[0]
+  return prefix ? prefix.trimEnd() + '…' : title
 }
 export function needsAttention(task: Task) {
   return task.status === 'review' || task.status === 'answer' || task.status === 'failed'

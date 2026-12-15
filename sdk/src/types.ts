@@ -124,7 +124,10 @@ export interface WorkspaceReport {
   }[];
 }
 
+export type Template = "content" | "support";
+
 export type Command =
+  | { action: "template"; template: Template }
   | { action: "doctor"; workspace: string }
   | { action: "state" }
   | { action: "schema" }
@@ -168,4 +171,6 @@ export type ResultFor<C extends Command> = C extends { action: "state" }
               ? { paused: boolean }
               : C extends { action: "doctor" }
                 ? WorkspaceReport
-                : Task;
+                : C extends { action: "template" }
+                  ? { workspace: Workspace }
+                  : Task;

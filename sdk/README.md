@@ -107,3 +107,16 @@ for (const { level, target, message } of checks) {
   if (level !== "ok") console.warn(level, target, message);
 }
 ```
+
+## Start with a template
+
+`template("content")` and `template("support")` return a workspace without saving or running it. Pick an unused ID before adding it to your project.
+
+```ts
+const starter = await client.template("content");
+await client.createWorkspace({ ...starter, id: "video", name: "Video" });
+const video = client.workspace("video");
+await video.enqueue("topics", "What happens when a webhook retries?");
+```
+
+The [content workflow](../examples/content/README.md) waits for two reviews. Its agents use mock templates until you configure providers.

@@ -85,7 +85,9 @@ export type Work =
   | { action: 'run' | 'simulate'; key?: string; agent: string; input: string }
   | { action: Decision; task: string; text: string; version: number }
 
+export type Template = 'content' | 'support'
 type Command =
+  | { action: 'template'; template: Template }
   | { action: 'schema' }
   | { action: 'validate'; config: Config }
   | { action: 'save'; base: Config; config: Config }

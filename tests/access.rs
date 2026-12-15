@@ -51,6 +51,12 @@ fn state_and_actions_are_scoped_to_current_membership() {
     assert_eq!(state["tasks"].as_array().unwrap().len(), 1);
     assert_eq!(state["paused"], json!(["studio"]));
     assert_eq!(state["providers"], json!(["mock"]));
+    assert!(state.get("workspaceProviders").is_none());
+    for role in ["editor", "admin"] {
+        let scoped = app.execute_as(&member(role), Action::State).unwrap();
+        assert!(scoped.get("workspaceProviders").is_none());
+        assert!(!scoped.to_string().contains("private-alias"));
+    }
     assert!(!state.to_string().contains("sandbox"));
     let mut former = viewer.clone();
     former.roles.clear();
@@ -97,6 +103,97 @@ fn state_and_actions_are_scoped_to_current_membership() {
         app.execute_as(&owner, Action::State).unwrap()["config"],
         json!(config)
     );
+}
+
+#[test]
+fn provider_presence_changes_invalidate_owner_state() {
+    use factory::service::StateRead;
+    let (_dir, mut app) = project();
+    let StateRead::Fresh {
+        revision: Some(tag),
+        ..
+    } = app.conditional_state(0, |_| false).unwrap()
+    else {
+        panic!("expected a state validator")
+    };
+    app.sessions.insert("custom".into(), vec!["unused".into()]);
+    let StateRead::Fresh { body, .. } = app.conditional_state(0, |next| next == tag).unwrap()
+    else {
+        panic!("new provider returned a stale state")
+    };
+    assert!(
+        body["workspaceProviders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["provider"] == "custom")
+    );
+}
+
+#[test]
+fn owner_discovers_saved_workspace_providers_without_probing_or_exposing_secrets() {
+    use sha2::{Digest, Sha256};
+    use std::{io::Write, process::Stdio};
+    let (dir, app) = project();
+    let home = dir.path();
+    let key = |workspace: &str| {
+        hex::encode(Sha256::digest(
+            json!([app.config_path(), workspace]).to_string(),
+        ))
+    };
+    let t3 = home.join(".config/zelto-factory/t3");
+    let named = t3.join(format!("{}.connections", key("studio")));
+    fs::create_dir_all(&named).unwrap();
+    fs::write(t3.join(format!("{}.json", key("studio"))), "invalid").unwrap();
+    let record = named.join(format!("{}.json", hex::encode("private-name")));
+    fs::write(&record, json!({"token":"private-token","expires":i64::MAX,"url":"private-url","environments":[{"id":"private-environment"}]}).to_string()).unwrap();
+    fs::write(
+        t3.join(format!("{}.json", key("sandbox"))),
+        r#"{"token":"private-token","expires":1}"#,
+    )
+    .unwrap();
+    let sessions = home.join("sessions.json");
+    fs::write(
+        &sessions,
+        r#"{"custom":["private-command"],"t3":["legacy"]}"#,
+    )
+    .unwrap();
+    let state = || {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_factory"))
+            .current_dir(home)
+            .env_clear()
+            .env("HOME", home)
+            .env("FACTORY_SESSIONS", &sessions)
+            .args(["--json", "command"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(br#"{"action":"state"}"#)
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let body: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(!body.to_string().contains("private-"));
+        body
+    };
+    let current = state();
+    assert_eq!(current["providers"], json!(["mock", "custom", "t3"]));
+    assert_eq!(
+        current["workspaceProviders"],
+        json!([
+            {"workspace":"studio","provider":"t3-connect","connected":true},
+            {"workspace":"studio","provider":"custom","connected":true},
+            {"workspace":"sandbox","provider":"t3-connect","connected":false},
+            {"workspace":"sandbox","provider":"custom","connected":true}
+        ])
+    );
+    fs::remove_file(record).unwrap();
+    assert_eq!(state()["workspaceProviders"][0]["connected"], false);
 }
 
 #[test]

@@ -746,3 +746,88 @@ test("T3 selection includes an explicit approval mode", () => {
     environment: "mac", project: "docs", provider: "claude", model: "opus", runtimeMode: "auto-accept-edits",
   }).runtimeMode, "auto-accept-edits");
 });
+
+function agentCloneFixture() {
+  const source = {
+    id: "writer", name: "Writer", provider: "t3-connect", enabled: true,
+    instructions: "Write a post", repo: "docs", environment: "dev",
+    model: '["codex","model"]', runtimeMode: "auto", autoSettle: false,
+    agentRouting: true, watches: ["ideas"], outputs: ["posts"],
+    triggers: [
+      { id: "daily", kind: "schedule", cron: "0 10 * * *", enabled: true },
+      { id: "incoming", kind: "webhook", secret_env: "FACTORY_HOOK_NEWS", enabled: true },
+    ],
+  };
+  const layout = {
+    agentAvatars: { writer: { icon: "shift", color: "#123abc", future: [1] } },
+    positions: {
+      "agent:writer": { x: 100, y: 200, future: "keep" },
+    },
+    future: { "x-test": true },
+  };
+  let config = {
+    version: 1,
+    workspaces: [
+      {
+        id: "demo", name: "Demo",
+        boards: [{ id: "ideas", triggers: [{ id: "copy-daily" }] }, { id: "posts" }],
+        factories: [
+          { id: "sales", name: "Sales", agents: [source], layout },
+          { id: "other", name: "Other", agents: [{ id: "rep", triggers: [{ id: "copy-daily-2" }] }] },
+        ],
+      },
+      { id: "private", factories: [{ id: "sales", agents: [{ id: "copy" }] }] },
+    ],
+  };
+  const original = structuredClone(config);
+  const { client, calls } = fixture((body) => {
+    if (body) {
+      assert.equal(body.action, "save");
+      assert.deepEqual(body.base, config);
+      config = body.config;
+    }
+    return { config, tasks: [{ id: "history", agent: "writer" }] };
+  });
+  return { workspace: client.workspace("demo"), calls, original, current: () => config };
+}
+
+test("clones preserve settings and appearance and start disabled with no board connections", async () => {
+  const { workspace, original, current } = agentCloneFixture();
+  const copy = await workspace.cloneAgent("sales", "writer", { id: "copy", name: "Copy", x: -25, y: 80 });
+  const [source] = original.workspaces[0].factories[0].agents;
+  const [factory, other] = current().workspaces[0].factories;
+  assert.deepEqual(copy, {
+    ...source, id: "copy", name: "Copy", enabled: false, watches: [], outputs: [],
+    triggers: [
+      { ...source.triggers[0], id: "copy-daily-3", enabled: false },
+      { ...source.triggers[1], id: "copy-incoming", enabled: false },
+    ],
+  });
+  assert.deepEqual(factory.layout.positions["agent:copy"], { x: -25, y: 80 });
+  assert.deepEqual(factory.layout.agentAvatars.copy, factory.layout.agentAvatars.writer);
+  assert.deepEqual(factory.layout.future, { "x-test": true });
+  assert.deepEqual(other, original.workspaces[0].factories[1]);
+  assert.deepEqual(current().workspaces[1], original.workspaces[1]);
+  assert.deepEqual(factory.agents[0], source);
+  assert.deepEqual(factory.agents[1], copy);
+  assert.ok(!("tasks" in current()));
+  const long = await workspace.cloneAgent("sales", "writer", { id: "a".repeat(96), name: "Another", x: 0, y: 0 });
+  assert.equal(new Set(long.triggers.map((t) => t.id)).size, 2);
+  assert.ok(long.triggers.every((t) => t.id.length <= 96 && !t.enabled));
+});
+
+test("cloning rejects invalid placement, cross-factory IDs and unsafe layout edits before save", async () => {
+  const { workspace, current, calls } = agentCloneFixture();
+  const copy = { id: "copy", name: "Copy", x: 0, y: 0 };
+  const clone = (input) => workspace.cloneAgent("sales", "writer", { ...copy, ...input });
+  await assert.rejects(clone({ id: "rep" }), /unused agent ID/);
+  await assert.rejects(clone({ id: "invalid id" }), /lowercase/);
+  await assert.rejects(clone({ x: Infinity }), /finite/);
+  await assert.rejects(clone({ name: "   " }), /name/);
+  const layout = current().workspaces[0].factories[0].layout;
+  layout.agentAvatars = [];
+  await assert.rejects(clone({}), /agentAvatars/);
+  layout.positions = 23;
+  await assert.rejects(clone({}), /positions/);
+  assert.ok(calls.every(({ body }) => !body));
+});

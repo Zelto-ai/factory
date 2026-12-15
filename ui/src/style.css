@@ -2374,3 +2374,47 @@ pre {
   text-overflow: ellipsis;
   max-width: 90%;
 }
+.agent-provider-group,
+.agent-provider-select {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+.provider-setup .row strong {
+  margin-right: auto;
+}
+.provider-setup .provider-choice {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 6px;
+}
+.provider-setup .provider-choice svg {
+  margin-left: auto;
+}
+.provider-setup small {
+  display: block;
+  padding: 6px;
+}
+.agent-copy-actions {
+  display: grid;
+  gap: 4px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}
+.agent-copy-actions button {
+  white-space: normal;
+  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: left;
+  padding: 8px 5px;
+  gap: 10px;
+}
+.agent-copy-actions button svg {
+  color: var(--accent);
+  flex: none;
+}
+.agent-copy-actions small {
+  display: block;
+  font-weight: 400;
+  margin-top: 3px;
+}

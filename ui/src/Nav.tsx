@@ -106,19 +106,13 @@ function WorkspaceMenu() {
               {workspace.id === ws.id && <Check />}
             </button>
           ))}
-          <hr />
-          <button onClick={() => openSettings('definition')}>
-            <FileJson /> Workspace definition
-          </button>
-          {(user.owner || user.roles[workspace.id] === 'admin') && (
-            <button onClick={() => open({ kind: 'rename', item: 'workspace', id: workspace.id })}>
-              <Settings /> Workspace settings
-            </button>
-          )}
           {user.owner && (
-            <button onClick={() => open({ kind: 'create', item: 'workspace' })}>
-              <Plus /> New workspace
-            </button>
+            <>
+              <hr />
+              <button onClick={() => open({ kind: 'create', item: 'workspace' })}>
+                <Plus /> New workspace
+              </button>
+            </>
           )}
         </div>
       )}

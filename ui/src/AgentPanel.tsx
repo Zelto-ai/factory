@@ -3,7 +3,7 @@ import { fingerprint } from './store'
 import { AgentGuide, AgentRuns } from './AgentRuns'
 import { AgentIcon, AvatarPicker } from './AgentIcon'
 import { readAvatar, saveAvatar } from './avatars'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, Hash, Play, Search, Trash2 } from 'lucide-react'
 import { useAuth } from './Auth'
 import { useT3Agent } from './T3Agent'
@@ -19,13 +19,15 @@ import { needsAttention, taskTitle } from './Stations'
 const tabs = ['Settings', 'Boards', 'Triggers', 'Runs'] as const
 
 export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string }) {
-  const { factory, snapshot, workspace, change, open, notify, dirty, tasks, paused } = useEditor()
+  const { factory, snapshot, workspace, change, open, notify, dirty, tasks, paused, busy } = useEditor()
   const [base, setBase] = useState(snapshot.config)
   const owner = useAuth().user.owner
   const [waiting, setWaiting] = useState(false)
   const [readyConnection, setReadyConnection] = useState<string>()
   const [authorized, setAuthorized] = useState(false)
   const [value, setValue] = useState(agent)
+  const formId = useId()
+  const previousName = useRef(agent.name)
   const [tab, setTab] = useState<(typeof tabs)[number]>(trigger ? 'Triggers' : 'Settings')
   const initial = readAvatar(factory, agent.id)
   const [avatar, setAvatar] = useState(initial)
@@ -108,7 +110,35 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   }
   return (
     <Inspector
-      title={agent.name}
+      title={value.name || agent.name}
+      titleEditor={
+        <input
+          className="agent-title"
+          aria-label="Agent name"
+          title="Rename agent"
+          form={formId}
+          required
+          placeholder="Agent name"
+          value={value.name}
+          onFocus={(e) => {
+            previousName.current = value.name
+            e.currentTarget.select()
+          }}
+          onChange={(e) => update({ name: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              update({ name: previousName.current })
+              e.currentTarget.blur()
+            } else if (e.key === 'Enter') {
+              e.preventDefault()
+              if (!cannotSave && !busy) e.currentTarget.form?.requestSubmit()
+            }
+          }}
+        />
+      }
       icon={<AgentIcon {...avatar} />}
       actions={
         <Icon
@@ -127,6 +157,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       }
     >
       <form
+        id={formId}
         className="settings-form"
         onSubmit={(e) => {
           e.preventDefault()
@@ -170,10 +201,6 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
               <ChevronRight />
             </button>
           )}
-          <label>
-            Name
-            <input value={value.name} required onChange={(e) => update({ name: e.target.value })} />
-          </label>
           <AvatarPicker value={avatar} onChange={setAvatar} />
           <label>
             Provider
@@ -395,7 +422,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
             owner={{ kind: 'agent', id: agent.id }}
           />
         </div>
-        {tab !== 'Runs' && (
+        {(tab !== 'Runs' || changed) && (
           <footer>
             <span className="meta">{agent.id}</span>
             <Submit disabled={cannotSave}>Save agent</Submit>

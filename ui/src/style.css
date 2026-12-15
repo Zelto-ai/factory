@@ -1143,6 +1143,24 @@ button.play-agent svg {
   outline: none;
   max-width: 100%;
 }
+.inspector-head .agent-title {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border-color: transparent;
+  min-height: 30px;
+  padding: 3px 4px;
+  text-overflow: ellipsis;
+}
+.inspector-head .agent-title:hover {
+  background: #ffffff0d;
+}
+.inspector-head .agent-title:focus {
+  background: var(--field);
+  border-color: #82b8ff;
+  box-shadow: none;
+  text-overflow: clip;
+}
 .inspector-head > svg {
   color: var(--accent);
 }

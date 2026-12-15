@@ -34,7 +34,7 @@ The CLI, SDK and full `factory_profile` MCP tool accept a static PNG up to 96 Ki
 | --- | --- |
 | Owner | One instance-wide operator. Creates workspaces, configures host commands and signed triggers, and manages all workspaces. |
 | Admin | Manages members and workspace settings, pauses or resumes work, and has editor access. |
-| Editor | Builds and runs mock or manual workflows, submits tasks and makes review decisions. |
+| Editor | Builds and runs mock workflows, submits tasks and makes review decisions. |
 | Viewer | Inspects workflows and task history within assigned workspaces. |
 
 Roles are checked server-side for each session request. The same person can have a different role in each workspace. For workspaces containing an operator command such as T3, only the owner can edit workflows or operate tasks. Keep sensitive material out of task history that viewers can read. Removing access does not retract previously viewed data.

@@ -54,6 +54,14 @@ enum Command {
     },
     /// Block future local model calls for an agent
     RevokeAgent { agent: String },
+    /// Manage this workspace's T3 Connect MCP connection and inspect available settings
+    T3 {
+        #[arg(value_enum, default_value = "status")]
+        operation: factory::service::t3::Operation,
+        /// MCP endpoint copied from T3 Connect (connect only)
+        #[arg(long, value_name = "MCP_URL")]
+        url: Option<String>,
+    },
     /// Plan and review factory changes with your local chat client
     Chat {
         #[command(subcommand)]
@@ -173,11 +181,11 @@ enum Command {
     },
     /// Show available work, your assignments and work picked by others
     Channels,
-    /// Take an available review or manual answer at the displayed revision
+    /// Take an available review or legacy answer at the displayed revision
     Pick(Assignment),
-    /// Return an assigned review or manual answer to the available queue
+    /// Return an assigned review or legacy answer to the available queue
     Release(Assignment),
-    /// Assign a pending review or manual answer to a workspace member
+    /// Assign a pending review or legacy answer to a workspace member
     Assign {
         #[command(flatten)]
         revision: Assignment,
@@ -185,7 +193,7 @@ enum Command {
         #[arg(long)]
         user: String,
     },
-    /// List pending reviews and manual answers on subscribed boards
+    /// List pending reviews and legacy answers on subscribed boards
     Reviews {
         /// Workspace member ID (defaults to the installation owner)
         #[arg(long)]
@@ -211,7 +219,7 @@ enum Command {
     Reject(Review),
     /// Return a draft to its agent with feedback
     Changes(Review),
-    /// Supply a result for a manual agent
+    /// Finish an answer left pending by a pre-upgrade worker
     Answer(Review),
     /// Requeue a failed task
     Retry(Review),
@@ -746,6 +754,25 @@ async fn execute(cli: &Cli) -> Output {
             if let Some(action) = permission {
                 return Ok((Service::execute_at(&cli.config, action)?, String::new()));
             }
+            if let Command::T3 { operation, url } = &cli.command {
+                if matches!(operation, factory::service::t3::Operation::Connect) {
+                    if url.as_deref().is_none_or(|s| s.trim().is_empty()) {
+                        return Err("Pass --url with the MCP endpoint from T3 Connect.".into());
+                    }
+                } else if url.is_some() {
+                    return Err("Use --url only with factory t3 connect.".into());
+                }
+                let value = Service::execute_at(
+                    &cli.config,
+                    Action::T3 {
+                        workspace: ws.id.clone(),
+                        operation: *operation,
+                        url: url.clone(),
+                    },
+                )?;
+                let text = t3_summary(&prefix(cli, &ws.id), &value);
+                return Ok((value, text));
+            }
             if let Command::Chat { request } = &cli.command {
                 let value = Service::execute_at(
                     &cli.config,
@@ -973,7 +1000,7 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
             serde_json::from_value(value["answers"].clone()).map_err(|e| e.to_string())?;
         let user = value["user"].as_str().unwrap_or_default();
         let mut lines = vec![format!(
-            "{} · {user} · {} reviews · {} manual answers",
+            "{} · {user} · {} reviews · {} legacy answers",
             ws.id,
             tasks.len(),
             answers.len()
@@ -1064,6 +1091,55 @@ fn status(status: Status) -> &'static str {
         Status::Rejected => "Rejected",
         Status::Failed => "Failed",
     }
+}
+
+fn t3_summary(command: &str, value: &Value) -> String {
+    use std::fmt::Write;
+    let clean = |item: &Value| display_text(item.as_str().unwrap_or("")).replace('\n', " ");
+    let mut summary = if value["pending"] == true || value["authorizationUrl"].is_string() {
+        let mut pending = String::from("T3 · authorization pending");
+        if value["authorizationUrl"].is_string() {
+            let _ = write!(pending, "\nOpen {}", clean(&value["authorizationUrl"]));
+        }
+        let _ = write!(pending, "\nAfter approval, run {command} t3 status");
+        pending
+    } else if value["connected"] == true {
+        format!("T3 · connected · {}", clean(&value["url"]))
+    } else {
+        format!("T3 · disconnected\nConnect with {command} t3 connect --url <MCP_URL>")
+    };
+    if value["error"].is_string() {
+        let _ = write!(summary, "\n{}", clean(&value["error"]));
+    }
+    for env in value["environments"].as_array().into_iter().flatten() {
+        let _ = write!(summary, "\n{} ({})", clean(&env["name"]), clean(&env["id"]));
+        for project in env["projects"].as_array().into_iter().flatten() {
+            let _ = write!(
+                summary,
+                "\n  Project · {} ({}) · {}",
+                clean(&project["name"]),
+                clean(&project["id"]),
+                clean(&project["path"])
+            );
+        }
+        for provider in env["providers"].as_array().into_iter().flatten() {
+            let _ = write!(
+                summary,
+                "\n  Provider · {} ({})",
+                clean(&provider["name"]),
+                clean(&provider["id"])
+            );
+            for model in provider["models"].as_array().into_iter().flatten() {
+                let _ = write!(
+                    summary,
+                    "\n    {} ({})",
+                    clean(&model["name"]),
+                    clean(&model["id"])
+                );
+            }
+        }
+    }
+    summary
 }
 
 fn discussion_summary(value: &Value) -> String {

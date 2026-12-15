@@ -396,3 +396,33 @@
     font-size: 12px;
   }
 }
+
+.t3-settings {
+  overflow-wrap: anywhere;
+}
+.t3-settings h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.t3-settings ol {
+  margin: 0;
+  padding-left: 22px;
+  line-height: 1.8;
+}
+.t3-settings .setup-actions {
+  flex-wrap: wrap;
+}
+.t3-env {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.t3-env h3 {
+  margin: 16px 0 8px;
+  color: var(--soft);
+}
+.t3-env p + p {
+  margin-top: 8px;
+}

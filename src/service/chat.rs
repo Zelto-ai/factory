@@ -295,6 +295,16 @@ impl Job {
         let stop = AtomicBool::new(false);
         let result = thread::scope(|scope| {
             let worker = scope.spawn(|| {
+                if self.provider == "t3-connect" {
+                    return super::t3::chat(
+                        &self.project,
+                        &self.ws.id,
+                        &self.turn,
+                        &self.model,
+                        &self.prompt,
+                        &stop,
+                    );
+                }
                 chat_provider::answer_with_effort(
                     &self.provider,
                     &self.model,
@@ -471,7 +481,12 @@ impl Service {
         let base = self.config()?;
         let ws = base.workspace(workspace)?;
         if matches!(request, Providers {}) {
-            return Ok(json!({"providers":chat_provider::providers()?}));
+            let mut providers = chat_provider::providers()?;
+            let models = super::t3::chat_models(&self.path, workspace).unwrap_or_default();
+            if !models.is_empty() {
+                providers.as_array_mut().ok_or("Invalid provider list.")?.push(json!({"id":"t3-connect","name":"T3 Code","models":models,"available":true,"detail":"Uses the T3 project and model selected in this workspace."}));
+            }
+            return Ok(json!({"providers":providers}));
         }
         let send_permission = if let Send {
             provider,
@@ -484,7 +499,15 @@ impl Service {
         {
             let mode = Permission::resolve(*permission, *auto_apply)?;
             // The bundled catalog probe must not hold a SQLite write lock.
-            chat_provider::validate_selection(provider, model, effort.as_deref())?;
+            if provider == "t3-connect" {
+                if effort.is_some()
+                    || !super::t3::chat_models(&self.path, workspace)?.contains(model)
+                {
+                    return Err("Choose a connected T3 project and model in this workspace.".into());
+                }
+            } else {
+                chat_provider::validate_selection(provider, model, effort.as_deref())?;
+            }
             mode
         } else {
             Permission::default()

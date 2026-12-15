@@ -88,7 +88,7 @@ For example, **Auto-accept edits** can rename a writer to “Story editor”. If
 
 When a change needs approval, Chat opens a read-only preview of the Factory canvas. Zoom, inspect a node, expand the diagram or switch factories. On a phone use **Show diagram**. Expand **Review details** for the exact operations and press **Approve** to save.
 
-A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and mock or manual agents, configure [channel reviews](channels.md), rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
+A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and disabled agents awaiting provider setup or local mock agents for simulations, configure [channel reviews](channels.md), rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
 
 To run a new agent with a model after applying a proposal, [choose its provider and review host access](local-agents.md). Chat sign-in alone cannot run it.
 

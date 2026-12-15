@@ -17,11 +17,12 @@ import { useAuth } from './Auth'
 import { uniqueId } from './graph'
 import { describe } from './store'
 import { LogoPicker, WorkspaceLogo } from './WorkspaceLogo'
+import { T3Settings } from './T3Settings'
 import { DefinitionPanel } from './DefinitionPanel'
 import { WorkspaceTeam } from './WorkspaceTeam'
 import './workspace-page.css'
 
-export type WorkspacePageMode = 'new' | 'settings' | 'members' | 'team' | 'definition'
+export type WorkspacePageMode = 'new' | 'settings' | 'members' | 'team' | 'definition' | 't3'
 const starters = [
   ['blank', 'Blank', 'An empty canvas for your own boards and agents.', CirclePlus],
   ['content', 'Content', 'Turn a topic into a brief and a script ready to record.', Clapperboard],
@@ -53,7 +54,8 @@ export function WorkspacePage({
   const { user, local } = useAuth()
   const creating = mode === 'new'
   const definition = mode === 'definition'
-  const settings = mode === 'settings' || mode === 'members' || definition
+  const t3 = mode === 't3'
+  const settings = t3 || mode === 'settings' || mode === 'members' || definition
   const [base, setBase] = useState(snapshot.config)
   const original = base.workspaces.find((w) => w.id === workspace.id) ?? workspace
   const [name, setName] = useState(creating ? initialName : workspace.name)
@@ -83,10 +85,10 @@ export function WorkspacePage({
           ? 'Name your workspace'
           : 'Workspace settings'
   useEffect(() => {
-    if (definition) return
+    if (definition || t3) return
     dirty(changed)
     return () => dirty(false)
-  }, [changed, dirty, definition])
+  }, [changed, dirty, definition, t3])
   useEffect(() => {
     if (!settings) document.title = title + ' · Factory'
     document.querySelector<HTMLElement>('.setup-content h1')?.focus()
@@ -136,10 +138,10 @@ export function WorkspacePage({
       setPending(false)
     }
   }
-  if (!allowed && !definition)
+  if ((!allowed && !definition) || (t3 && !user.owner))
     return (
       <div className="loading">
-        <h1>Administrator access required</h1>
+        <h1>{t3 ? 'Owner access required' : 'Administrator access required'}</h1>
         <button className="secondary" onClick={close}>
           Return to workspace
         </button>
@@ -180,6 +182,11 @@ export function WorkspacePage({
                   </button>
                 </>
               )}
+              {user.owner && (
+                <button aria-current={t3 ? 'page' : undefined} onClick={() => openSettings('t3')}>
+                  <img width="16" height="16" alt="" src="/assets/client-t3.png" /> T3 Code
+                </button>
+              )}
               <button
                 aria-current={definition ? 'page' : undefined}
                 onClick={() => openSettings('definition')}
@@ -207,7 +214,9 @@ export function WorkspacePage({
         >
           <X />
         </button>
-        {definition ? (
+        {t3 ? (
+          <T3Settings />
+        ) : definition ? (
           <DefinitionPanel />
         ) : (
           <div className="setup-body">

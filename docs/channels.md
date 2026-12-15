@@ -12,13 +12,13 @@ The gear opens channel settings. Owners can configure [sync](board-sync.md) and 
 
 ## Pick up work
 
-**Available** lists unclaimed reviews and manual questions from every factory in the workspace. Choose **Pick up** to reserve an item. **Assigned to me** shows your claims and work that someone assigned to you. **Team** shows who holds the rest. Select a task to read it, release it or decide it. A release returns an item to Available. **Approve and release** accepts the edited text and lets the channel deliver it.
+**Available** lists unclaimed reviews and outstanding pre-upgrade questions from every factory in the workspace. Choose **Pick up** to reserve an item. **Assigned to me** shows your claims and work that someone assigned to you. **Team** shows who holds the rest. Select a task to read it, release it or decide it. A release returns an item to Available. **Approve and release** accepts the edited text and lets the channel deliver it.
 
 Choose **All channels**, **Subscribed** or one board in the filter. In the task views, select a board under **Workspace channels** to follow it or change the review setting. You can also click the board on a canvas and open **Reviews**. Owners and admins can subscribe teammates, assign items to editors and release stuck claims. Subscriptions are personal filters. They do not grant access, claim work or send notifications. Viewers can follow work but cannot take it. Workspaces with host commands restrict execution and decisions to the installation owner.
 
 ## Choose what requires a decision
 
-Each shared board is one channel. Enable **Require approval** to hold future arrivals for review before any worker can take them. This includes submissions, triggers and handoffs. Approval queues that same item once. Rejection closes that item. Each output channel reviews its own copy independently. An ordinary queued item waiting for a worker is not a human review. Direct agent runs bypass input boards and follow their output channels. An agent using a manual provider requests a human answer, which is separate from a review.
+Each shared board is one channel. Enable **Require approval** to hold future arrivals for review before any worker can take them. This includes submissions, triggers and handoffs. Approval queues that same item once. Rejection closes that item. Each output channel reviews its own copy independently. An ordinary queued item waiting for a worker is not a human review. Direct agent runs bypass input boards and follow their output channels. Only [pre-upgrade work](../SPEC.md#upgrading-old-workers) can still request a human answer.
 
 An unclaimed review can be decided directly. Once claimed, only its assignee can decide it. Use **Release** before handing it back to the team. A competing claim or edit invalidates the old task version. Read the current task before trying again.
 

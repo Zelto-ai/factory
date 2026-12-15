@@ -2,7 +2,7 @@ import { test as base, expect, type Page } from '@playwright/test'
 import { spawn, execFileSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHmac, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 
@@ -125,7 +125,7 @@ test('connect via handles, move a station and undo', async ({ studio: p }) => {
   await expect.poll(async () => (await agent.boundingBox())!.y).toBeCloseTo(box.y, 0)
 })
 
-test('create a factory, attach a shared board, edit a manual agent and annotate', async ({ studio: p }) => {
+test('create a factory, attach a shared board, edit an agent and annotate', async ({ studio: p }) => {
   await button(p, 'New factory').click()
   await p.getByRole('textbox', { name: 'Name' }).fill('Resolution desk')
   await button(p, 'Create factory').click()
@@ -146,14 +146,15 @@ test('create a factory, attach a shared board, edit a manual agent and annotate'
   await expect(reviewer.locator('.agent-provider')).toHaveText('mock')
   await expect(reviewer.locator('.orb svg')).toHaveAttribute('data-face', icon!)
   await expect(reviewer.locator('.orb svg')).toHaveCSS('color', color)
-  await p.getByLabel('Provider').selectOption('manual')
+  await expect(p.getByLabel('Provider').locator('option[value="manual"]')).toHaveCount(0)
+  await p.getByLabel('Instructions').fill('Checked {{input}}')
   await button(p, 'Boards').click()
-  const watch = inspector(p).getByRole('button', { name: 'Resolved', exact: true }).first()
+  const watch = inspector(p).getByRole('button', { name: 'Watch Resolved', exact: true })
   await watch.click()
   await expect(watch).toHaveAttribute('aria-pressed', 'true')
   await button(p, 'Save agent').click()
   await expect(button(p, 'Save agent')).toHaveCount(0)
-  await expect(reviewer.locator('.agent-provider')).toHaveText('manual')
+  await expect(reviewer.locator('.agent-provider')).toHaveText('mock')
   await expect(p.getByTestId('rf__edge-board:resolved-agent:reviewer')).toBeAttached()
   await button(p, 'Sticky note (N)').click()
   await p.locator('.canvas').click({ position: { x: 165, y: 185 } })
@@ -166,8 +167,7 @@ test('create a factory, attach a shared board, edit a manual agent and annotate'
   await button(p, 'New task in Resolved').click()
   await p.getByRole('textbox', { name: 'Task' }).fill('Check reporting')
   await button(p, 'Add task').click()
-  await p.getByLabel('Your answer').fill('All good')
-  await button(p, 'Submit answer').click()
+  await expect(inspector(p).getByText('Checked Check reporting', { exact: true }).first()).toBeVisible()
   await expect(inspector(p).getByText('Completed', { exact: true })).toBeVisible()
 })
 
@@ -424,36 +424,28 @@ test('a concurrent decision preserves unsent review text without allowing stale 
   await expect(p.getByLabel('Unsent draft', { exact: true })).toHaveCount(0)
 })
 
-test('a manual answer remains recoverable when someone else answers first', async ({ studio: p }) => {
-  await p
-    .getByTestId('rf__node-agent:writer')
-    .getByRole('button', { name: 'Spec writer', exact: true })
-    .click()
-  await p.getByLabel('Provider').selectOption('manual')
+test('a retired manual agent stays paused until a provider is chosen and enabled', async ({
+  studio: p,
+}, info) => {
+  const file = info.outputPath('studio', 'factory.yaml')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('provider: mock', 'provider: manual'))
+  await p.reload()
+  const node = p.getByTestId('rf__node-agent:writer')
+  await expect(node.locator('.agent-provider')).toHaveText('Set up')
+  await expect(button(p, 'Run Spec writer once')).toBeDisabled()
+  await node.getByRole('button', { name: 'Spec writer', exact: true }).click()
+  const provider = p.getByLabel('Provider')
+  await expect(provider).toHaveValue('unconfigured')
+  await expect(provider.locator('option[value="manual"]')).toHaveCount(0)
+  const enabled = p.getByRole('switch', { name: 'Agent enabled' })
+  await expect(enabled).toBeDisabled()
+  await provider.selectOption('mock')
+  await expect(enabled).not.toBeChecked()
+  await enabled.click()
   await button(p, 'Save agent').click()
-  await expect(inspector(p)).toHaveCount(0)
-  await button(p, 'New task').click()
-  await p.getByRole('textbox', { name: 'Task' }).fill('Invoice export')
-  await button(p, 'Add task').click()
-  await p.getByLabel('Your answer').fill('My local answer')
-  const origin = new URL(p.url()).origin
-  const {
-    tasks: [task],
-  } = await (await p.request.get(origin + '/api/v1/state')).json()
-  const response = await p.request.post(origin + '/api/v1/command', {
-    data: {
-      action: 'answer',
-      workspace: task.workspace,
-      task: task.id,
-      version: task.version,
-      text: 'Other answer',
-    },
-  })
-  expect(response.ok()).toBe(true)
-  await expect(p.getByLabel('Unsent answer', { exact: true })).toHaveValue('My local answer')
-  await expect(inspector(p).getByText('Other answer', { exact: true }).first()).toBeVisible()
-  await expect(button(p, 'Submit answer')).toHaveCount(0)
-  await expect(button(p, 'Approve')).toHaveCount(0)
+  await expect(node.locator('.agent-provider')).toHaveText('mock')
+  await p.reload()
+  await expect(button(p, 'Run Spec writer once')).toBeEnabled()
 })
 
 test('workspace starters default to blank and support can reuse the same board IDs', async ({
@@ -1426,4 +1418,126 @@ test('channels work before the first factory and finding a channel preserves dra
   await p.reload()
   await expect(p.getByText('A draft for the editorial team')).toBeVisible()
   expect((await currentWorkspace(p)).factories).toEqual([])
+})
+
+test('T3 choices use the current workspace, clear stale selections and never accept free text', async ({
+  studio: p,
+}) => {
+  let connected = false
+  const seen: string[] = []
+  await p.route('**/api/v1/command', async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action !== 't3') return route.fallback()
+    seen.push(body.workspace + '/' + body.operation)
+    await route.fulfill({
+      json: {
+        connected,
+        environments: connected
+          ? ['local', 'team'].map((id) => ({
+              id,
+              name: id,
+              projects: [{ id: id + '-project', name: id + ' project', path: '/test/' + id }],
+              providers: [
+                { id: 'codex', name: 'Codex', models: [{ id: 'gpt-test', name: 'Test model' }] },
+                { id: 'claude', name: 'Claude', models: [{ id: 'opus-test', name: 'Opus' }] },
+              ],
+            }))
+          : [],
+      },
+    })
+  })
+  const node = p.getByTestId('rf__node-agent:writer')
+  await node.getByRole('button', { name: 'Spec writer', exact: true }).click()
+  const select = (name: string) => p.getByRole('combobox', { name, exact: true })
+  const save = button(p, 'Save agent')
+  await select('Provider').selectOption('t3-connect')
+  await expect(button(p, 'T3 connection settings')).toBeVisible()
+  await expect(save).toBeDisabled()
+  await expect(p.getByRole('textbox', { name: 'Repository' })).toHaveCount(0)
+  connected = true
+  await button(p, 'Refresh choices').click()
+  await select('Environment').selectOption('local')
+  await select('Repository').selectOption('local-project')
+  await select('T3 provider').selectOption('codex')
+  await select('Model').selectOption('gpt-test')
+  await expect(save).toBeEnabled()
+  await select('T3 provider').selectOption('claude')
+  await expect(select('Model')).toHaveValue('')
+  await expect(save).toBeDisabled()
+  await select('Model').selectOption('opus-test')
+  await select('Environment').selectOption('team')
+  await expect(select('Repository')).toHaveValue('')
+  await expect(select('T3 provider')).toHaveValue('')
+  await expect(select('Model')).toBeDisabled()
+  await expect(save).toBeDisabled()
+  expect(seen).toEqual(['studio/status', 'studio/status'])
+  p.once('dialog', (d) => d.accept())
+  await button(p, 'T3 connection settings').click()
+  await expect(p).toHaveURL(/workspace=studio&page=t3$/)
+})
+
+test('workspace T3 settings approve, refresh, disconnect and scope the Chat picker', async ({
+  studio: p,
+  context,
+}) => {
+  const env = {
+    id: 'mac',
+    name: 'Local Mac',
+    projects: [
+      { id: 'docs', name: 'Docs', path: '/test/docs' },
+      { id: 'tool', name: 'Tool', path: '/test/tool' },
+    ],
+    providers: [{ id: 'codex', name: 'Codex', models: [{ id: 'gpt', name: 'GPT test' }] }],
+  }
+  const models = env.projects.map((project) => JSON.stringify(['mac', project.id, 'codex', 'gpt']))
+  let connected = false
+  let refreshed = false
+  await context.route('https://example.invalid/test-approval', (route) => route.fulfill({ body: 'OK' }))
+  await p.route('**/api/v1/command', async (route) => {
+    const { action, workspace, operation, url, request } = route.request().postDataJSON()
+    if (action === 'chat' && request.operation === 'providers')
+      return route.fulfill({
+        json: {
+          providers: [{ id: 't3-connect', name: 'T3 Code', available: true, models, detail: 'Connected' }],
+        },
+      })
+    if (action !== 't3') return route.fallback()
+    expect(workspace).toBe('studio')
+    if (operation === 'connect') {
+      expect(url).toBe('https://example.invalid/mcp')
+      connected = true
+      return route.fulfill({
+        json: {
+          connected: false,
+          pending: true,
+          environments: [],
+          authorizationUrl: 'https://example.invalid/test-approval',
+        },
+      })
+    }
+    if (operation === 'refresh') refreshed = true
+    if (operation === 'disconnect') connected = false
+    return route.fulfill({ json: { connected, environments: connected ? [env] : [] } })
+  })
+  await button(p, 'Settings').click()
+  await button(p, 'T3 Code').click()
+  await p.reload()
+  await p.getByLabel('MCP URL').fill('https://example.invalid/mcp')
+  await button(p, 'Connect T3 Code').click()
+  await expect(p.getByRole('link', { name: 'Open authorization' })).toBeVisible()
+  await expect(p.getByText('Connected', { exact: true })).toBeVisible()
+  await p.getByText('Local Mac', { exact: true }).click()
+  await expect(p.getByText('/test/docs')).toBeVisible()
+  await p.locator('.t3-settings').getByRole('button', { name: 'Refresh' }).click()
+  await expect.poll(() => refreshed).toBe(true)
+  await button(p, 'Chat').click()
+  await button(p, /Choose model, GPT test/).click()
+  await p.getByLabel('T3 repository and environment').selectOption({ label: 'Tool · Local Mac' })
+  await p.getByRole('option', { name: 'GPT test · Codex' }).click()
+  await expect(button(p, /Choose model, GPT test · Codex · Tool/)).toBeVisible()
+  await button(p, 'Settings').click()
+  await button(p, 'T3 Code').click()
+  p.once('dialog', (d) => d.accept())
+  await button(p, 'Disconnect').click()
+  await expect(p.getByLabel('MCP URL')).toBeVisible()
 })

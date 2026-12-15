@@ -11,6 +11,7 @@ pub mod grants;
 pub mod listener;
 pub mod listener_ipc;
 mod reviews;
+pub mod t3;
 use crate::{
     engine::Sessions,
     model::{Config, MAX_BYTES, Workspace, render},
@@ -112,6 +113,11 @@ pub enum Action {
         workspace: String,
         board: String,
         user: Option<String>,
+    },
+    T3 {
+        workspace: String,
+        operation: t3::Operation,
+        url: Option<String>,
     },
     AgentGrants {
         workspace: String,
@@ -382,7 +388,7 @@ impl Service {
     }
 
     fn providers(&self) -> Vec<&str> {
-        let mut providers = vec!["mock", "manual"];
+        let mut providers = vec!["mock"];
         providers.extend(self.sessions.keys().map(String::as_str));
         providers
     }
@@ -442,6 +448,14 @@ impl Service {
             Listener { request } => self.forward_listener(&request),
             BoardSync { request } => self.board_sync(*request),
             Chat { workspace, request } => self.chat(&workspace, *request, false),
+            T3 {
+                workspace,
+                operation,
+                url,
+            } => {
+                self.config()?.workspace(&workspace)?;
+                t3::manage(&self.path, &workspace, operation, url)
+            }
             AgentGrants { workspace, base } => {
                 self.review_agent_grants(&workspace, base.as_deref())
             }

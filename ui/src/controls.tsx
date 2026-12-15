@@ -46,15 +46,23 @@ export function Toggle({
   checked,
   onChange,
   hint,
+  disabled,
 }: {
   label: string
   checked: boolean
   onChange: (value: boolean) => void
   hint?: string
+  disabled?: boolean
 }) {
   return (
     <label className="toggle">
-      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input
+        type="checkbox"
+        role="switch"
+        disabled={disabled}
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span>
         {label}
         {hint && <small>{hint}</small>}

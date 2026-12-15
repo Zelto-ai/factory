@@ -86,7 +86,13 @@ async fn counts_only_selected_workspace_and_leaves_tasks_untouched() {
     ]});
     fs::write(&path, config.to_string()).unwrap();
     let app = Service::open(&path).unwrap();
-    let cfg = app.config().unwrap();
+    let mut cfg = app.config().unwrap();
+    let human = &mut cfg.workspaces[0].factories[0].agents[1];
+    assert_eq!(human.provider, "unconfigured");
+    assert!(!human.enabled);
+    // Seed historical work from before this provider was retired.
+    human.enabled = true;
+    human.provider = "manual".into();
     let studio = cfg.workspace("studio").unwrap();
     for agent in ["draft", "human", "fail", "draft"] {
         app.runtime
@@ -102,6 +108,7 @@ async fn counts_only_selected_workspace_and_leaves_tasks_untouched() {
         Service::execute_at(&path, doctor("studio")).unwrap()
     );
     assert!(!report.to_string().contains("private-input"));
+    assert!(has(&report, "warning", "agent_unconfigured", "agent/human"));
     assert!(report.to_string().contains("2 tasks awaiting review"));
     for code in [
         "workspace_paused",

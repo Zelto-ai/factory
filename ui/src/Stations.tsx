@@ -214,8 +214,19 @@ function AgentDisc({ agent }: { agent: Agent }) {
           <Play fill="currentColor" />
         </Icon>
       )}
-      <span className="agent-provider" title={'Provider: ' + agent.provider}>
-        {agent.provider}
+      <span
+        className="agent-provider"
+        title={
+          agent.provider === 'unconfigured'
+            ? 'Choose provider in agent settings'
+            : 'Provider: ' + agent.provider
+        }
+      >
+        {agent.provider === 'unconfigured'
+          ? 'Set up'
+          : agent.provider === 't3-connect'
+            ? 'T3'
+            : agent.provider}
       </span>
       <div className="agent-name">
         <button

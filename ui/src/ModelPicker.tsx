@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Cpu, Gauge, LockKeyhole, RefreshCw, Search, Star, X } from 'lucide-react'
+import { shortT3Model } from './t3'
 import type { ChatProvider } from './chat-api'
 import './model-picker.css'
 
@@ -18,6 +19,10 @@ type Props = {
 type Row = { provider: ChatProvider; model: string; key: string; name: string }
 const keyOf = (provider: string, model: string) => JSON.stringify([provider, model])
 function modelName(provider: ChatProvider, model: string) {
+  if (provider.id === 't3-connect') {
+    const target = provider.targets?.get(model)
+    return target ? target.model + ' · ' + target.provider + ' · ' + target.project : shortT3Model(model)
+  }
   if (model === 'default') return provider.name + ' default'
   const name = provider.catalog?.find((m) => m.id === model)?.name || model
   return name.replace(/^gpt-/, 'GPT-')
@@ -30,6 +35,7 @@ const effortNames: Record<string, string> = {
   max: 'Max',
 }
 export function ProviderIcon({ id }: { id: string }) {
+  if (id === 't3-connect') return <img src="/assets/client-t3.png" alt="" />
   if (id === 'claude') return <img src="/assets/client-claude.png" alt="" />
   return id === 'codex' ? <img src="/assets/client-codex.png" alt="" /> : <Cpu aria-hidden="true" />
 }
@@ -39,6 +45,7 @@ function providerRank(id: string) {
 function providerLabel(provider?: ChatProvider) {
   if (!provider?.available) return 'Unavailable'
   if (provider.accountLabel) return provider.accountLabel
+  if (provider.id === 't3-connect') return 'Workspace connection'
   if (provider.id === 'codex') return 'ChatGPT'
   if (provider.id === 'claude') return 'Claude login'
   return 'On this host'
@@ -97,6 +104,11 @@ function PickerDialog({
     p.models.map((m) => ({ provider: p, model: m, name: modelName(p, m), key: keyOf(p.id, m) })),
   )
   const selected = providers.find((p) => p.id === tab)
+  const targets = selected?.targets
+  const [repository, setRepository] = useState(provider?.targets?.get(model)?.key ?? '')
+  const projects = new Map<string, string>()
+  targets?.forEach((t) => projects.set(t.key, t.project + ' · ' + t.environment))
+  const currentProject = projects.has(repository) ? repository : projects.keys().next().value
   const blocked = (p: ChatProvider) => locked && p.id !== provider?.id
   const scoped = all.filter((row) => !blocked(row.provider))
   const searching = !!search.trim()
@@ -107,7 +119,11 @@ function PickerDialog({
         ? rankedModels(scoped, search, stars)
         : tab === 'stars'
           ? scoped.filter((row) => stars.includes(row.key))
-          : scoped.filter((row) => row.provider.id === tab)
+          : scoped.filter(
+              (row) =>
+                row.provider.id === tab &&
+                (!currentProject || targets?.get(row.model)?.key === currentProject),
+            )
   const index = Math.max(
     0,
     rows.findIndex((row) => row.key === cursor),
@@ -296,6 +312,20 @@ function PickerDialog({
                 <small>{providerLabel(selected)}</small>
               ))}
           </div>
+          {!searching && currentProject && selected && !blocked(selected) && (
+            <select
+              className="model-project"
+              aria-label="T3 repository and environment"
+              value={currentProject}
+              onChange={(e) => setRepository(e.target.value)}
+            >
+              {[...projects].map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
           <div id={list} role="listbox" aria-label="Models" className="model-list">
             {!searching && selected && (!selected.available || blocked(selected)) ? (
               <p className="model-empty">
@@ -320,14 +350,18 @@ function PickerDialog({
                   <button
                     type="button"
                     id={list + '-' + i}
-                    title={row.model}
+                    title={row.provider.id === 't3-connect' ? row.name : row.model}
                     role="option"
                     aria-selected={current === row.key}
                     disabled={!row.provider.available}
                     onClick={() => pick(row)}
                   >
                     {(searching || tab === 'stars') && <ProviderIcon id={row.provider.id} />}
-                    <span>{row.name}</span>
+                    <span>
+                      {!searching && currentProject && targets?.has(row.model)
+                        ? targets.get(row.model)!.model + ' · ' + targets.get(row.model)!.provider
+                        : row.name}
+                    </span>
                     {!row.provider.available ? (
                       <small>Unavailable</small>
                     ) : (

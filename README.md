@@ -37,7 +37,13 @@ The content starter runs offline with two template agents. You can try the compl
 
 ### Who writes the draft?
 
-Choose an agent on the canvas and look under **Provider**. With **manual**, a person writes the answer. With **mock**, Factory inserts the input into a template. To generate a draft with Codex or Ollama, [authorize the agent on the worker machine](docs/local-agents.md). A review on the output channel lets someone decide whether to pass that draft along.
+Choose an agent on the canvas and look under **Provider**. An unconfigured agent stays disabled until you choose its provider and enable it. With **mock**, Factory inserts the input into a template. To generate a draft with Codex or Ollama, [authorize the agent on the worker machine](docs/local-agents.md). A review on the output channel lets someone decide whether to pass that draft along.
+
+## Connect T3 Code
+
+In T3 Code, open **Settings → Sharing & access → Use in another app (MCP)** and copy the MCP URL. In Factory, open **Settings → T3 Code** in the intended workspace. Paste the URL and approve access in T3. Choose a T3 environment, project, provider and model in agent settings or the Chat picker. [Connection guide and permissions](integrations/t3/README.md)
+
+Existing manual agents load disabled and keep their connections. Select a provider, enable the agent and save. Human approvals stay on channels.
 
 ## Start in Chat
 

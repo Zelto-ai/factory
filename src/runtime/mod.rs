@@ -481,6 +481,10 @@ async fn execute(task: &Task, sessions: &Sessions, project: Option<&Path>) -> Re
     if worker.provider == "mock" {
         return simulate(worker, &input);
     }
+    if worker.provider == "t3-connect" {
+        let path = project.ok_or("Open a Factory project to use T3.")?;
+        return crate::service::t3::execute(path, task, worker, &input).await;
+    }
     if crate::service::grants::is_local(&worker.provider) {
         let path = project
             .ok_or("This runtime has no trusted project path.")?

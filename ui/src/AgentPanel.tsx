@@ -1,11 +1,13 @@
 import { AgentIcon, AvatarPicker } from './AgentIcon'
 import { readAvatar, saveAvatar } from './avatars'
 import { useEffect, useState } from 'react'
-import { ChevronRight, Play, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, Hash, Play, Search, Trash2 } from 'lucide-react'
 import { useAuth } from './Auth'
+import { useT3Agent } from './T3Agent'
 import { LocalModel, isLocal, localProviders } from './LocalModel'
 import type { Agent } from './api'
-import { CheckRow, Icon, Inspector, Submit, Toggle } from './controls'
+import './board-picker.css'
+import { Icon, Inspector, Submit, Toggle } from './controls'
 import { useEditor } from './editor'
 import { agentKey, removeStation } from './graph'
 import { Triggers } from './Triggers'
@@ -31,14 +33,23 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   const providers = [
     ...new Set([
       'mock',
-      'manual',
-      ...snapshot.providers,
-      ...(owner ? Object.keys(localProviders) : []),
+      ...snapshot.providers.filter((p) => p !== 'manual' && p !== 'unconfigured'),
+      ...(owner ? ['t3-connect', ...Object.keys(localProviders)] : []),
       value.provider,
     ]),
   ]
   const local = isLocal(value.provider)
+  const unconfigured = value.provider === 'unconfigured'
+  const t3 = useT3Agent(value, owner)
   const stale = base !== snapshot.config
+  const missingT3 = t3.active && !t3.ready
+  const pausing =
+    agent.provider === 't3-connect' &&
+    !value.enabled &&
+    agent.model === value.model &&
+    agent.repo === value.repo &&
+    agent.environment === value.environment
+  const cannotSave = !changed || stale || !value.name.trim() || (missingT3 && !pausing)
   useEffect(() => {
     if (waiting && stale) {
       if (!changed) setBase(snapshot.config)
@@ -54,6 +65,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   }
 
   async function save() {
+    if (cannotSave) return
     const ok = await change((f) => {
       saveAvatar(f, agent.id, avatar)
       f.agents = f.agents.map((a) => (a.id === agent.id ? value : a))
@@ -77,6 +89,11 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       open()
     }
   }
+  const [filter, setFilter] = useState('')
+  const query = filter.trim().replace(/^#/, '').toLowerCase()
+  const boards = workspace.boards.filter(
+    (b) => b.name.toLowerCase().includes(query) || b.id.includes(query),
+  )
   function toggle(field: 'watches' | 'outputs', id: string) {
     const current = value[field]
     update({ [field]: current.includes(id) ? current.filter((key) => key !== id) : [...current, id] })
@@ -88,7 +105,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       actions={
         <Icon
           label="Run once"
-          disabled={!agent.enabled || paused || changed || (local && !authorized)}
+          disabled={!agent.enabled || paused || changed || (local && !authorized) || missingT3}
           onClick={() =>
             open({
               kind: 'run',
@@ -143,30 +160,42 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
           <label>
             Provider
             <select
+              aria-label="Provider"
               value={value.provider}
               onChange={(e) => {
                 const provider = e.target.value
-                update(
-                  isLocal(provider)
-                    ? { provider, model: provider === 'factory-codex' ? 'default' : '' }
-                    : { provider, ...(local ? { model: '' } : {}) },
-                )
+                const reset = provider === 't3-connect' || t3.active
+                update({
+                  provider,
+                  ...(reset ? { environment: '', repo: '' } : {}),
+                  ...(reset || local || isLocal(provider)
+                    ? { model: provider === 'factory-codex' ? 'default' : '' }
+                    : {}),
+                })
               }}
             >
               {providers.map((name) => (
-                <option key={name} value={name}>
-                  {isLocal(name) ? localProviders[name] : name}
+                <option key={name} value={name} disabled={name === 'unconfigured'}>
+                  {name === 'unconfigured'
+                    ? 'Choose provider'
+                    : name === 't3-connect'
+                      ? 'T3 Code'
+                      : isLocal(name)
+                        ? localProviders[name]
+                        : name}
                 </option>
               ))}
             </select>
             <small>
               {value.provider === 'mock'
                 ? 'Local template. Use {{input}} for the task text.'
-                : value.provider === 'manual'
-                  ? 'A human supplies the answer.'
-                  : local
-                    ? 'Connect reviewed output channels before authorizing this model.'
-                    : 'Runs the configured local session command.'}
+                : unconfigured
+                  ? 'Choose a provider before enabling this agent. Set up human reviews on the output channel.'
+                  : t3.active
+                    ? 'Use the T3 connection for this workspace.'
+                    : local
+                      ? 'Connect reviewed output channels before authorizing this model.'
+                      : 'Runs the configured local session command.'}
             </small>
           </label>
           <label>
@@ -187,12 +216,14 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
               onAccess={setAuthorized}
             />
           )}
+          {t3.active && t3.fields(update)}
           <Toggle
             label="Agent enabled"
+            disabled={unconfigured || (missingT3 && !value.enabled)}
             checked={value.enabled}
             onChange={(enabled) => update({ enabled })}
           />
-          {!local && (
+          {!local && !t3.active && !unconfigured && (
             <details className="execution">
               <summary>Model, repo and environment</summary>
               <small>
@@ -221,26 +252,86 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
             Remove agent
           </button>
         </section>
-        <section hidden={tab !== 'Boards'}>
-          {workspace.boards.length === 0 && <p>Create a board to connect this agent to a queue.</p>}
-          {(['watches', 'outputs'] as const).map((field) => (
-            <div key={field}>
-              <h3>{field === 'watches' ? 'Watch boards' : 'Output boards'}</h3>
-              <p>
-                {field === 'watches'
-                  ? 'One available agent claims each task.'
-                  : 'Each connected board receives a task.'}
-              </p>
-              {workspace.boards.map((board) => (
-                <CheckRow
-                  key={board.id}
-                  label={board.name}
-                  on={value[field].includes(board.id)}
-                  action={() => toggle(field, board.id)}
+        <section hidden={tab !== 'Boards'} className="board-picker">
+          {workspace.boards.length === 0 ? (
+            <p>Create a board to connect this agent to a queue.</p>
+          ) : (
+            <>
+              <div className="bp-counts" aria-live="polite">
+                <span>
+                  <ArrowDownToLine />
+                  Watching {value.watches.length}
+                </span>
+                <span>
+                  <ArrowUpFromLine />
+                  Outputs {value.outputs.length}
+                </span>
+              </div>
+              <div className="bp-search">
+                <Search />
+                <input
+                  type="search"
+                  aria-label="Search boards"
+                  placeholder="Search boards"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.preventDefault()
+                    if (e.key === 'Escape' && filter) {
+                      e.preventDefault()
+                      setFilter('')
+                    }
+                  }}
                 />
-              ))}
-            </div>
-          ))}
+              </div>
+              <table aria-label="Agent board connections">
+                <thead>
+                  <tr>
+                    <th>Board</th>
+                    <th>Watch</th>
+                    <th>Output</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {boards.map((board) => (
+                    <tr key={board.id}>
+                      <th scope="row">
+                        <div>
+                          <Hash />
+                          <span>{board.name}</span>
+                        </div>
+                      </th>
+                      {(['watches', 'outputs'] as const).map((field) => {
+                        const watch = field === 'watches'
+                        const Icon = watch ? ArrowDownToLine : ArrowUpFromLine
+                        const active = value[field].includes(board.id)
+                        const label = watch ? 'Watch ' + board.name : 'Output to ' + board.name
+                        return (
+                          <td key={field}>
+                            <button
+                              type="button"
+                              aria-label={label}
+                              title={
+                                active
+                                  ? (watch ? 'Stop watching ' : 'Stop sending to ') + board.name
+                                  : label
+                              }
+                              aria-pressed={active}
+                              onClick={() => toggle(field, board.id)}
+                            >
+                              <Icon />
+                            </button>
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!boards.length && <p role="status">No matching boards</p>}
+              <small>Watch to pick up tasks. Each output receives a copy of the result.</small>
+            </>
+          )}
         </section>
         <div hidden={tab !== 'Triggers'} onInvalidCapture={() => setTab('Triggers')}>
           <Triggers
@@ -252,7 +343,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
         </div>
         <footer>
           <span className="meta">{agent.id}</span>
-          <Submit disabled={!changed || stale || !value.name.trim()}>Save agent</Submit>
+          <Submit disabled={cannotSave}>Save agent</Submit>
         </footer>
       </form>
     </Inspector>

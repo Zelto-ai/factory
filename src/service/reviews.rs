@@ -430,7 +430,8 @@ mod tests {
         let base = app.config().unwrap();
         let mut config = base.clone();
         config.workspaces[0].factories[0].agents[0].provider = "manual".into();
-        app.save(base, config.clone()).unwrap();
+        // Create already-bound work as it existed before the upgrade.
+        assert!(app.save(base.clone(), config.clone()).is_err());
         let ws = config.workspace("studio").unwrap();
         let board = app.runtime.enqueue(ws, "inbox", "Draft", None).unwrap();
         app.runtime.run(ws, "writer", "No channel", None).unwrap();
@@ -466,7 +467,7 @@ mod tests {
         .unwrap();
         let mut host = config.clone();
         host.workspaces[0].factories[0].agents[0].provider = "host".into();
-        app.save(config, host).unwrap();
+        app.save(base, host).unwrap();
         assert_eq!(pick(&admin, v + 2).unwrap_err(), HOST_ONLY);
         assert_eq!(answer(&admin, v + 2).unwrap_err(), HOST_ONLY);
         pick(&owner, v + 2).unwrap();

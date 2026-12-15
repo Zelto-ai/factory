@@ -68,4 +68,43 @@ export async function support(client: Factory) {
   return result;
 }
 
-if (import.meta.main) await support(new Factory({ baseUrl: process.argv[2] }));
+if (import.meta.main) {
+  const url = new URL(process.argv[2] ?? "http://127.0.0.1:4141");
+  if (
+    url.protocol !== "http:" ||
+    !["127.0.0.1", "localhost"].includes(url.hostname) ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  )
+    throw Error("Use a trusted local Factory URL, e.g. http://127.0.0.1:4141.");
+
+  const client = new Factory({ baseUrl: url.origin });
+  const session = await client.session();
+  if (!session.initialized)
+    throw Error("Create the owner account in Factory first.");
+  let owner = session.local;
+  if (!session.local) {
+    const email = process.env.FACTORY_EMAIL;
+    const password = process.env.FACTORY_PASSWORD;
+    if (!email || !password)
+      throw Error(
+        "Set FACTORY_EMAIL and FACTORY_PASSWORD for the instance owner.",
+      );
+    const account = await client.login({ email, password }).catch(() => {
+      throw Error("Sign-in failed. Check your Factory account and port.");
+    });
+    owner = account.user?.owner === true;
+  }
+  try {
+    if (!owner)
+      throw Error(
+        "Creating the example workspace requires the instance owner.",
+      );
+    await support(client);
+  } finally {
+    if (!session.local) await client.logout();
+  }
+}

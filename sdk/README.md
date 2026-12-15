@@ -23,6 +23,8 @@ npm run example
 
 The example creates a new workspace in the server's configuration, runs two mock agents, approves an edited sample spec and prints the engineering result. Each invocation adds a workspace. To select another local server, pass its URL after `--` as in `npm run example -- http://127.0.0.1:4242`.
 
+To run the example against an authenticated server, first create the owner account in the UI. Inject the owner's `FACTORY_EMAIL` and `FACTORY_PASSWORD` from private storage into the example process and run the same command. The example signs in, creates the workspace and signs out on exit. Use a trusted loopback server. Avoid putting credentials in arguments, shell history or project files.
+
 For a separate ESM project, run `npm pack` inside `sdk/` and install the resulting tarball with `npm install /path/to/zelto-factory-0.1.0.tgz`. The default server is `http://127.0.0.1:4141`. Use `--local-no-auth` only for a disposable, trusted local project. It gives every local caller owner access. A project with existing accounts rejects this flag.
 
 ## Sign in and manage access

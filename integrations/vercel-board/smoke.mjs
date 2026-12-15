@@ -1,6 +1,8 @@
 // A local, isolated end-to-end run with the real Rust server and Board SDK.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { once } from "node:events";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { createInterface } from "node:readline";
@@ -18,11 +20,16 @@ const team = board({ backend });
 const children = [];
 const signal = AbortSignal.timeout(30_000);
 
-function start(file, args, stdio = "inherit") {
+function start(file, args, stdio = "inherit", env = {}) {
   const proc = spawn(file, args, {
     cwd,
     stdio,
-    env: { PATH: process.env.PATH, HOME: cwd, NODE_NO_WARNINGS: process.env.NODE_NO_WARNINGS },
+    env: {
+      ...env,
+      PATH: process.env.PATH,
+      HOME: cwd,
+      NODE_NO_WARNINGS: process.env.NODE_NO_WARNINGS,
+    },
   });
   proc.on("error", (err) => console.error(err.message));
   children.push(proc);
@@ -43,7 +50,9 @@ async function waitFor(read) {
 
 try {
   await copyFile(join(root, "examples/support/factory.yaml"), join(cwd, "factory.yaml"));
-  const server = start(binary, ["serve", "--local-no-auth", "--port", "0"], ["ignore", "inherit", "pipe"]);
+  const anonymous = process.argv.includes("--local-no-auth");
+  const flags = anonymous ? ["--local-no-auth"] : [];
+  const server = start(binary, ["serve", ...flags, "--port", "0"], ["ignore", "inherit", "pipe"]);
   const lines = createInterface({ input: server.stderr, signal });
   let port;
   lines.on("line", (line) => {
@@ -52,35 +61,86 @@ try {
   });
   await waitFor(() => port);
   const base = `http://127.0.0.1:${port}/api/v1`;
-  const state = async () => (await fetch(base + "/state", { signal })).json();
+  const headers = { "Content-Type": "application/json" };
+  const credentials = {};
+  let ownerHash;
+  if (!anonymous) {
+    const email = "operator@example.org",
+      password = randomUUID();
+    const setup = await fetch(base + "/session", {
+      method: "POST",
+      headers,
+      signal,
+      redirect: "error",
+      body: JSON.stringify({ action: "setup", name: "Operator", email, password }),
+    });
+    assert.ok(setup.ok);
+    const token = setup.headers
+      .get("Set-Cookie")
+      ?.match(/^factory_session_\d+=([a-f0-9]{64});/)?.[1];
+    assert.ok(token);
+    headers.Authorization = "Bearer " + token;
+    ownerHash = createHash("sha256").update(token).digest();
+    credentials.FACTORY_EMAIL = email;
+    credentials.FACTORY_PASSWORD = password;
+  }
+  const state = async () =>
+    (await fetch(base + "/state", { signal, headers, redirect: "error" })).json();
   await waitFor(() => state().catch(() => null));
   const { task } = await team.tasks.create("support", "CSV export drops the last row.");
   console.log("Board · queued support ticket", task.id);
-  const bridge = start(process.execPath, [
-    join(import.meta.dirname, "bridge.mjs"),
-    "--local",
-    "board",
-    "--port",
-    port,
-    "--channel",
-    "support",
-    "--workspace",
-    "studio",
-    "--board",
-    "inbox",
-    "--publish",
-    "resolved=done",
-    "--once",
-  ]);
+  const launch = () =>
+    start(
+      process.execPath,
+      [
+        join(import.meta.dirname, "bridge.mjs"),
+        "--local",
+        "board",
+        "--port",
+        port,
+        "--channel",
+        "support",
+        "--workspace",
+        "studio",
+        "--board",
+        "inbox",
+        "--publish",
+        "resolved=done",
+        "--once",
+      ],
+      "inherit",
+      credentials,
+    );
+  let bridge = launch();
   const review = await waitFor(async () =>
     (await state()).tasks.find((t) => t.status === "review"),
   );
   assert.equal((await team.thread(task.id)).message.task.state, "claimed");
   assert.equal((await team.tasks.list({ channel: "done" })).tasks.length, 0);
   console.log("Factory · reviewing spec, source claimed, output empty");
+  if (!anonymous) {
+    // Expire only the bridge's session in the disposable test project.
+    const db = new DatabaseSync(join(cwd, ".factory", "auth.sqlite3"));
+    try {
+      const expired = db
+        .prepare("UPDATE sessions SET expires=0 WHERE token_hash != ?")
+        .run(ownerHash);
+      assert.equal(expired.changes, 1);
+    } finally {
+      db.close();
+    }
+    const [code] = await once(bridge, "exit", { signal });
+    assert.equal(code, 1);
+    assert.equal((await team.thread(task.id)).message.task.state, "ready");
+    children.splice(children.indexOf(bridge), 1);
+    bridge = launch();
+    await waitFor(async () => (await team.thread(task.id)).message.task.state === "claimed");
+    console.log("Factory · expired session released the claim, fresh login resumed it");
+  }
   const approval = await fetch(base + "/command", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
+    redirect: "error",
     signal,
     body: JSON.stringify({
       action: "approve",
@@ -93,6 +153,18 @@ try {
   console.log("Factory · approved, Engineering can start");
   const [exit] = await once(bridge, "exit", { signal });
   assert.equal(exit, 0);
+  assert.equal((await state()).tasks.filter((t) => t.board === "inbox").length, 1);
+  if (!anonymous) {
+    const db = new DatabaseSync(join(cwd, ".factory", "auth.sqlite3"));
+    try {
+      assert.equal(
+        db.prepare("SELECT count(*) AS n FROM sessions WHERE token_hash != ?").get(ownerHash).n,
+        0,
+      );
+    } finally {
+      db.close();
+    }
+  }
   assert.equal((await team.thread(task.id)).message.task.state, "completed");
   const { tasks } = await team.tasks.list({ channel: "done" });
   assert.equal(tasks.length, 1);

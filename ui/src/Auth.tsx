@@ -103,6 +103,38 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return () => controller.abort()
   }, [attempt])
 
+  // Membership can change in a different browser. The server always decides
+  // permissions; keep the visible controls in sync with its current grants.
+  useEffect(() => {
+    if (!session?.user || session.local || busy || invite !== null) return
+    const controller = new AbortController()
+    let checking = false
+    async function refresh() {
+      if (document.hidden || checking) return
+      checking = true
+      try {
+        const next = await sessionRequest(
+          undefined,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        )
+        if (!controller.signal.aborted) {
+          setSession((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
+        }
+      } catch {
+        // The workspace poll owns connection errors. Retry on the next tick.
+      } finally {
+        checking = false
+      }
+    }
+    const interval = window.setInterval(refresh, 10000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', refresh)
+      controller.abort()
+    }
+  }, [session?.user?.id, session?.local, busy, invite])
+
   async function authenticate(command: Command) {
     if (busy) return
     setBusy(true)
@@ -123,6 +155,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (session?.user && invite === null) {
     return (
       <Auth.Provider
+        key={session.user.id}
         value={{
           user: session.user,
           local: session.local,

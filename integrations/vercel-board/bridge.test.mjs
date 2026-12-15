@@ -182,3 +182,64 @@ test("polls with the last accepted ETag and never sends it on submissions", asyn
   assert.deepEqual(await api.state(), { paused: [4] });
   assert.deepEqual(requests, [null, 'W/"abc"', null, 'W/"abc"']);
 });
+
+test("sign-in rejects incomplete credentials, failed logins and unrelated cookies safely", async (t) => {
+  const api = factoryApi("4141", new AbortController().signal);
+  const email = "worker@example.org";
+  const password = "synthetic-test-only";
+  const secret = "a".repeat(64);
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls++;
+    assert.equal(url, "http://127.0.0.1:4141/api/v1/session");
+    assert.equal(init.redirect, "error");
+    assert.deepEqual(JSON.parse(init.body), { action: "login", email, password });
+    return Response.json(
+      { error: password },
+      {
+        status: calls === 1 ? 400 : 200,
+        headers: { "Set-Cookie": `factory_session_9876=${secret}; HttpOnly` },
+      },
+    );
+  });
+  await assert.rejects(api.login(email), /Set both/);
+  assert.equal(calls, 0);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(
+      api.login(email, password),
+      (error) =>
+        error.message.startsWith("Factory sign-in failed") &&
+        ![email, password, secret].some((value) => error.message.includes(value)),
+    );
+  }
+});
+
+test("denied enqueue releases a claim without retrying or disclosing the session", async (t) => {
+  const { team, route, state, source, status } = setup();
+  const id = await source();
+  const signal = AbortSignal.timeout(3000);
+  const api = factoryApi("4141", signal);
+  const token = "b".repeat(64);
+  const actions = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    const action = init.body ? JSON.parse(init.body).action : "state";
+    actions.push(action);
+    if (action === "login") {
+      return Response.json(
+        {},
+        { headers: { "Set-Cookie": `factory_session_4141=${token}; HttpOnly` } },
+      );
+    }
+    assert.equal(init.headers.Authorization, "Bearer " + token);
+    if (action === "enqueue") return Response.json({ error: token }, { status: 403 });
+    return Response.json(state);
+  });
+  await api.login("worker@example.org", "synthetic-test-only");
+  await assert.rejects(
+    processNext({ team, api, route, signal }),
+    (error) => error.message.startsWith("Factory denied access") && !error.message.includes(token),
+  );
+  assert.equal(await status(id), "ready");
+  await api.logout();
+  assert.deepEqual(actions, ["login", "state", "enqueue", "logout"]);
+});

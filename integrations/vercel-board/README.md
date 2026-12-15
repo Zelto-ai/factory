@@ -14,11 +14,13 @@ npm test
 npm run smoke
 ```
 
-The smoke test creates disposable local Board and Factory databases. It starts the Rust server and bridge, submits a support ticket, verifies that approval holds the source claim, approves the mock spec and checks for exactly one ready result on Board. No Vercel account or cloud requests are needed.
+The smoke test creates disposable local Board and Factory databases. It creates a temporary account, starts the bridge, submits a support ticket and forces the session to expire during review. The test checks that the bridge releases the claim and resumes the same Factory task after restart, then approves the mock spec and checks for exactly one ready result on Board. Run `npm run smoke -- --local-no-auth` to exercise a disposable server without accounts. No Vercel account or cloud requests are needed.
 
 ## Run the bridge
 
-Start `factory serve` from the root with the [starter definition](../../factory.yaml). In another shell, run these commands from `integrations/vercel-board`.
+Start `factory serve` from the root with the [starter definition](../../factory.yaml). Set up the owner in the UI and invite a dedicated editor to the target workspace. The example uses mock workers. Workspaces with host commands require the owner.
+
+In another shell, run these commands from `integrations/vercel-board`. Supply the bridge account's `FACTORY_EMAIL` and `FACTORY_PASSWORD` to the **bridge process** through a private environment or secret manager. Keep them out of arguments, shell history, Board tasks and project files. Omit both only for a disposable `factory serve --local-no-auth` project.
 
 ```sh
 node --input-type=module <<'JS'
@@ -43,6 +45,8 @@ Approve the spec in Factory. The bridge writes the result to the local Board cha
 - `--port NUMBER` selects the local Factory server. The default is 4141.
 - `--channel` selects an exact Board channel. The bridge uses the SDK's default ownership rules. Use a dedicated channel containing trusted text tasks. Avoid overlapping routes or chains that lead back to the source.
 - Repeat `--publish factory-board=board-channel` for each terminal output. Only unwatched Factory boards can be published. Unmapped queues, disabled workers and human reviews keep the source pending. A completed agent with no outputs requires no mapping.
+
+The bridge signs in once over loopback, keeps the seven-day session token in memory and attempts to sign out on shutdown. Expired or revoked sessions and denied access stop the bridge and release held claims. Check the account and restart with the same route to resume. The bridge never automatically resubmits a password.
 
 ## Delivery semantics
 

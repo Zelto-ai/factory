@@ -231,3 +231,72 @@ fn migration_handles_long_ids_without_masking_a_missing_route() {
             .contains("missing board")
     );
 }
+
+#[tokio::test]
+async fn retired_workers_load_disabled_without_claiming_work_or_editing_yaml() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("factory.yaml");
+    let legacy = r#"
+version: 1
+workspaces:
+- id: studio
+  name: Studio
+  boards:
+    - { id: inbox, name: Inbox }
+    - { id: out, name: Out }
+  factories:
+    - id: content
+      name: Content
+      layout: { future: [keep] }
+      agents:
+        - { id: writer, name: Writer, provider: manual, instructions: Write, watches: [inbox], outputs: [out], approval: true }
+"#;
+    fs::write(&path, legacy).unwrap();
+    let service = Service::open(&path).unwrap();
+    let config = service.config().unwrap();
+    let ws = config.workspace("studio").unwrap();
+    let worker = ws.agent("writer").unwrap();
+    assert_eq!(worker.provider, "unconfigured");
+    assert!(!worker.enabled);
+    assert_eq!(worker.instructions, "Write");
+    assert!(ws.board("out").unwrap().review);
+    assert_eq!(ws.factories[0].layout, json!({"future":["keep"]}));
+    assert!(service.runtime.run(ws, "writer", "direct", None).is_err());
+    let queued = service
+        .runtime
+        .enqueue(ws, "inbox", "pending", None)
+        .unwrap();
+    assert!(
+        !service
+            .runtime
+            .tick(&config, &Default::default())
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        service.runtime.task("studio", &queued.id).unwrap().version,
+        queued.version
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+    let mut invalid = config.clone();
+    invalid.workspaces[0].factories[0].agents[0].enabled = true;
+    assert!(invalid.validate().unwrap_err().contains("before enabling"));
+    invalid.workspaces[0].factories[0].agents[0].provider = "manual".into();
+    assert!(invalid.validate().unwrap_err().contains("retired"));
+    service
+        .execute(Action::Save {
+            base: config.clone(),
+            config: config.clone(),
+        })
+        .unwrap();
+    assert_eq!(json!(service.config().unwrap()), json!(config));
+    assert!(
+        !fs::read_to_string(path)
+            .unwrap()
+            .contains("provider: manual")
+    );
+    let schema = json!(schemars::schema_for!(Config));
+    let agent = &schema["$defs"]["Agent"];
+    assert_eq!(agent["properties"]["provider"]["not"]["const"], "manual");
+    assert_eq!(agent["then"]["properties"]["enabled"]["const"], false);
+}

@@ -14,6 +14,7 @@ import {
   Workflow,
   X,
 } from 'lucide-react'
+import { withT3Targets, shortT3Model } from './t3'
 import { useAuth } from './Auth'
 import { useEditor } from './editor'
 import { Icon } from './controls'
@@ -90,8 +91,10 @@ function Turn({
           <img src="/assets/mark-dark.svg" alt="" />
           Factory{' '}
           <small>
-            {turn.provider}
-            {turn.model && turn.model !== 'default' ? ' · ' + turn.model : ''}
+            {turn.provider === 't3-connect' ? 'T3 Code' : turn.provider}
+            {turn.model && turn.model !== 'default'
+              ? ' · ' + (turn.provider === 't3-connect' ? shortT3Model(turn.model) : turn.model)
+              : ''}
             {turn.effort ? ' · ' + turn.effort : ''}
           </small>
         </div>
@@ -320,8 +323,9 @@ function OwnerChat({
     const start = setTimeout(
       () =>
         void chat(workspace.id, { operation: 'providers' })
-          .then((r) => {
-            if (live) setProviders(r.providers || [])
+          .then((r) => withT3Targets(workspace.id, r.providers || []))
+          .then((rows) => {
+            if (live) setProviders(rows)
           })
           .catch((e) => {
             if (live) setProviderError(describe(e))

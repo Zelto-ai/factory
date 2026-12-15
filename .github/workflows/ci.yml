@@ -34,7 +34,7 @@ jobs:
         working-directory: ui
         run: npx playwright install --with-deps chromium && npm run test:e2e
       - name: Test opt-in T3 adapter with a simulated host
-        run: FACTORY_BIN="$PWD/target/debug/factory" node --test integrations/t3/thread.test.mjs
+        run: FACTORY_BIN="$PWD/target/debug/factory" node --test integrations/t3/*.test.mjs
       - name: Verify opt-in deployed Board adapters
         working-directory: integrations/vercel-board/deploy
         run: npm ci && npm test && node --env-file=sample.env check.mjs

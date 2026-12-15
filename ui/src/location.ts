@@ -19,7 +19,13 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
     return { workspace: '' }
   const workspace = params.get('workspace')!
   const page = params.get('page')
-  if (page === 'doctor' || page === 'members' || page === 'definition' || page === 'settings')
+  if (
+    page === 'doctor' ||
+    page === 'members' ||
+    page === 'definition' ||
+    page === 't3' ||
+    page === 'settings'
+  )
     return { workspace, page }
   if (page === 'activity') {
     const status = params.get('status')
@@ -44,7 +50,7 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
 export function selectionHash(selection: Selection) {
   const params = new URLSearchParams({ workspace: selection.workspace })
   if (
-    !['chat', 'channels', 'activity', 'doctor', 'settings', 'members', 'definition'].includes(
+    !['chat', 'channels', 'activity', 'doctor', 'settings', 'members', 'definition', 't3'].includes(
       selection.page ?? '',
     ) &&
     selection.factory !== undefined

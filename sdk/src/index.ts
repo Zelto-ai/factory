@@ -16,6 +16,7 @@ import type {
   Board,
   BoardRequest,
   ChatRequest,
+  T3Request,
   Command,
   Config,
   ConfigInput,
@@ -59,6 +60,21 @@ type AuthRequest =
   | ({ action: "login" } & Credentials)
   | ({ action: "accept"; token: string; name?: string } & Credentials)
   | { action: "logout" };
+
+/** Encode selected T3 catalog IDs for an agent. Does not enable or run it. */
+export function t3Selection(ids: {
+  environment: string;
+  project: string;
+  provider: string;
+  model: string;
+}) {
+  return {
+    provider: "t3-connect",
+    environment: ids.environment,
+    repo: ids.project,
+    model: JSON.stringify([ids.provider, ids.model]),
+  } as const;
+}
 
 export interface FactoryOptions {
   baseUrl?: string;
@@ -188,7 +204,7 @@ export class Factory {
       method: command ? "POST" : "GET",
       headers,
       body: command ? JSON.stringify(command) : undefined,
-      signal: deadline(this.#timeout ?? (command?.action === "board_sync" ? 150_000 : command?.action === "install_agent" ? 60_000 : 15_000), signal),
+      signal: deadline(this.#timeout ?? (command?.action === "board_sync" || command?.action === "t3" ? 150_000 : command?.action === "install_agent" ? 60_000 : 15_000), signal),
       redirect: "error",
     });
     if (response.status === 401 && identity === this.#identity) this.#reset();
@@ -339,6 +355,11 @@ export class Factory {
     return this.command({action:"revoke_agent",workspace,agent});
   }
 
+  /** Owner only. Inspect or manage one workspace's T3 Connect MCP settings. */
+  t3(workspace: string, request: T3Request = { operation: "status" }, signal?: AbortSignal) {
+    return this.command({ ...request, action: "t3", workspace }, signal);
+  }
+
   chat(workspace: string, request: ChatRequest) {
     return this.command({action:"chat",workspace,request});
   }
@@ -476,6 +497,11 @@ export class WorkspaceClient {
     });
   }
 
+  /** Owner only. Defaults to inspecting this workspace's T3 connection. */
+  t3(request: T3Request = { operation: "status" }, signal?: AbortSignal) {
+    return this.#client.t3(this.id, request, signal);
+  }
+
   /** Read local channel messages without advancing your read marker. */
   messages(board: string, query: MessageQuery = {}) {
     return this.#client.command({
@@ -529,7 +555,7 @@ export class WorkspaceClient {
     return this.#client.command({ action: "assign", ...this.#channelRevision(task), user });
   }
 
-  /** Pending approvals and manual answers for the signed-in account. */
+  /** Pending approvals and pre-upgrade answers for the signed-in account. */
   reviews(user?: string) {
     return this.#client.command({ action: "reviews", workspace: this.id, user });
   }

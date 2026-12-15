@@ -27,7 +27,7 @@ export function useAssignment() {
   const viewer = useViewer(workspace.id)
   const ownerOnly =
     !user.owner &&
-    workspace.factories.some((f) => f.agents.some((a) => !['mock', 'manual'].includes(a.provider)))
+    workspace.factories.some((f) => f.agents.some((a) => !['mock', 'unconfigured'].includes(a.provider)))
   const { members } = useContext(InboxContext)
   async function move(task: Task, action: 'pick' | 'release' | 'assign', member?: string) {
     const ref = { task: task.id, version: task.version }
@@ -164,7 +164,7 @@ export function ChannelsPage({
         <div className="channel-heading">
           <div>
             <h2>Tasks</h2>
-            <p>Pick up a review or answer a question from any factory in {workspace.name}.</p>
+            <p>Pick up a review from any factory in {workspace.name}.</p>
           </div>
         </div>
         <div className="channel-toolbar">
@@ -296,7 +296,7 @@ export function ChannelsPage({
                   Browse available tasks
                 </button>
               ) : (
-                <p>Reviews and manual questions appear here when they reach a channel.</p>
+                <p>Reviews appear here when work reaches a channel that requires approval.</p>
               )}
             </div>
           )}

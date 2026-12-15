@@ -50,7 +50,7 @@ fn state_and_actions_are_scoped_to_current_membership() {
     assert_eq!(state["config"]["workspaces"].as_array().unwrap().len(), 1);
     assert_eq!(state["tasks"].as_array().unwrap().len(), 1);
     assert_eq!(state["paused"], json!(["studio"]));
-    assert_eq!(state["providers"], json!(["mock", "manual"]));
+    assert_eq!(state["providers"], json!(["mock"]));
     assert!(!state.to_string().contains("sandbox"));
     let mut former = viewer.clone();
     former.roles.clear();

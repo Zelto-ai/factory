@@ -413,7 +413,32 @@ export type ChatTurn = {id:string;text:string;answer:string;provider:string;mode
 export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
+export type T3Request =
+  | { operation: "status" | "refresh" | "disconnect"; url?: never }
+  | { operation: "connect"; url: string };
+
+export type T3Environment = {
+  id: string;
+  name: string;
+  projects: { id: string; name: string; path: string }[];
+  providers: {
+    id: string;
+    name: string;
+    models: { id: string; name: string }[];
+  }[];
+};
+export type T3Connection = {
+  connected: boolean;
+  environments: T3Environment[];
+  url?: string;
+  /** Private, single-user browser authorization link. */
+  authorizationUrl?: string;
+  pending?: boolean;
+  error?: string;
+};
+
 export type Command =
+  | ({ action: "t3"; workspace: string } & T3Request)
   | { action: "profile"; picture?: string; expected_account?: string }
   | {action:"agent_grants";workspace:string;base?:Workspace}
   | {action:"grant_agent";workspace:string;agent:string;fingerprint:string;confirm:boolean}
@@ -467,6 +492,7 @@ interface Results {
   agent_grants:AgentGrants;
   grant_agent:AgentGrants;
   revoke_agent:AgentGrants;
+  t3: T3Connection;
   chat: ChatState;
   board_sync: BoardResult;
   listener: ListenerResult;

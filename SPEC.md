@@ -9,7 +9,7 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 | Agent field | Meaning |
 | --- | --- |
 | id, name | Required identity and display name |
-| provider | Defaults to mock. The manual provider delegates to a person. Other names select trusted session commands. |
+| provider | Defaults to mock in portable definitions. Use unconfigured with enabled set to false to defer provider setup. Other names select configured workers. |
 | instructions | Up to 64 KiB. Mock mode replaces every `{{input}}` or appends the input. |
 | model, repo, environment | Optional execution metadata for the selected provider |
 | watches, outputs | Lists of workspace board IDs. An empty watch list allows direct starts only. |
@@ -19,6 +19,12 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 A schedule has an ID, `kind: schedule`, a five-field `cron`, IANA `timezone` (UTC by default) and optional `task`. A `webhook` or `slack` trigger references a secret by environment variable name beginning with `FACTORY_HOOK_`. Slack also requires a channel ID. Each trigger can be disabled independently with `enabled: false`.
 
 Automatic cycles, duplicate wires, missing boards and unknown fields are errors. Each reviewed channel accepts an edited approval or a rejection. Multiple output boards create independent tasks. A board without a watcher holds work until a consumer is available.
+
+## Upgrading old workers
+
+Opening an existing YAML file converts each `provider: manual` worker into a disabled agent with `provider: unconfigured` in memory. Its instructions, board connections, triggers and layout stay intact. Factory writes the change only when you save the definition. New saves through the API, SDK, CLI and MCP reject `manual`. The provider selector no longer offers it.
+
+Choose a provider and review queued work before enabling the agent. A disabled agent cannot claim a task or accept a direct run. Other enabled watchers on the same channel can still claim work. Tasks that were bound to the old worker keep their original snapshot. You can finish those answers with the existing task controls. To request human approval on new work, set `review: true` on the receiving channel.
 
 ## Workspace identity
 

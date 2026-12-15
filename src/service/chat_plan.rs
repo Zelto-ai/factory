@@ -18,12 +18,12 @@ Reviews happen exclusively on channels (boards). Use review:true on the relevant
 {"op":"detach_board","factory":"editorial","id":"ideas"}
 {"op":"place_board","factory":"editorial","id":"ideas"}
 "Remove unused channels" means detach_board for each ID in the chosen factory's unusedBoards. These are unconnected channels on this canvas. Do not rewire agents to make a board unused. Never delete the shared channel, its work or messages. A board absent from unusedBoards may already be off the canvas. Use place_board to restore an existing channel on a factory without changing its agents. Prefer these operations over add_board for existing IDs. For a standalone board, include the factory for placement. Only omit factory when wiring the board to an agent.
-{"op":"add_agent","factory":"editorial","id":"writer","name":"Writer","provider":"mock","instructions":"Draft a script from {{input}}","watches":["ideas"],"outputs":["drafts"]}
+{"op":"add_agent","factory":"editorial","id":"writer","name":"Writer","provider":"unconfigured","instructions":"Draft a script from {{input}}","watches":["ideas"],"outputs":["drafts"]}
 {"op":"update_agent","id":"writer","instructions":"Draft a 30 second script from {{input}}","watches":["ideas"],"outputs":["drafts"]}
 {"op":"rename","kind":"agent","id":"writer","name":"Script writer"}
 {"op":"add_schedule","agent":"writer","id":"weekday","cron":"0 9 * * 1-5","timezone":"UTC","task":"Prepare a script"}
 {"op":"add_webhook","board":"ideas","id":"incoming"}
-Boards belong to the workspace. A watcher claims work from an input board. Outputs reach the next agent through a shared board, even across factories. Never create cycles. New agents default to mock and no wires. Mock renders a template locally and manual waits for a person. No other providers. For update_agent specify only changed fields. Each given list replaces the whole list. Keep approvals unless the user explicitly asks. Rename kinds are factory, board and agent. New triggers are disabled. Both add_schedule and add_webhook require exactly one target. Use "board" for a shared queue or "agent" to run that agent directly. Schedules use five cron fields and an optional IANA timezone (default UTC) and task. Never generate credentials, commands, live actions or deletions. Leave protected agents and boards unchanged. Context may be truncated. Ask for missing information instead of guessing."#;
+Boards belong to the workspace. A watcher claims work from an input board. Outputs reach the next agent through a shared board, even across factories. Never create cycles. Create agents with provider unconfigured. They stay disabled until the user chooses a provider in agent settings. Say which agents need setup. Only use mock when the user explicitly requests a template or simulation. No other providers. For update_agent specify only changed fields. Each given list replaces the whole list. Keep approvals unless the user explicitly asks. Rename kinds are factory, board and agent. New triggers are disabled. Both add_schedule and add_webhook require exactly one target. Use "board" for a shared queue or "agent" to run that agent directly. Schedules use five cron fields and an optional IANA timezone (default UTC) and task. Never generate credentials, commands, live actions or deletions. Leave protected agents and boards unchanged. Context may be truncated. Ask for missing information instead of guessing."#;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -108,7 +108,7 @@ enum Change {
 }
 
 fn local(agent: &Agent) -> bool {
-    matches!(agent.provider.as_str(), "mock" | "manual")
+    matches!(agent.provider.as_str(), "mock" | "unconfigured")
 }
 
 // Protect the entire connected component of a live worker, including
@@ -505,7 +505,8 @@ impl Change {
                 let a = Agent {
                     id,
                     name: label(name)?,
-                    provider: provider.unwrap_or_else(|| "mock".into()),
+                    enabled: provider.as_deref() == Some("mock"),
+                    provider: provider.unwrap_or_else(|| "unconfigured".into()),
                     instructions,
                     watches,
                     outputs,
@@ -513,7 +514,7 @@ impl Change {
                     ..Default::default()
                 };
                 if !local(&a) {
-                    return Err("New agents must use mock or manual.".into());
+                    return Err("New agents must use unconfigured or mock.".into());
                 }
                 if locked(&a, protected) {
                     return Err(LIVE.into());
@@ -909,7 +910,7 @@ mod tests {
           {"op":"add_board","id":"briefs","name":"Briefs","review":true},
           {"op":"add_board","id":"scripts","name":"Scripts"},
           {"op":"add_agent","factory":"editorial","id":"research","name":"Research","instructions":"Brief {{input}}","watches":["topics"],"outputs":["briefs"]},
-          {"op":"add_agent","factory":"production","id":"writer","name":"Writer","provider":"manual","instructions":"Write a script","watches":["briefs"],"outputs":["scripts"]},
+          {"op":"add_agent","factory":"production","id":"writer","name":"Writer","provider":"mock","instructions":"Write a script","watches":["briefs"],"outputs":["scripts"]},
           {"op":"add_schedule","id":"weekday","agent":"research","cron":"0 9 * * 1-5"},
           {"op":"add_webhook","id":"new-topic","agent":"research"}
         ]));
@@ -917,8 +918,10 @@ mod tests {
         assert_eq!(summary.len(), 9);
         assert!(workspace.factories.is_empty());
         assert!(draft.boards[1].review);
-        assert_eq!(draft.agent("research").unwrap().provider, "mock");
-        assert_eq!(draft.agent("writer").unwrap().provider, "manual");
+        assert_eq!(draft.agent("research").unwrap().provider, "unconfigured");
+        assert!(!draft.agent("research").unwrap().enabled);
+        assert_eq!(draft.agent("writer").unwrap().provider, "mock");
+        assert!(draft.agent("writer").unwrap().enabled);
         assert!(draft.triggers().all(|(_, t)| !t.enabled));
         assert_eq!(draft.agent("research").unwrap().triggers[0].timezone, "UTC");
         draft.factories[1].layout = json!({"future":{"keep":true}});
@@ -954,6 +957,7 @@ mod tests {
         for invalid in [
             json!({"op":"delete_agent","id":"writer"}),
             json!({"op":"update_agent","id":"writer","provider":"mock","approval":false}),
+            json!({"op":"add_agent","factory":"script","name":"Old","id":"old","instructions":"test","provider":"manual"}),
             json!({"op":"add_agent","factory":"script","name":"Live","id":"live","instructions":"test","provider":"custom"}),
             json!({"op":"add_agent","factory":"script","name":"Live","id":"live","instructions":"test","command":["run"]}),
             json!({"op":"add_schedule","id":"week","agent":"writer","cron":"invalid"}),

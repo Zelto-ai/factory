@@ -1,14 +1,50 @@
 # Run an agent in T3 Code
 
+## Connect a workspace over MCP
+
+The Factory owner can connect a workspace to a running T3 Code environment. Install Node.js 24 on the Factory host. The Factory binary includes the MCP client. You can use it without installing a separate T3 CLI on that host.
+
+1. In T3 Code, open **Settings → Sharing & access** and copy **MCP URL**. Use the T3 Connect HTTPS address for another machine or a loopback address when both apps run on this computer.
+2. Open **Settings → T3 Code** in the Factory workspace. Paste that URL, click **Connect T3 Code** and approve the sign-in in T3. Complete the browser step on the Factory host so it can reach the local callback. Read-only access lets you inspect the catalog. To run agents, allow at least supervised access.
+3. In **Factories**, select an agent and choose **T3 Code** under **Provider**. Select an environment, repository, provider instance and model. Save the agent. Open **Doctor** to check its selection.
+4. Submit a new task. A T3 agent starts a supervised thread in the selected project checkout. The completed reply flows to the agent’s output channels. Check T3 before retrying a task that stopped for input or lost its connection. A retry can start another thread.
+
+You can also select **T3 Code** in the Chat model picker to build or revise a factory. Each turn sends the builder prompt and workspace context to a supervised T3 thread. Factory checks the returned proposal using the selected Chat permission mode. Stopping the local wait does not cancel a remote run.
+
+Use **Refresh** in workspace settings after enabling a provider or adding a project in T3. The picker uses active projects, reachable linked environments and the models advertised by T3. T3 may shorten large catalogs. Disconnect in Factory to remove the local connection. Revoke sign-in in T3 under **Sharing & access** to invalidate the grant there. Disconnecting cannot stop an existing thread.
+
+Connect only to a trusted server and workspace. Submitted tasks can use the selected provider account and project files. Channel reviews happen after the T3 run. OAuth credentials stay on the Factory host under `$HOME/.config/zelto-factory/t3`, scoped by project and workspace. Keep authorization URLs private. A copied project needs its own connection.
+
+### Terminal, SDK and MCP
+
+```sh
+factory t3 connect -w content --url https://YOUR-T3-ADDRESS/mcp
+# Open the printed authorization URL and approve the request.
+factory t3 status -w content --json
+factory t3 refresh -w content --json
+factory doctor -w content
+factory t3 disconnect -w content
+```
+
+For Chat, run `factory chat providers -w content --json`. Copy one complete model ID from `t3-connect` into `factory chat send -w content --provider t3-connect --model "$MODEL_ID" "Add a podcast factory"`. A Chat model ID combines environment, project, provider and model IDs.
+
+In the SDK use `client.workspace("content").t3({operation:"connect",url})`, then `.t3()` for status or `.t3({operation:"refresh"})` for fresh choices. The Factory MCP tool `factory_t3` takes `workspace`, `operation` and, for connect, `url`. Operations are `connect`, `status`, `refresh` and `disconnect`.
+
+For a definition edit, select IDs from one connected environment. Set `provider` to `t3-connect`, `environment` to its ID, `repo` to a project ID and `model` to the string produced by `JSON.stringify([provider.id, model.id])`. Save through the normal workspace edit path. Keep paths, tokens and server settings out of the definition.
+
+See [T3’s outside agents guide](https://github.com/pingdotgg/t3code/blob/ecb6443cc76b532d082d57749b47338d045c8c6b/docs/user/outside-agents.md) for connection permissions and linked environments.
+
+## Existing host CLI adapter (`provider: t3`)
+
 The optional Node adapter starts a fresh T3 thread in a Git worktree for an approved combination of workspace, agent, repository, environment and model. A private file maps those labels to a local project, base ref and T3 provider. T3 must already be running on the same machine with that project and model configured.
 
 ## Test offline first
 
-From the Factory repository root, use Node 22.18+ on macOS or Linux. There are no npm dependencies. All tests use a disposable fake T3 executable. The last two tests run the actual Factory CLI.
+From the Factory repository root, use Node 22.18+ on macOS or Linux. There are no npm dependencies. The tests use a disposable T3 executable, a loopback OAuth and MCP fixture, and the actual Factory CLI.
 
 ```sh
 cargo build --locked
-FACTORY_BIN="$PWD/target/debug/factory" node --test integrations/t3/thread.test.mjs
+FACTORY_BIN="$PWD/target/debug/factory" node --test integrations/t3/*.test.mjs
 ```
 
 The tests check the host CLI contract, successful reviews, human questions, timeouts and retries. They never call a live provider.

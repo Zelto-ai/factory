@@ -16,8 +16,14 @@ pub fn load() -> Result<Sessions, Box<dyn std::error::Error>> {
     };
     let sessions: Sessions = serde_json::from_slice(&std::fs::read(path)?)?;
     for (name, argv) in &sessions {
-        if name.trim().is_empty() || name == "manual" || argv.is_empty() || argv[0].is_empty() {
-            return Err("Invalid session name or command. 'manual' is reserved.".into());
+        if name.trim().is_empty()
+            || matches!(name.as_str(), "manual" | "unconfigured")
+            || argv.is_empty()
+            || argv[0].is_empty()
+        {
+            return Err(
+                "Invalid session name or command. 'manual' and 'unconfigured' are reserved.".into(),
+            );
         }
     }
     Ok(sessions)

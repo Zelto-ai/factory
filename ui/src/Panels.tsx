@@ -544,8 +544,8 @@ export function HelpPanel({ close }: { close: () => void }) {
             Open an input board and choose <b>New task</b>. Describe a request in your own words.
           </li>
           <li>
-            The connected agent picks it up. A mock agent runs a local template. A manual agent waits for
-            your answer.
+            The connected agent picks it up. A mock agent runs a local template. Enable reviews on the
+            output channel to check the result before handoff.
           </li>
           <li>
             Review a draft and approve it, request changes, or reject it. Follow <b>Handoffs</b> to see what

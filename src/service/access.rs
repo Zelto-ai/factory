@@ -39,7 +39,8 @@ fn require(user: &User, workspace: &str, minimum: Access) -> Result<(), String> 
 }
 
 pub(super) fn host_command(agent: &Agent) -> bool {
-    !matches!(agent.provider.as_str(), "mock" | "manual")
+    // Pre-upgrade task snapshots can still be answered by editors.
+    !matches!(agent.provider.as_str(), "mock" | "unconfigured" | "manual")
 }
 
 // A hook signature binds the workspace and trigger ID. Also pin the
@@ -143,7 +144,7 @@ impl Service {
             rows.retain(visible);
         }
         if let Some(rows) = body["providers"].as_array_mut() {
-            rows.retain(|p| matches!(p.as_str(), Some("mock" | "manual")));
+            rows.retain(|p| p.as_str() == Some("mock"));
         }
     }
 
@@ -278,6 +279,7 @@ impl Service {
                 return Ok(body);
             }
             Connection
+            | T3 { .. }
             | AgentGrants { .. }
             | GrantAgent { .. }
             | RevokeAgent { .. }

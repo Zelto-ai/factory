@@ -75,11 +75,17 @@ pub struct Factory {
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend(
+    "if" = {"properties":{"provider":{"const":"unconfigured"}},"required":["provider"]},
+    "then" = {"properties":{"enabled":{"const":false}},"required":["enabled"]}
+))]
 pub struct Agent {
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub instructions: String,
+    /// Choose a worker, or use unconfigured with enabled: false while designing.
+    #[schemars(extend("not" = {"const":"manual"}))]
     #[serde(default = "mock")]
     pub provider: String,
     #[serde(default)]
@@ -203,6 +209,14 @@ impl Config {
         let mut config: Self = serde_yaml_ng::from_slice(bytes).map_err(|e| e.to_string())?;
         for ws in &mut config.workspaces {
             ws.migrate_approvals();
+            // Only migrate definitions read from disk. A task already bound to
+            // the old worker keeps its snapshot and can still be answered.
+            for agent in ws.factories.iter_mut().flat_map(|f| &mut f.agents) {
+                if agent.provider == "manual" {
+                    agent.provider = "unconfigured".into();
+                    agent.enabled = false;
+                }
+            }
         }
         config.validate()?;
         Ok(config)
@@ -349,6 +363,18 @@ impl Workspace {
                 if a.approval {
                     return Err(format!(
                         "Agent '{}' uses legacy approval. Set review: true on its output boards instead.",
+                        a.id
+                    ));
+                }
+                if a.provider == "manual" {
+                    return Err(format!(
+                        "Agent '{}' uses the retired manual provider. Choose a provider or use unconfigured with enabled: false. Set review: true on channels for human approval.",
+                        a.id
+                    ));
+                }
+                if a.provider == "unconfigured" && a.enabled {
+                    return Err(format!(
+                        "Choose a provider before enabling agent '{}'.",
                         a.id
                     ));
                 }

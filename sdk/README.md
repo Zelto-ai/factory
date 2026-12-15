@@ -148,7 +148,7 @@ Approve the exact revision with `client.approve(draft, editedText)`, or omit the
 
 ### Follow a channel
 
-With a signed-in account, call `await pilot.subscribe("specs")` and then `const { reviews, answers } = await pilot.reviews()`. The private inbox groups pending channel reviews separately from manual answers. Use `pilot.unsubscribe("specs")` to stop following. Subscribers keep their existing role and permissions. Owners and admins can pass a current member ID as the second argument to subscribe or unsubscribe. The inbox always belongs to the signed-in user. Local no-auth mode has no private inbox.
+With a signed-in account, call `await pilot.subscribe("specs")` and then `const { reviews, answers } = await pilot.reviews()`. The private inbox groups pending channel reviews separately from answers pending before the upgrade. Use `pilot.unsubscribe("specs")` to stop following. Subscribers keep their existing role and permissions. Owners and admins can pass a current member ID as the second argument to subscribe or unsubscribe. The inbox always belongs to the signed-in user. Local no-auth mode has no private inbox.
 
 ### Migrate existing projects
 
@@ -159,7 +159,7 @@ Legacy YAML with agent `approval: true` loads with review enabled on each output
 - `pilot.run("writer", input, { key })` targets one worker directly. `enqueue` lets one eligible worker claim a board task. Reuse the same 1–512 byte key only for retries of that submission to the same destination.
 - `client.waitFor(task)` polls until a human needs to act or the task completes, fails or is rejected. Check `status` and `error` explicitly. Set `until`, `timeoutMs`, `intervalMs` or `signal` as needed. The default deadline is 30 seconds. Cancelling a wait leaves execution unchanged.
 - `pilot.tasks("specs")` lists tasks on the destination board. Match `parent` to the original task ID. A board without a watcher keeps tasks queued.
-- `client.answer(task, text)` supplies a manual worker's result. Check for external effects before calling `client.retry(failedTask)`.
+- `client.answer(task, text)` can complete an outstanding pre-upgrade answer. Check for external effects before calling `client.retry(failedTask)`.
 - `pilot.pause()` and `pilot.resume()` control new claims. Existing workers can finish.
 - `client.state()`, `client.schema()`, `client.validate(config)`, `client.save(base, draft)` and `client.preview(cron, timezone)` expose configuration and scheduling. `client.command(...)` accepts any typed v1 action.
 - HTTP errors throw `FactoryError` with the server's message and HTTP status. Local lookup errors use status zero. Transport errors and aborts retain the native fetch error.
@@ -264,3 +264,40 @@ await studio.setAgentAvatar("support", "archivist", null); // Reset to mint Gabl
 ```
 
 The exported `agentIcons` and `agentColors` list the presets. Custom colors accept six-digit hex values such as `#33cc99`. Appearance lives under the factory's `layout.agentAvatars`. Reset preserves unrelated metadata.
+
+## T3 Connect
+
+Use the installation owner session. Connections belong to a workspace. Inspect the environments, repository projects, providers and models returned by the connection before configuring agents.
+
+```ts
+const content = client.workspace("content")
+const connection = await content.t3()
+if (connection.connected) {
+  const { environments } = await content.t3({ operation: "refresh" })
+  for (const { name, projects, providers } of environments) {
+    console.log(name, projects.length, providers.length)
+  }
+}
+```
+
+To start authorization, call `await content.t3({ operation: "connect", url: mcpUrl })` with the endpoint from T3 Connect. Open the returned `authorizationUrl` privately in the owner's browser. After approval, call `await content.t3()` again. To remove the connection, use `await content.t3({ operation: "disconnect" })`. The client-level equivalent is `client.t3("content", request)`.
+
+Use `t3Selection` from `@zelto/factory` to encode the selected IDs without copying a token or a local repository path into the agent. Choose a project and provider from the same environment, and a model from that provider.
+
+```ts
+import { t3Selection } from "@zelto/factory"
+
+const settings = t3Selection({
+  environment: environment.id,
+  project: project.id,
+  provider: provider.id,
+  model: model.id,
+})
+await content.createAgent("production", {
+  ...settings,
+  id: "writer",
+  name: "Writer",
+  enabled: false,
+  instructions: "Draft a script from the approved brief.",
+})
+```

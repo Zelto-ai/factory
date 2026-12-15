@@ -2,7 +2,7 @@
 
 Start with a topic and your own source notes. The Research factory hands an approved brief to the Script factory. Approving the script puts it on **Ready to record**. Nothing records or publishes a video.
 
-Both agents start with the mock provider. It renders their instructions with your input so you can test the workflow offline. Replace that text during review, choose a manual worker, or connect a trusted provider to generate original drafts.
+Both agents start with the mock provider. It renders their instructions with your input so you can test the workflow offline. Replace that text during review or connect a trusted provider to generate original drafts.
 
 ## In the editor
 

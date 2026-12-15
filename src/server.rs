@@ -70,6 +70,7 @@ async fn command(
     let result = if matches!(
         action,
         Action::Profile { .. }
+            | Action::T3 { .. }
             | Action::InstallAgent { .. }
             | Action::Listener { .. }
             | Action::BoardSync { .. }

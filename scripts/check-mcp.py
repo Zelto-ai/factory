@@ -165,6 +165,7 @@ def check(exe, cwd, env, read_only):
                 names = {tool["name"] for tool in tools}
                 assert {"factory_reviews", "factory_channels", "factory_messages"} <= names
                 assert "factory_discussion" not in names
+                assert "factory_t3" not in names
                 assert call("messages", workspace="studio", board="inbox")["messages"] == []
                 mutation = {"name": "factory_discussion", "arguments": {"workspace": "studio",
                             "request": {"operation": "post", "board": "inbox", "text": "No write"}}}
@@ -180,7 +181,11 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  13 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 40
+            assert len(tools) == 41
+            disconnected = call("t3", workspace="studio", operation="status")
+            assert not disconnected["connected"] and disconnected["environments"] == []
+            status = subprocess.check_output([exe, "t3", "-w", "studio", "--json"], cwd=cwd, env=env)
+            assert json.loads(status) == disconnected
             assert "factory_profile" in {tool["name"] for tool in tools}
             assert rpc("tools/call", {"name":"factory_profile","arguments":{}})["result"]["isError"]
             if os.name == "posix":

@@ -10,6 +10,7 @@ import {
   CircleAlert,
   CircleDashed,
 } from 'lucide-react'
+import { shortT3Model } from './t3'
 import { ProviderIcon } from './ModelPicker'
 import { ConnectLink } from './Nav'
 import { WorkspaceLogo } from './WorkspaceLogo'
@@ -183,7 +184,9 @@ export function ThreadList({
                 <strong>{t.title}</strong>
                 <span className="thread-info">
                   <Laptop />
-                  <span>{t.model || 'Default model'}</span>
+                  <span>
+                    {t.provider === 't3-connect' ? shortT3Model(t.model) : t.model || 'Default model'}
+                  </span>
                   {t.provider && <ProviderIcon id={t.provider} />}
                 </span>
               </button>

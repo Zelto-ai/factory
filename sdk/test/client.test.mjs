@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { Factory, FactoryError, agentAvatar, agentIcons, agentColors, suggestAgentAvatar } from "@zelto/factory";
+import { Factory, FactoryError, t3Selection, agentAvatar, agentIcons, agentColors, suggestAgentAvatar } from "@zelto/factory";
 
 const draft = {
   workspace: "demo",
@@ -697,4 +697,30 @@ test("chat permissions apply only to the send that requests them", async () => {
   }
   await client.chat("demo", send);
   assert.deepEqual(calls.at(-1).body.request, send);
+});
+
+test("T3 Connect operations stay scoped to the selected workspace", async () => {
+  const state = { connected: false, environments: [] };
+  const { client, calls } = fixture(() => state);
+  const content = client.workspace("content");
+  assert.deepEqual(await content.t3(), state);
+  assert.deepEqual(calls[0].body, { action: "t3", workspace: "content", operation: "status" });
+  for (const request of [
+    { operation: "connect", url: "https://example.org/mcp" },
+    { operation: "refresh" },
+    { operation: "disconnect" },
+  ]) {
+    await content.t3({ ...request, workspace: "unrelated", action: "run" });
+    assert.deepEqual(calls.at(-1).body, { ...request, workspace: "content", action: "t3" });
+  }
+});
+
+
+test("T3 agent settings store catalog IDs without switching the agent on", () => {
+  const selection = t3Selection({
+    environment: "env", project: "repo", provider: "custom:account", model: "org/model",
+  });
+  assert.deepEqual(selection, {
+    environment: "env", repo: "repo", provider: "t3-connect", model: '["custom:account","org/model"]',
+  });
 });

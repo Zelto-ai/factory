@@ -20,7 +20,7 @@ async function server(t, authenticated = false) {
   if (!authenticated) args.push("--local-no-auth");
   const child = spawn(bin, args, {
     cwd,
-    env: { PATH: process.env.PATH },
+    env: { PATH: process.env.PATH, HOME: cwd },
   });
   const closed = once(child, "close");
   t.after(async () => {
@@ -78,10 +78,14 @@ test(
       }),
       /legacy approval|review: true/,
     );
+    await assert.rejects(
+      test.createAgent("auth", { id: "old", name: "Old", provider: "manual" }),
+      /retired manual provider/,
+    );
     const agent = await test.createAgent("auth", {
       id: "reviewer",
       name: "Reviewer",
-      provider: "manual",
+      provider: "mock",
       watches: ["inbox"],
       instructions: "Review {{input}}",
       outputs: ["drafts"],
@@ -98,24 +102,22 @@ test(
     );
     assert.equal((await test.tasks()).length, 1);
     assert.deepEqual(await test.resume(), { paused: false });
-    const pending = await client.waitFor(queued);
-    assert.equal(pending.status, "answer");
-    // This assignment captured the output channel's review setting when claimed.
+    const first = await client.waitFor(queued);
+    // Changing the policy leaves existing channel reviews intact.
     assert.equal((await test.setBoardReview("drafts", false)).review, undefined);
-    const first = await client.answer(pending, "First draft");
     assert.equal(first.status, "completed");
     const [held] = await test.tasks("drafts");
     assert.equal(held.parent, first.id);
     assert.equal(held.status, "review");
-    assert.equal(held.output, "First draft");
+    assert.equal(held.output, "Review A");
     await assert.rejects(client.changes(held, "Please revise"));
     assert.equal((await client.reject(held, "Rewrite")).status, "rejected");
     await assert.rejects(client.approve(held), /Task has changed/);
     const revised = await client.waitFor(await test.enqueue("inbox", "Revised"));
-    await client.answer(revised, "Updated");
+    assert.equal(revised.status, "completed");
     const next = (await test.tasks("drafts")).find((task) => task.parent === revised.id);
     assert.equal(next.status, "queued");
-    assert.equal(next.input, "Updated");
+    assert.equal(next.input, "Review Revised");
     await test.createAgent("auth", {
       id: "missing",
       name: "Missing",
@@ -235,6 +237,8 @@ test(
     const stop = { operation: "stop", ...key };
     await assert.rejects(owner.listener(status), { status: 401 });
     const initial = await owner.setup(ownerAccount);
+    assert.deepEqual(await owner.t3("test"), { connected: false, environments: [] });
+    await assert.rejects(owner.t3("missing"), /workspace/i);
     assert.equal((await owner.listener(status)).state, "stopped");
     assert.equal((await owner.listener(stop)).running, false);
     // Invalid local input must fail before adapter setup or network access.
@@ -278,6 +282,8 @@ test(
     await assert.rejects(member.boardSync({operation:"inspector_stop"}), {status:403});
     await assert.rejects(member.boardSync({operation:"inspector", local:true}), {status:403});
     await assert.rejects(member.connection(), { status: 403 });
+    await assert.rejects(member.workspace("test").t3(), { status: 403 });
+    await assert.rejects(member.workspace("test").t3({ operation: "disconnect" }), { status: 403 });
     assert.deepEqual(
       (await member.state()).config.workspaces.map((w) => w.id),
       ["test"],
@@ -326,7 +332,7 @@ test(
   },
 );
 
-test("board subscriptions track private reviews and manual answers without granting access", async (t) => {
+test("board subscriptions track private reviews without granting access", async (t) => {
   const baseUrl = await server(t, true);
   const owner = new Factory({ baseUrl });
   const viewer = new Factory({ baseUrl });
@@ -342,7 +348,7 @@ test("board subscriptions track private reviews and manual answers without grant
     id: "content",
     name: "Content",
     agents: [
-      { id: "writer", name: "Writer", provider: "manual", watches: ["ideas"] },
+      { id: "writer", name: "Writer", provider: "mock", instructions: "{{input}}", watches: ["ideas"] },
     ],
   });
   const invite = await ws.invite("reviewer@example.org", "viewer");
@@ -376,15 +382,17 @@ test("board subscriptions track private reviews and manual answers without grant
   assert.equal(queued.input, "Reviewed idea");
   assert.equal(queued.output, "");
   await assert.rejects(owner.approve(held));
-  const pending = await owner.waitFor(queued);
-  assert.equal(pending.status, "answer");
-  assert.deepEqual((await shared.reviews()).answers, [pending]);
+  const completed = await owner.waitFor(queued);
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.output, "Reviewed idea");
+  const pending = await ws.enqueue("ideas", "Another idea");
+  assert.deepEqual((await shared.reviews()).reviews, [pending]);
   assert.equal((await ws.unsubscribe("ideas", id)).subscribed, false);
   assert.equal((await shared.unsubscribe("ideas")).subscribed, false);
-  assert.deepEqual((await shared.reviews()).answers, []);
-  assert.deepEqual((await ws.reviews()).answers, [pending]);
-  await owner.answer(pending, "Finished");
-  assert.deepEqual((await ws.reviews()).answers, []);
+  assert.deepEqual((await shared.reviews()).reviews, []);
+  assert.deepEqual((await ws.reviews()).reviews, [pending]);
+  await owner.approve(pending, "Finished");
+  assert.deepEqual((await ws.reviews()).reviews, []);
 });
 
 test("channel assignments enforce scope, roles and the reviewed revision", async (t) => {
@@ -398,10 +406,11 @@ test("channel assignments enforce scope, roles and the reviewed revision", async
   });
   const ws = owner.workspace("test");
   await ws.createBoard({ id: "ideas", name: "Ideas", review: true });
+  await ws.createBoard({ id: "drafts", name: "Drafts", review: true });
   await ws.createFactory({
     id: "studio",
     name: "Studio",
-    agents: [{ id: "writer", name: "Writer", provider: "manual", watches: ["ideas"] }],
+    agents: [{ id: "writer", name: "Writer", provider: "mock", watches: ["ideas"], outputs: ["drafts"] }],
   });
   const email = "writer@example.org";
   const invitation = await ws.invite(email, "editor");
@@ -432,12 +441,13 @@ test("channel assignments enforce scope, roles and the reviewed revision", async
   assert.equal(assigned.assignee, writer);
   const queued = await editor.approve(assigned, "Edited pitch");
   assert.equal(queued.assignee, undefined);
-  const pending = await owner.waitFor(queued);
-  assert.equal(pending.status, "answer");
+  assert.equal((await owner.waitFor(queued)).status, "completed");
+  const [pending] = await ws.tasks("drafts");
+  assert.equal(pending.status, "review");
   assert.deepEqual((await team.channels()).available, [pending]);
   const mine = await ws.pick(pending);
   await assert.rejects(team.release(mine));
-  const complete = await owner.answer(mine, "Done");
+  const complete = await owner.approve(mine, "Done");
   assert.equal(complete.assignee, undefined);
   assert.deepEqual((await ws.channels()).assigned, []);
   assert.deepEqual((await team.channels()).others, []);

@@ -118,6 +118,8 @@ type Command =
   | { action: 'agent_grants'; workspace: string; base: Workspace }
   | { action: 'grant_agent'; workspace: string; agent: string; fingerprint: string; confirm: true }
   | { action: 'revoke_agent'; workspace: string; agent: string }
+  | { action: 't3'; workspace: string; operation: 'status' | 'refresh' | 'disconnect' }
+  | { action: 't3'; workspace: string; operation: 'connect'; url: string }
   | { action: 'connection' }
   | { action: 'schema' }
   | { action: 'validate'; config: Config }

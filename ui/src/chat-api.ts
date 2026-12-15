@@ -5,6 +5,7 @@ export type ChatProvider = {
   name: string
   accountLabel?: string
   models: string[]
+  targets?: Map<string, import('./t3').T3Target>
   catalog?: { id: string; name: string; efforts: string[]; defaultEffort?: string }[]
   available: boolean
   detail: string

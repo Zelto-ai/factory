@@ -368,3 +368,14 @@
     display: none;
   }
 }
+
+.model-project {
+  margin: 4px 12px 8px;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+  min-width: 0;
+  background: var(--field);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+}

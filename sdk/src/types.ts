@@ -187,6 +187,7 @@ export interface Config extends ConfigInput {
 }
 
 export type Status =
+  | "delivered"
   | "queued"
   | "running"
   | "answer"

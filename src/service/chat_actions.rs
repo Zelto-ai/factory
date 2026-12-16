@@ -532,6 +532,7 @@ fn relevant_tasks(service: &Service, ws: &Workspace, request: &str) -> Result<Ve
         "runs",
         "failed",
         "queued",
+        "delivered",
         "running",
         "reviews",
         "approve",

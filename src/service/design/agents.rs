@@ -413,6 +413,12 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
                 return Err("Choose a change to this agent.".into());
             }
             let mut summary = format!("Update {id} · {}", fields.join(", "));
+            if fields.contains(&"watches") && !a.watches.is_empty() {
+                summary.push_str(&format!(
+                    " · {} · Previously delivered reports stay in history",
+                    a.watches.join(", ")
+                ));
+            }
             if fields.contains(&"enabled") {
                 summary.push_str(if a.enabled {
                     " · enable agent"

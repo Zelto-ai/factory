@@ -981,3 +981,22 @@ test("design groups four widgets over HTTP and can dissolve the card without los
   await ws.design(ungroup, preview.revision);
   assert.deepEqual(await read(), saved.map(({ groupId, ...rest }) => rest));
 });
+
+test("connecting a first watcher preserves previous deliveries", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  await ws.createBoard({ id: "reports", name: "Reports" });
+  await ws.createFactory({ id: "sales", name: "Sales" });
+  for (const id of ["analyst", "reader"]) {
+    await ws.createAgent("sales", {
+      id, name: id, provider: "mock", instructions: "Read {{input}}",
+      outputs: id === "analyst" ? ["reports"] : [],
+    });
+  }
+  const old = await client.waitFor(await ws.run("analyst", "first"));
+  const edits = [{ op: "configure_agent", id: "reader", watches: ["reports"] }];
+  const draft = await ws.design(edits);
+  await ws.design(edits, draft.revision);
+  const tasks = (await client.state()).tasks;
+  assert.equal(tasks.find((task) => task.parent === old.id).status, "delivered");
+});

@@ -499,7 +499,7 @@ impl Service {
                 let board = row.map_err(err)?;
                 if watchers(old, &board) != watchers(next, &board) {
                     return Err(format!(
-                        "Board {board} has queued work. Finish it before changing its agents."
+                        "Channel {board} has pending tasks or reviews. Resolve them in Channels before changing its agents."
                     ));
                 }
             }
@@ -948,6 +948,125 @@ mod tests {
         )
         .unwrap();
         assert!(svc.guard_queued_work(ws, &next).is_ok());
+    }
+
+    #[tokio::test]
+    async fn pending_work_rolls_back_delivery_preservation() {
+        use crate::runtime::Status;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("factory.yaml");
+        std::fs::write(&path, include_bytes!("../../factory.yaml")).unwrap();
+        let svc = Service::open(&path).unwrap();
+        let base = svc.config().unwrap();
+        let ws = &base.workspaces[0];
+        let sessions = crate::engine::Sessions::default();
+        let run = svc
+            .runtime
+            .run(ws, "developer", "old", Some("report"))
+            .unwrap();
+        svc.runtime.tick(&base, &sessions).await.unwrap();
+        let delivery = svc
+            .runtime
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|t| t.parent == run.id)
+            .unwrap();
+        let edits = vec![
+            json!({"op":"add_agent","factory":"engineering","id":"reader","name":"Reader","provider":"mock","instructions":"Read {{input}}","watches":["resolved"]}),
+        ];
+        let preview = svc.design(None, &ws.id, edits.clone(), None).unwrap();
+        svc.runtime
+            .enqueue(ws, "resolved", "Pending", None)
+            .unwrap();
+        let revision = preview["revision"].as_str().unwrap().to_owned();
+        let error = svc.design(None, &ws.id, edits, Some(revision)).unwrap_err();
+        assert!(error.contains("pending tasks or reviews"));
+        assert_eq!(
+            svc.runtime.task(&ws.id, &delivery.id).unwrap().status,
+            Status::Queued
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            include_bytes!("../../factory.yaml")
+        );
+    }
+
+    #[tokio::test]
+    async fn first_watcher_does_not_replay_deliveries_after_restart() {
+        use crate::runtime::Status;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("factory.yaml");
+        std::fs::write(&path, include_bytes!("../../factory.yaml")).unwrap();
+        let svc = Service::open(&path).unwrap();
+        let base = svc.config().unwrap();
+        let ws = &base.workspaces[0];
+        let sessions = crate::engine::Sessions::default();
+        let run = svc
+            .runtime
+            .run(ws, "developer", "old", Some("report"))
+            .unwrap();
+        svc.runtime.tick(&base, &sessions).await.unwrap();
+        let delivery = svc
+            .runtime
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .find(|t| t.parent == run.id)
+            .unwrap();
+        let edits = vec![
+            json!({"op":"add_agent","factory":"engineering","id":"reader","name":"Reader","provider":"mock","instructions":"Read {{input}}","watches":["resolved"]}),
+        ];
+        let preview = svc.design(None, &ws.id, edits.clone(), None).unwrap();
+        let revision = preview["revision"].as_str().unwrap().to_owned();
+        assert_eq!(
+            svc.runtime.task(&ws.id, &delivery.id).unwrap().status,
+            Status::Queued
+        );
+        svc.design(None, &ws.id, edits.clone(), Some(revision.clone()))
+            .unwrap();
+        assert!(svc.design(None, &ws.id, edits, Some(revision)).is_err());
+        drop(svc);
+        let svc = Service::open(&path).unwrap();
+        let current = svc.config().unwrap();
+        let ws = &current.workspaces[0];
+        let saved = svc.runtime.task(&ws.id, &delivery.id).unwrap();
+        assert_eq!(saved.status, Status::Delivered);
+        assert_eq!(saved.input, delivery.input);
+        assert_eq!(saved.parent, run.id);
+        assert_eq!(
+            svc.runtime
+                .run(ws, "developer", "old", Some("report"))
+                .unwrap()
+                .id,
+            run.id
+        );
+        assert!(!svc.runtime.tick(&current, &sessions).await.unwrap());
+        let new = svc.runtime.run(ws, "developer", "new", None).unwrap();
+        for _ in 0..2 {
+            assert!(svc.runtime.tick(&current, &sessions).await.unwrap());
+        }
+        let runs = svc
+            .runtime
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .filter(|t| t.agent == "reader")
+            .collect::<Vec<_>>();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].parent, new.id);
+        assert!(
+            svc.runtime
+                .send_back(ws, &saved.id, delivery.version, "stale")
+                .is_err()
+        );
+        assert_eq!(
+            svc.runtime
+                .send_back(ws, &saved.id, saved.version, "revise")
+                .unwrap()
+                .agent,
+            "developer"
+        );
     }
 
     #[test]

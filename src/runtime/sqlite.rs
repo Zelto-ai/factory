@@ -92,6 +92,40 @@ fn migrate_replacements(db: &mut Connection) -> rusqlite::Result<()> {
 }
 
 impl SqliteBoard {
+    /// A terminal handoff displayed as Delivered must not become a new job
+    /// when its board gains a first consumer. Called under the queue writer lock.
+    pub(crate) fn preserve_deliveries(db: &Connection, workspace: &str, board: &str) -> Result<()> {
+        let mut q = db
+            .prepare(
+                "SELECT rowid FROM factory_tasks
+            WHERE workspace=?1 AND board=?2 AND status='queued' AND agent='' AND version=1
+            AND json_extract(data,'$.parent')<>''
+            AND coalesce(json_extract(data,'$.assignee'),'')=''",
+            )
+            .map_err(storage)?;
+        let ids = q
+            .query_map(params![workspace, board], |row| row.get::<_, i64>(0))
+            .map_err(storage)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage)?;
+        let mut lookup = db
+            .prepare("SELECT data FROM factory_tasks WHERE rowid=?1 AND workspace=?2")
+            .map_err(storage)?;
+        for id in ids {
+            let mut task = lookup
+                .query_row(params![id, workspace], read)
+                .map_err(storage)?;
+            task.transition(
+                Status::Delivered,
+                "Delivered before this channel had a watcher",
+            );
+            if !settle_row(db, &task).map_err(storage)? {
+                return Err("A channel delivery changed. Refresh and try again.".into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let mut db = Connection::open(path).map_err(storage)?;

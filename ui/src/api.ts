@@ -46,7 +46,7 @@ export interface Trigger {
   secret_env: string
   channel: string
 }
-export type Status = 'queued' | 'running' | 'answer' | 'review' | 'completed' | 'rejected' | 'failed'
+export type Status = 'delivered' | 'queued' | 'running' | 'answer' | 'review' | 'completed' | 'rejected' | 'failed'
 export interface Artifact {
   kind: 'pull_request' | 'linear_issue' | 'document' | 'image' | 'file' | 'deployment' | 'link'
   url: string
@@ -93,12 +93,13 @@ export interface Snapshot {
   version?: string
 }
 
-// A handoff on an output-only channel has reached its destination. Keep
-// the underlying queue intact so a future consumer can still pick it up.
-export function displayStatus(task: Task, workspace: Workspace): Status | 'delivered' | 'acknowledged' {
+// Match the untouched handoffs preserved when a first watcher connects.
+export function displayStatus(task: Task, workspace: Workspace): Status | 'acknowledged' {
   if (task.acknowledged) return 'acknowledged'
   if (
     task.status === 'queued' &&
+    task.version === 1 &&
+    !task.assignee &&
     task.parent &&
     task.board &&
     !task.agent &&

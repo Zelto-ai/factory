@@ -32,6 +32,7 @@ pub struct TaskSource {
 pub enum Status {
     #[default]
     Queued,
+    Delivered,
     Running,
     Answer,
     Review,
@@ -526,11 +527,12 @@ impl Runtime {
         if selected.version != version {
             return Err("Task changed. Reopen the latest result before requesting changes.".into());
         }
-        let original = if selected.status == Status::Queued
+        let original = if matches!(selected.status, Status::Queued | Status::Delivered)
             && selected.agent.is_empty()
             && !selected.parent.is_empty()
             && !selected.board.is_empty()
-            && !ws.agents().any(|a| a.watches.contains(&selected.board))
+            && (selected.status == Status::Delivered
+                || !ws.agents().any(|a| a.watches.contains(&selected.board)))
         {
             self.task(&ws.id, &selected.parent)?
         } else {

@@ -21,7 +21,7 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 
 A schedule has an ID, `kind: schedule`, a five-field `cron`, IANA `timezone` (UTC by default) and optional `task`. A `webhook` or `slack` trigger references a secret by environment variable name beginning with `FACTORY_HOOK_`. Slack also requires a channel ID. Each trigger can be disabled independently with `enabled: false`.
 
-Automatic cycles, duplicate wires, missing boards and unknown fields are errors. Each reviewed channel accepts an edited approval or a rejection. Multiple output boards create independent tasks. A board without a watcher holds work until a consumer is available.
+Automatic cycles, duplicate wires, missing boards and unknown fields are errors. Each reviewed channel accepts an edited approval or a rejection. Multiple output boards create independent tasks. A board without a watcher holds direct submissions until a consumer is available. When a saved edit connects the first watcher, earlier unclaimed agent handoffs shown as Delivered (version 1, with a parent) become terminal `delivered` records. They retain their content, parent and send-back action. This transition is scoped to the workspace and channel. Reviews, approved work and direct submissions are excluded. Existing stores need no manual conversion. Upgrade readers before adding a watcher because older clients may not recognize the new status.
 
 ## Selective delivery
 

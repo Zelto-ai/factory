@@ -438,7 +438,7 @@ impl Service {
             return Err("Factory changed on disk. Reload before saving.".into());
         }
         self.check_workspace_ids(&base, &config)?;
-        // Keep a single task writer lock through the rename, even for a multi-workspace save.
+        // Serialize the routing checks for every workspace against one queue snapshot.
         let mut queue = None;
         for old in &base.workspaces {
             let Ok(next) = config.workspace(&old.id) else {
@@ -446,6 +446,16 @@ impl Service {
             };
             let remaining: std::collections::HashSet<_> =
                 next.agents().map(|a| a.id.as_str()).collect();
+            for board in old.boards.iter().filter(|b| {
+                !old.agents().any(|a| a.watches.contains(&b.id))
+                    && next.agents().any(|a| a.watches.contains(&b.id))
+            }) {
+                let db = match &queue {
+                    Some(db) => db,
+                    None => queue.insert(self.lock_task_queue()?),
+                };
+                crate::runtime::SqliteBoard::preserve_deliveries(db, &old.id, &board.id)?;
+            }
             if proposal != Some(old.id.as_str())
                 && old.agents().all(|a| remaining.contains(a.id.as_str()))
             {
@@ -467,6 +477,25 @@ impl Service {
         grants::invalidate_changed(&self.path, &base, &config)?;
         self.prune_subscriptions(&base, &config)?;
         self.archive_reused_channels(&base, &config)?;
+        // Persist delivery history before publishing the new route. A crash
+        // must never let a newly connected worker replay old channel outputs.
+        if let Some(db) = &queue
+            && db.total_changes() > 0
+        {
+            // Reacquire the writer lock through the rename. If a different
+            // writer won the gap, the reviewed queue snapshot may be stale.
+            let generation = || {
+                db.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
+                    .map_err(err)
+            };
+            let before = generation()?;
+            db.execute_batch("COMMIT; BEGIN IMMEDIATE").map_err(err)?;
+            if generation()? != before {
+                return Err(
+                    "Channel work changed while saving. Review the connection again.".into(),
+                );
+            }
+        }
         file.persist(&self.path).map_err(err)?;
         Ok(json!({"config":config}))
     }

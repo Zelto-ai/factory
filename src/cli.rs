@@ -1376,6 +1376,7 @@ fn prefix(cli: &Cli, workspace: &str) -> String {
 fn status(status: Status) -> &'static str {
     match status {
         Status::Queued => "Queued",
+        Status::Delivered => "Delivered",
         Status::Running => "Running",
         Status::Answer => "Needs answer",
         Status::Review => "Review",
@@ -1810,7 +1811,7 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
         }
         _ => {}
     }
-    if task.status == Status::Completed
+    if matches!(task.status, Status::Completed | Status::Delivered)
         || (task.status == Status::Queued
             && task.agent.is_empty()
             && !task.parent.is_empty()

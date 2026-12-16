@@ -77,6 +77,9 @@ const test = base.extend<{
         reply.answer=valid?'The scheduled review of overnight requests is paused.':'Missing agent inputs'
         reply.changes=[]
       }
+      if(request==='Watch Resolved for new reports'){
+        reply.changes=[{op:'add_agent',factory:'engineering',id:'reader',name:'Reader',provider:'mock',instructions:'Read {{input}}',watches:['resolved']}]
+      }
       if(request==='Record 12 leads' && prompt.includes('op "command"')){
         reply.answer='Record the supplied value.'
         reply.changes=[{op:'command',action:'metrics',request:{operation:'record',id:'leads',value:12}}]
@@ -1124,4 +1127,22 @@ test('missing host CLIs install only on request and refresh without losing a dra
   await expect(button(p, 'Install Codex CLI')).toHaveCount(0)
   expect(requested).toEqual(['claude', 'claude', 'codex'])
   await expect(input).toHaveValue('Keep this draft')
+})
+
+test('approving a first watcher keeps past reports delivered', async ({ home: { page: p, cwd } }) => {
+  const reports = () => JSON.parse(
+    execFileSync(binary, ['command', '--json'], { cwd, input: '{"action":"state"}', encoding: 'utf8' }),
+  ).tasks.filter((t: { board: string }) => t.board === 'resolved')
+  execFileSync(binary, ['run', '-w', 'studio', 'developer', 'Old report'], { cwd })
+  await expect.poll(() => reports().length).toBe(1)
+  await send(p, 'Watch Resolved for new reports')
+  await expect(button(p, 'Approve')).toBeEnabled()
+  expect(reports()[0].status).toBe('queued')
+  await button(p, 'Approve').click()
+  await expect(p.getByText('Changes applied', { exact: true })).toBeVisible()
+  expect(reports()[0].status).toBe('delivered')
+  execFileSync(binary, ['run', '-w', 'studio', 'developer', 'New report'], { cwd })
+  await expect.poll(() => reports().filter((t: { agent: string, status: string }) =>
+    t.agent === 'reader' && t.status === 'completed').length).toBe(1)
+  expect(reports()).toHaveLength(2)
 })

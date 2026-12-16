@@ -32,6 +32,7 @@ function useTargetName() {
     if (!comment.target) return 'Canvas'
     const node = graph.nodes.get(comment.target)
     if (!node) return 'Missing · ' + comment.target
+    if (node.type === 'annotation' && node.annotation.type === 'metric') return node.annotation.label
     return node.type === 'annotation'
       ? node.annotation.type === 'pen'
         ? 'Drawing'

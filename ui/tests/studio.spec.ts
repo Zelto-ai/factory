@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test'
+import { DatabaseSync } from 'node:sqlite'
 import { spawn, execFileSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
@@ -102,6 +103,10 @@ test('channel review, edits and cross-factory handoff', async ({ studio: p }) =>
   await p.getByRole('textbox', { name: 'Task' }).fill('Invoice number missing from CSV')
   await button(p, 'Add task').click()
   await button(p, /Approved specs.*Needs review/).click()
+  const inbox = p.getByTestId('rf__node-board:inbox')
+  await expect(inbox).toContainText('No active tasks')
+  await expect(inbox).not.toContainText('Invoice number missing')
+  await expect(inbox.locator('.queue-stats')).toHaveCount(0)
   await expect(p.getByLabel('Review draft')).toHaveValue(/Invoice/)
   await p.getByLabel('Review draft').fill('Approved spec for CSV exports')
   await button(p, 'Approve and release').click()
@@ -200,7 +205,9 @@ test('create a factory, attach a shared board, edit an agent and annotate', asyn
   await p.getByRole('combobox', { name: 'Search commands' }).fill('Add agent Reviewer')
   await p.keyboard.press('Enter')
   await expect(p.getByRole('textbox', { name: 'Name' })).toHaveValue('Reviewer')
-  const selected = inspector(p).locator('[aria-label="Agent icon"] [aria-pressed="true"] svg')
+  const selected = p
+    .getByRole('dialog', { name: 'New agent' })
+    .locator('[aria-label="Agent icon"] [aria-pressed="true"] svg')
   const icon = await selected.getAttribute('data-face')
   const color = await selected.evaluate((el) => getComputedStyle(el).color)
   await button(p, 'Create agent').click()
@@ -1323,18 +1330,37 @@ test('sidebar drops existing stations at the pointer across zoom levels without 
   expect(await currentWorkspace(p)).toEqual(before)
 })
 
+test('new agent opens over the canvas and restores keyboard focus on cancel', async ({ studio: p }) => {
+  const tool = button(p, 'Add agent (A)')
+  const dialog = p.getByRole('dialog', { name: 'New agent' })
+  await tool.press('Enter')
+  await expect(dialog.getByLabel('Name', { exact: true })).toBeFocused()
+  await expect(dialog.getByRole('button', { name: 'Create agent' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(tool).toBeFocused()
+  await tool.press('Enter')
+  await p.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(tool).toBeFocused()
+})
+
 test('sidebar creation handles open an anchored form and protect unsaved edits', async ({ studio: p }) => {
   const before = await currentWorkspace(p)
   const canvas = p.locator('.canvas')
   await button(p, 'New agent').dragTo(canvas, { targetPosition: { x: 625, y: 240 }, steps: 14 })
-  await expect(inspector(p)).toHaveAccessibleName('New agent')
-  await inspector(p).getByLabel('Name', { exact: true }).fill('Draft assistant')
-  await button(p, 'Add Resolved to canvas').click()
-  await expect(p.getByRole('alert')).toContainText('Save the open panel')
-  await expect(inspector(p).getByLabel('Name', { exact: true })).toHaveValue('Draft assistant')
+  const modal = p.getByRole('dialog', { name: 'New agent' })
+  const name = modal.getByLabel('Name', { exact: true })
+  await expect(name).toBeFocused()
+  await expect(modal).toHaveJSProperty('open', true)
+  await name.fill('Draft assistant')
+  p.once('dialog', (d) => d.dismiss())
+  await p.keyboard.press('Escape')
+  await expect(name).toHaveValue('Draft assistant')
   expect(await currentWorkspace(p)).toEqual(before)
-  await button(p, 'Dismiss').click()
   await button(p, 'Create agent').click()
+  await expect(modal).toHaveCount(0)
+  await expect(inspector(p)).toHaveAccessibleName('Draft assistant')
   await expect(p.getByTestId('rf__node-agent:draft-assistant')).toBeVisible()
   await button(p, 'Close panel').click()
   await button(p, 'New board').dragTo(canvas, { targetPosition: { x: 630, y: 530 }, steps: 18 })
@@ -1495,9 +1521,12 @@ test('channels work before the first factory and finding a channel preserves dra
   await expect(draft).toHaveValue('A draft for the editorial team')
   await expect(search).toHaveValue('')
   await button(p, 'Send message').click()
-  await expect(p.getByText('A draft for the editorial team')).toBeVisible()
+  await expect(draft).toHaveValue('')
+  const posted = p.getByRole('article').getByText('A draft for the editorial team')
+  await expect(posted).toBeVisible()
   await p.reload()
-  await expect(p.getByText('A draft for the editorial team')).toBeVisible()
+  await expect(posted).toBeVisible()
+  await expect(draft).toHaveValue('')
   expect((await currentWorkspace(p)).factories).toEqual([])
 })
 
@@ -1873,35 +1902,73 @@ test('running task shows the captured T3 target, elapsed time and thread search 
   await expect(button(p, 'Copy thread title')).toBeVisible()
 })
 
+// Reproduce failures from older Factory builds in the isolated store so the
+// real server can validate their revision and atomically acknowledge them.
+function seedFailure(cwd: string, board: string, input: string, error: string) {
+  const db = new DatabaseSync(resolve(cwd, '.factory/tasks.sqlite3'))
+  try {
+    db.exec('PRAGMA busy_timeout = 5000')
+    db.prepare('INSERT INTO factory_tasks (data) VALUES (?)').run(
+      JSON.stringify({
+        id: 'old-task',
+        workspace: 'studio',
+        factory: 'support',
+        agent: 'writer',
+        board,
+        parent: '',
+        input,
+        output: '',
+        feedback: '',
+        error,
+        status: 'failed',
+        created: 123,
+        updated: 125,
+        attempt: 1,
+        version: 3,
+        history: [{ at: 125, status: 'failed', text: error }],
+      }),
+    )
+  } finally {
+    db.close()
+  }
+}
+
+test('acknowledge a failure once to remove it from the board and keep its history', async ({
+  studio: p,
+}, info) => {
+  const input = 'Check the faulty import'
+  seedFailure(info.outputPath('studio'), 'inbox', input, 'This import failed.')
+  await p.reload()
+  const board = p.getByTestId('rf__node-board:inbox')
+  await expect(board).toContainText('1 active')
+  await expect(p.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
+  await board.getByRole('button', { name: input }).click()
+  await expect(button(p, 'Retry')).toBeVisible()
+  await button(p, 'Acknowledge').click()
+  await expect(inspector(p).getByText('Acknowledged', { exact: true })).toBeVisible()
+  await expect(button(p, 'Acknowledge')).toHaveCount(0)
+  await expect(button(p, 'Retry')).toHaveCount(0)
+  await expect(board).not.toContainText(input)
+  await p.reload()
+  await expect(board).toContainText('No active tasks')
+  await expect(p.getByRole('heading', { name: 'Needs attention' })).toHaveCount(0)
+  await expect(p.getByTestId('rf__node-agent:writer')).not.toContainText('Failed')
+  await taskHistory(p)
+  await p.getByLabel('Filter by status').selectOption('attention')
+  await expect(p.getByText(input, { exact: true })).toHaveCount(0)
+  await p.getByLabel('Filter by status').selectOption('acknowledged')
+  await p.getByRole('region', { name: 'Activity' }).getByText(input, { exact: true }).click()
+  await expect(inspector(p)).toContainText('This import failed.')
+})
+
 for (const board of ['specs', ''])
   test(
     'old authorization opens a fresh ' + (board ? 'channel task' : 'direct run') + ' without retrying',
-    async ({ studio: p }) => {
+    async ({ studio: p }, info) => {
       const input = 'Review these page proposals'
       const failure =
         'Only new tasks submitted after authorization can run. Submit a new request instead of retrying old work.'
-      await p.route('**/api/v1/state', async (route) => {
-        const response = await p.request.get(new URL('/api/v1/state', p.url()).href)
-        const json = await response.json()
-        json.tasks.push({
-          id: 'old-task',
-          workspace: 'studio',
-          factory: 'support',
-          agent: 'writer',
-          board,
-          input,
-          output: '',
-          feedback: '',
-          error: failure,
-          status: 'failed',
-          created: 123,
-          updated: 125,
-          attempt: 1,
-          version: 3,
-          history: [{ at: 125, status: 'failed', text: failure }],
-        })
-        await route.fulfill({ response, json })
-      })
+      seedFailure(info.outputPath('studio'), board, input, failure)
       await p.reload()
       await p
         .getByTestId('rf__node-agent:writer')
@@ -1910,6 +1977,10 @@ for (const board of ['specs', ''])
       await button(p, 'Runs').click()
       await p.getByRole('region', { name: 'Agent runs' }).getByRole('button').first().click()
       await expect(button(p, 'Retry')).toHaveCount(0)
+      await expect(button(p, 'Acknowledge')).toBeVisible()
+      await button(p, 'Create new task').click()
+      await button(p, 'Go back').click()
+      await expect(button(p, 'Acknowledge')).toBeVisible()
       await button(p, 'Create new task').click()
       const field = p.getByRole('textbox', { name: 'Task', exact: true })
       await expect(field).toHaveValue(input)
@@ -1925,6 +1996,8 @@ for (const board of ['specs', ''])
       const response = await sent
       expect(response.request().postDataJSON().action).toBe(board ? 'enqueue' : 'run')
       const task = await response.json()
+      expect(response.request().postDataJSON().source).toEqual({ id: 'old-task', version: 3 })
+      expect(task.replaces).toBe('old-task')
       expect(task.id).not.toBe('old-task')
       expect(task.parent).toBe('')
       expect(task.input).toBe(input + ' today')
@@ -1934,6 +2007,13 @@ for (const board of ['specs', ''])
           .getByText(input + ' today', { exact: true })
           .first(),
       ).toBeVisible()
+      await button(p, 'View original task').click()
+      await expect(inspector(p).getByText('Acknowledged', { exact: true })).toBeVisible()
+      await expect(button(p, 'Create new task')).toHaveCount(0)
+      await expect(button(p, 'Acknowledge')).toHaveCount(0)
+      await expect(p.locator('button.nav-item').getByText(input, { exact: true })).toHaveCount(0)
+      await button(p, 'View replacement task').click()
+      await expect(button(p, 'View original task')).toBeVisible()
     },
   )
 
@@ -2310,4 +2390,259 @@ test('reload restores agent instructions without saving changes', async ({ studi
   await p.reload()
   await expect(instructions).toHaveValue('Work in progress')
   expect((await currentWorkspace(p)).factories[0].agents[0].instructions).not.toBe('Work in progress')
+})
+
+test('canvas metrics share measurements and preserve history after widget removal', async ({
+  studio: p,
+}, info) => {
+  await button(p, 'Add metric (M)').click()
+  await p.locator('.canvas').click({ position: { x: 550, y: 190 } })
+  const dialog = p.getByRole('dialog')
+  await dialog.getByLabel('Metric name').fill('Pages published')
+  await expect(dialog.getByLabel('Metric ID')).toHaveValue('pages-published')
+  await dialog.getByLabel('Initial value').fill('32')
+  await button(p, 'Goal').click()
+  await dialog.getByLabel('Goal target').fill('100')
+  await expect(dialog.getByText('{{metrics.pages-published}}')).toBeVisible()
+  await button(p, 'Add to canvas').click()
+  const widget = p.locator('.react-flow__node').filter({ hasText: 'Pages published' })
+  await expect(widget).toContainText('32%')
+  const position = (await currentWorkspace(p)).factories[0].layout.annotations.find(
+    (item: { type: string }) => item.type === 'metric',
+  )
+  // The widget can render before the save has closed the modal and enabled movement.
+  await expect(dialog).toHaveCount(0)
+  await expect(widget).toHaveClass(/draggable/)
+  await widget.press('ArrowRight')
+  await expect
+    .poll(
+      async () =>
+        (await currentWorkspace(p)).factories[0].layout.annotations.find(
+          (item: { id: string }) => item.id === position.id,
+        ).x,
+    )
+    .toBe(position.x + 10)
+  await p.reload()
+  await expect(widget).toContainText('32%')
+  await widget.click()
+  await expect(dialog).toHaveCount(0)
+  await inspector(p).getByRole('combobox', { name: 'Update method' }).click()
+  await p.getByRole('option', { name: 'Add to value' }).click()
+  await inspector(p).getByLabel('Metric value').fill('8')
+  await button(p, 'Record').click()
+  await expect(inspector(p).locator('.metric-card')).toContainText('40%')
+  await inspector(p).screenshot({ path: info.outputPath('metric-inspector.png') })
+  await button(p, 'Chart').click()
+  await button(p, 'Save widget').click()
+  await expect(widget.getByRole('img', { name: '2 measurements from 32 to 40' })).toBeVisible()
+  await p.screenshot({ path: info.outputPath('canvas-metric.png') })
+  await widget.click()
+  await button(p, 'Remove from canvas').click()
+  await expect(widget).toHaveCount(0)
+  await button(p, 'Add metric (M)').press('Enter')
+  await dialog.getByRole('combobox', { name: 'Workspace metric' }).click()
+  await p.getByRole('option', { name: /pages-published/ }).click()
+  await dialog.getByLabel('Metric name').fill('Published pages')
+  await button(p, 'KPI').click()
+  await button(p, 'Add to canvas').click()
+  await expect(p.locator('.metric-card')).toContainText('+8 vs previous value')
+})
+
+test('insert a live metric at the caret in instructions and task input', async ({ studio: p }) => {
+  async function record(value: number) {
+    const response = await p.request.post(new URL('/api/v1/command', p.url()).href, {
+      headers: { origin: new URL(p.url()).origin },
+      data: {
+        action: 'metrics',
+        workspace: 'studio',
+        request: { operation: 'record', id: 'new-pages', value, key: 'sample-' + value },
+      },
+    })
+    expect(response.ok()).toBeTruthy()
+  }
+  await record(7)
+  await p
+    .getByTestId('rf__node-agent:writer')
+    .getByRole('button', { name: 'Spec writer', exact: true })
+    .click()
+  const instructions = inspector(p).getByLabel('Instructions')
+  await instructions.fill('Pages: . {{input}}')
+  await instructions.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 7))
+  await button(p, 'Insert metric').click()
+  await button(p, /new-pages.*7/).click()
+  await expect(instructions).toHaveValue('Pages: {{metrics.new-pages}}. {{input}}')
+  await button(p, 'Save agent').click()
+  await expect(inspector(p)).toHaveCount(0)
+  await record(12)
+  await button(p, 'New task').first().click()
+  await button(p, 'Direct run').click()
+  const task = p.getByRole('textbox', { name: 'Task', exact: true })
+  await task.fill('Check ')
+  await button(p, 'Insert metric').click()
+  await button(p, /new-pages.*12/).click()
+  await expect(task).toHaveValue('Check {{metrics.new-pages}}')
+  await button(p, 'Simulate').click()
+  await expect(inspector(p).getByText('Pages: 12. Check 12')).toBeVisible()
+})
+
+test('a metric links to a factory agent, keeps its reporting prompt and unlinks without losing the value', async ({
+  studio: p,
+}, info) => {
+  await button(p, 'Add metric (M)').press('Enter')
+  const dialog = p.getByRole('dialog')
+  const linked = p.getByRole('combobox', { name: 'Linked agent', exact: true })
+  const operation = p.getByRole('combobox', { name: 'Agent update', exact: true })
+  const guidance = p.getByLabel('What to measure (optional)')
+  const widget = p.locator('.react-flow__node .metric-card').filter({ hasText: 'Tickets drafted' })
+  const saved = async () =>
+    (await currentWorkspace(p)).factories[0].layout.annotations.find(
+      (item: { type: string }) => item.type === 'metric',
+    )
+  await dialog.getByLabel('Metric name').fill('Tickets drafted')
+  await dialog.getByLabel('Initial value').fill('17')
+  await linked.click()
+  await expect(dialog.getByRole('option')).toHaveCount(2)
+  await linked.press('Escape')
+  await expect(dialog).toBeVisible()
+  await expect(linked).toHaveAttribute('aria-expanded', 'false')
+  await linked.click()
+  await linked.press('ArrowDown')
+  await linked.press('Enter')
+  await expect(operation).toContainText('Set the latest value')
+  await operation.click()
+  await p.getByRole('option', { name: 'Add to the current value' }).click()
+  await guidance.fill('Only count new drafts from this run.')
+  await button(p, 'Add to canvas').click()
+  await expect(dialog).toHaveCount(0)
+  await expect(widget).toContainText('Spec writer')
+  expect(await saved()).toMatchObject({
+    agentId: 'writer',
+    operation: 'increment',
+    guidance: 'Only count new drafts from this run.',
+  })
+  await p.reload()
+  await expect(widget).toContainText('Spec writer')
+  await widget.click()
+  await expect(linked).toContainText('Spec writer')
+  await expect(operation).toContainText('Add to the current value')
+  await expect(guidance).toHaveValue('Only count new drafts from this run.')
+  await inspector(p).screenshot({ path: info.outputPath('agent-metric.png') })
+  await linked.click()
+  await p.getByRole('option', { name: 'No linked agent' }).click()
+  await expect(guidance).toHaveCount(0)
+  await button(p, 'Save widget').click()
+  await expect(dialog).toHaveCount(0)
+  await expect(widget).not.toContainText('Spec writer')
+  await expect(widget).toContainText('17')
+  const unlinked = await saved()
+  for (const key of ['agentId', 'operation', 'guidance']) expect(unlinked).not.toHaveProperty(key)
+})
+
+test('dragging a metric wire in either direction assigns reporting without routing tasks', async ({
+  studio: p,
+}) => {
+  await button(p, 'Add metric (M)').click()
+  await p.locator('.canvas').click({ position: { x: 550, y: 190 } })
+  const dialog = p.getByRole('dialog')
+  await dialog.getByLabel('Metric name').fill('New drafts')
+  await dialog.getByLabel('Initial value').fill('8')
+  await button(p, 'Add to canvas').click()
+  await expect(dialog).toHaveCount(0)
+  const widget = p.locator('.react-flow__node').filter({ hasText: 'New drafts' })
+  const source = p.getByTestId('rf__node-agent:writer').locator('[data-handleid="right"]')
+  const target = widget.locator('[data-handleid="left"]')
+  const edge = p.locator('[data-testid^="rf__edge-agent:writer-annotation:"]')
+  const before = (await currentWorkspace(p)).factories[0].agents
+  await source.dragTo(target, { steps: 15 })
+  await expect(edge).toBeAttached()
+  await expect(widget).toContainText('Spec writer')
+  expect((await currentWorkspace(p)).factories[0].agents).toEqual(before)
+  await button(p, 'Undo').click()
+  await expect(edge).toHaveCount(0)
+  await expect(widget).toContainText('8')
+  await target.dragTo(source, { steps: 15 })
+  await expect(edge).toBeAttached()
+  await p.reload()
+  await expect(edge).toBeAttached()
+  await edge.press('Enter')
+  const picker = inspector(p).getByRole('combobox', { name: 'Linked agent' })
+  await expect(picker).toContainText('Spec writer')
+  await expect(inspector(p).getByRole('combobox', { name: 'Agent update' })).toContainText(
+    'Set the latest value',
+  )
+  await picker.click()
+  await p.getByRole('option', { name: 'No linked agent' }).click()
+  await button(p, 'Save widget').click()
+  await expect(edge).toHaveCount(0)
+  await expect(widget).toContainText('8')
+})
+
+test('rename a factory in the header using the available width', async ({ studio: p }) => {
+  const title = p.getByTitle('Rename factory')
+  const field = p.getByRole('textbox', { name: 'Factory name', exact: true })
+  const name = 'T3 SEO · crmconwhatsapp.com · Weekly organic search'
+  await title.click()
+  await expect(field).toBeFocused()
+  await expect(inspector(p)).toHaveCount(0)
+  expect((await field.boundingBox())!.width).toBeGreaterThan(300)
+  await field.fill(name)
+  await field.press('Enter')
+  await expect(title).toHaveText(name)
+  expect(await title.locator('span').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await title.click()
+  await field.fill('discard')
+  await field.press('Escape')
+  await expect(title).toHaveText(name)
+  await p.setViewportSize({ width: 390, height: 800 })
+  await title.click()
+  expect((await field.boundingBox())!.width).toBeGreaterThan(300)
+  await field.fill('Mobile SEO')
+  await field.press('Tab')
+  await expect(title).toHaveText('Mobile SEO')
+  await p.reload()
+  await expect(title).toHaveText('Mobile SEO')
+  await title.click()
+  await field.fill('   ')
+  await field.press('Enter')
+  await expect(title).toHaveText('Mobile SEO')
+})
+
+test('a legacy document PR opens from both the task card and report text', async ({ studio: p }, info) => {
+  const url = 'https://github.com/acme/example.com/pull/34'
+  await p.context().route('https://github.com/**', (route) => route.fulfill({ body: 'Mock GitHub' }))
+  await button(p, 'Add Resolved to canvas').click()
+  await button(p, 'New task in Resolved').click()
+  await p.getByRole('textbox', { name: 'Task' }).fill('Published in PR #34.\nPR: ' + url)
+  await button(p, 'Add task').click()
+  await expect(inspector(p).getByText('Queued', { exact: true })).toBeVisible()
+  const db = new DatabaseSync(resolve(info.outputPath('studio'), '.factory/tasks.sqlite3'))
+  try {
+    db.prepare(
+      "UPDATE factory_tasks SET data=json_set(data,'$.parent','original-run','$.input_artifacts[0].kind','document','$.input_artifacts[0].title','PR #34: approved SEO proposals') WHERE board='resolved'",
+    ).run()
+  } finally {
+    db.close()
+  }
+  await p.reload()
+  const board = p.getByTestId('rf__node-board:resolved')
+  await expect(board).toContainText('No active tasks')
+  await expect(board.locator('.current-task, .artifact-badge, .queue-stats')).toHaveCount(0)
+  await board.getByRole('button', { name: 'Resolved', exact: true }).click()
+  await inspector(p)
+    .getByRole('button', { name: /Delivered.*Published in PR/ })
+    .click()
+  const panel = inspector(p)
+  await expect(panel.getByText('Delivered', { exact: true })).toBeVisible()
+  await expect(panel.getByText('PR #34: approved SEO proposals')).toBeVisible()
+  for (const link of [
+    panel.getByText('Open PR', { exact: true }),
+    panel.getByRole('link', { name: 'PR #34', exact: true }),
+    panel.getByRole('link', { name: 'acme/example.com#34', exact: true }),
+  ]) {
+    const opened = p.waitForEvent('popup')
+    await link.click()
+    const tab = await opened
+    await expect(tab).toHaveURL(url)
+    await tab.close()
+  }
 })

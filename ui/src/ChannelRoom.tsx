@@ -58,7 +58,7 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
   const stay = useRef(true)
   const last = useRef(0)
   const subscribed = subscriptions?.includes(board.id)
-  const channelTasks = tasks.filter((t) => t.board === board.id)
+  const channelTasks = tasks.filter((t) => t.board === board.id && !t.acknowledged)
   const taskMode = tab === 'Tasks'
   const options = {
     action: 'messages' as const,

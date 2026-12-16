@@ -160,10 +160,18 @@ def check(exe, cwd, env, read_only):
             assert all(check["level"] == "ok" for check in report["checks"])
             assert not call("members", workspace="studio")["invites"]
             if read_only:
-                assert len(tools) == 13
+                assert len(tools) == 14
+                schema = next(t["inputSchema"] for t in tools if t["name"] == "factory_metrics")
+                variants = schema["properties"]["request"]["oneOf"]
+                assert [v["properties"]["operation"]["const"] for v in variants] == ["list"]
+                mutation = {"name": "factory_metrics", "arguments": {"workspace": "studio",
+                            "request": {"operation": "record", "id": "clicks", "value": 10, "key": "week-1"}}}
+                assert rpc("tools/call", mutation)["result"]["isError"]
+                assert call("metrics", workspace="studio", request={"operation": "list"})["metrics"] == []
                 assert all(t["name"] != "factory_profile" for t in tools)
                 names = {tool["name"] for tool in tools}
                 assert {"factory_reviews", "factory_channels", "factory_messages"} <= names
+                assert "factory_acknowledge" not in names
                 assert "factory_send_back" not in names
                 assert "factory_discussion" not in names
                 assert "factory_t3" not in names
@@ -181,9 +189,20 @@ def check(exe, cwd, env, read_only):
                 rpc("tools/call", attack)
                 assert "error" in rpc("tools/call", {"name": "factory_pause", "arguments": {"workspace": "studio"}})
                 assert not call("state")["paused"]
-                print("Read-only MCP  →  13 tools, writes blocked", flush=True)
+                print("Read-only MCP  →  14 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 45
+            assert len(tools) == 47
+            metric = {"operation": "record", "id": "clicks", "value": 102, "key": "clicks-week-1"}
+            assert call("metrics", workspace="studio", request=metric)["metrics"][0]["value"] == 102
+            command = [exe, "-w", "studio", "metrics", "increment", "clicks", "-2", "--key", "correction"]
+            for _ in range(2):
+                summary = subprocess.check_output(command, cwd=cwd, env=env, text=True)
+                assert "100" in summary and "{{metrics.clicks}}" in summary
+            metrics = call("metrics", workspace="studio", request={"operation": "list"})["metrics"]
+            assert metrics[0]["value"] == 100 and len(metrics[0]["history"]) == 2
+            listed = subprocess.check_output([exe, "-w", "studio", "metrics", "--json"], cwd=cwd, env=env)
+            assert json.loads(listed)["metrics"] == metrics
+            assert call("metrics", workspace="sandbox", request={"operation": "list"})["metrics"] == []
             cli_schema = next(t["inputSchema"] for t in tools if t["name"] == "factory_install_cli")
             assert cli_schema["properties"]["client"]["enum"] == ["codex", "claude"]
             agent = call("agent_connection", workspace="studio", provider="cursor", operation="status")
@@ -192,6 +211,10 @@ def check(exe, cwd, env, read_only):
                                              cwd=cwd, env=env)
             assert json.loads(status) == agent
             assert "factory_send_back" in {tool["name"] for tool in tools}
+            schemas = {t["name"]: t["inputSchema"] for t in tools}
+            assert {"workspace", "task", "version"} <= set(schemas["factory_acknowledge"]["required"])
+            for name in ("factory_enqueue", "factory_run"):
+                assert "source" in schemas[name]["properties"] and "source" not in schemas[name]["required"]
             disconnected = call("t3", workspace="studio", operation="status")
             assert not disconnected["connected"] and disconnected["environments"] == []
             assert disconnected["connections"] == []
@@ -235,6 +258,10 @@ def check(exe, cwd, env, read_only):
                                         capture_output=True, check=True, timeout=10)
                 return json.loads(result.stdout)
 
+            cli("metrics", "record", "clicks", "17", "--key", "page-stats")
+            text = "{{metrics.clicks}} clicks"
+            assert cli("simulate", "scout", text)["output"] == "Reproduce 17 clicks"
+            assert call("simulate", workspace="qa", agent="scout", input=text)["output"] == "Reproduce 17 clicks"
             avatar = Path(__file__).resolve().parents[1] / "ui/public/assets/app-blue-32.png"
             picture = cli("profile", "--image", str(avatar))
             assert picture["id"] == owner and picture["picture"]
@@ -344,6 +371,30 @@ def check(exe, cwd, env, read_only):
             assert any(check["code"] == "pending_review" for check in report["checks"])
             assert "the blank CSV" not in json.dumps(report) and "the edited CSV" not in json.dumps(report)
             print("Shared state   →  Scout finished and #findings held its output for review", flush=True)
+
+            base = call("state")["config"]
+            config = json.loads(json.dumps(base))
+            config["workspaces"][-1]["factories"][0]["agents"].append({
+                "id": "offline", "name": "Offline", "provider": "unavailable", "instructions": "noop",
+            })
+            call("save", config=config, base=base)
+            original = call("run", workspace="qa", agent="offline", input="first")
+            cli("work")
+            failed = cli("tasks", original["id"])
+            assert failed["status"] == "failed"
+            replacement = cli("run", "offline", "second", "--replace", failed["id"],
+                              "--version", str(failed["version"]))
+            assert replacement["replaces"] == failed["id"]
+            assert cli("tasks", failed["id"])["acknowledged"]
+            repeated = call("run", workspace="qa", agent="offline", input="second",
+                            source={"id": failed["id"], "version": failed["version"]})
+            assert repeated["id"] == replacement["id"]
+            cli("work")
+            second = cli("tasks", replacement["id"])
+            cleared = call("acknowledge", workspace="qa", task=second["id"], version=second["version"])
+            assert cleared["acknowledged"] and cleared["status"] == "failed"
+            assert cli("tasks", second["id"]) == cleared
+            print("Failures       →  Replaced once, acknowledged and retained in history", flush=True)
         finally:
             proc.stdin.close()
             proc.wait(timeout=5)

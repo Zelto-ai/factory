@@ -107,6 +107,18 @@ A clone is a new entry in the same factory’s `agents` list. Deep-copy the sour
 
 See [cloning from the CLI, MCP and SDK](docs/agents.md#clone-an-agent).
 
+## Canvas metrics
+
+A metric widget is an optional entry in `factory.layout.annotations`. Its `type` is `metric`. Give it a distinct annotation `id`, canvas coordinates `x` and `y`, a display `label`, a workspace metric ID in `metric` and a `display` of `counter`, `kpi`, `chart` or `goal`. Goals require a positive numeric `target`. No migration is needed. Values and timestamps stay in the project’s local SQLite storage and do not travel with the definition. Initialize metrics when importing a definition on a new host.
+
+Members can read workspace measurements. Editors and owners can record absolute values or increments using a stable observation key. Replaying an identical write has no effect. The API returns the latest 100 samples per metric. Removing a widget preserves the data. Factory Chat receives current workspace values as context.
+
+Agent instructions and task input support numeric references like `{{metrics.organic-clicks}}`. Simulation and execution each use a single snapshot of workspace values. Missing metrics fail the run before launching a provider. A new attempt reads fresh values. The original templates remain in the task history. This syntax does not evaluate arbitrary expressions or helpers. See [agent examples](docs/agents.md#track-a-workspace-metric).
+
+A widget can assign metric reporting to one agent in the same factory via `agentId`. Optional `operation` is `record` (default) or `increment`. Optional `guidance` describes the measurement in at most 500 characters. Each agent can report a given metric through one widget. Unlinking affects future bindings. Queued direct runs and retries retain their snapshot.
+
+Linked workers return a JSON report such as `{"summary":"Created three pages","metrics":{"pages":3}}`. Include `tasks` as usual for selective routing. Missing readings leave the previous value unchanged. Unexpected metric IDs or nonnumeric readings in the metrics object fail the task. Factory applies the whole batch only on successful completion, in the same transaction as channel handoffs. Simulation never writes. The first writable startup imports existing `metrics.sqlite3` samples and their retry keys into `tasks.sqlite3` once. Keep the old file as a backup. Older servers do not see subsequent measurements.
+
 ## Canvas images
 
 Use **Add image**, paste an image from the clipboard, or drag a file onto the canvas. Upload one PNG, JPEG or WebP at a time. The editor downsizes large files and encodes them locally. Move the image by dragging it, resize from the lower corner, or click it to change the width and alt text. Undo applies to images too.
@@ -124,7 +136,7 @@ factory image remove -w studio support flow
 
 ## Agent appearance
 
-The editor reads optional `layout.agentAvatars` on each factory, keyed by the local agent ID. No migration is needed. Agents without appearance metadata default to mint Gable. The New agent form picks a random preset, preferring combinations not already used in that factory. It saves the chosen appearance with the agent. Loading a definition never randomizes existing agents. The Shift icon identifies the Add agent action.
+The editor reads optional `layout.agentAvatars` on each factory, keyed by the local agent ID. No migration is needed. Agents without appearance metadata default to mint Gable. The New agent modal and the shared save action used by CLI, MCP and SDK choose random presets for new agents with no supplied appearance. They favor the least used faces among unused combinations in the factory. Once all 56 presets are in use, combinations can repeat. The save response includes the assigned design in its config. Raw YAML edits bypass this step. Loading a definition never randomizes existing agents. The Shift icon identifies the Add agent action.
 
 ```yaml
 layout:
@@ -137,3 +149,11 @@ layout:
 Choose `gable`, `shift`, `ridge`, `pip`, `forge`, `bud`, `scout` or `tuck`. Colors use quoted six-digit hex with a leading #. Missing or unrecognized fields fall back independently to `gable` and `#86f8cf`. Appearance is display metadata and has no effect on task execution.
 
 Edit the YAML directly or use the existing definition editing paths. With `factory command`, use the `state` and `save` actions. With MCP, use `factory_state` and `factory_save`. Pass the original configuration as the base and change only the intended workspace, factory and agent in the new configuration. With the SDK, use `client.edit` and merge the entry into the factory's layout, preserving unrelated metadata.
+
+## Handling failed tasks
+
+Use `acknowledge` with the workspace, task ID and current version to clear a failure for the workspace. Its status stays `failed`, its error and history remain available, and `acknowledged: true` excludes it from active queues and Doctor's failure count. Acknowledging does not run the agent or deliver any work. An explicit retry at the current version clears the flag.
+
+To replace a failed task, pass `source: {"id":"…","version":3}` with a new `run` or `enqueue` request for the same agent or board. The replacement follows current settings and review rules. Its `replaces` field points to the original. Creation and acknowledgment commit together. Repeating the same submission returns the replacement. A stale version, different destination or failed submission leaves the original unchanged.
+
+On the first writable startup, Factory reconciles older **New task required** submissions by their exact request key, workspace, destination and failed version. Only matching authorization failures with a later submission are cleared. No definition edit is needed.

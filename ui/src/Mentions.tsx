@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { AtSign, Hash, Image, Pencil, StickyNote } from 'lucide-react'
+import { AtSign, ChartNoAxesCombined, Hash, Image, Pencil, StickyNote } from 'lucide-react'
 import { AgentIcon } from './AgentIcon'
 import { readAvatar } from './avatars'
 import { stationName } from './Stations'
@@ -81,7 +81,9 @@ export function useMentions(
                 ? Image
                 : node.type === 'annotation' && node.annotation.type === 'pen'
                   ? Pencil
-                  : StickyNote
+                  : node.type === 'annotation' && node.annotation.type === 'metric'
+                    ? ChartNoAxesCombined
+                    : StickyNote
           return (
             <button
               type="button"

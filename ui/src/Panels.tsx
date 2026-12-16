@@ -1,3 +1,4 @@
+import { MetricEditor } from './CanvasMetrics'
 import { useReloadDraft } from './drafts'
 import { ChannelReviews } from './Reviews'
 import { ConnectAgent } from './ConnectAgent'
@@ -7,7 +8,7 @@ import { useAuth, useViewer } from './Auth'
 import type { Agent, Trigger } from './api'
 import { AgentIcon, Shift, AvatarPicker } from './AgentIcon'
 import { defaultAvatar, readAvatar, randomAvatar, saveAvatar } from './avatars'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowUpRight,
   ChevronRight,
@@ -21,6 +22,7 @@ import {
   StickyNote,
   Trash2,
   Unplug,
+  X,
 } from 'lucide-react'
 import { AgentRuns } from './AgentRuns'
 import { AgentPanel } from './AgentPanel'
@@ -47,9 +49,51 @@ import { BoardTasks, RunPanel, TaskPanel } from './Tasks'
 const items = { board: Hash, factory: FactoryIcon, agent: Shift, workspace: Layers }
 const newFactory = (id: string, name: string): Factory => ({ name, id, agents: [], layout: {} })
 
+function NewAgentDialog({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  const { open, busy, notice, offline } = useEditor()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [initialNotice] = useState(notice)
+  const error = offline || (notice !== initialNotice && notice?.error && notice.message)
+  useLayoutEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    el.querySelector('input')?.focus()
+    return () => el.close()
+  }, [])
+  return (
+    <dialog
+      ref={dialog}
+      className="new-agent-dialog"
+      aria-labelledby="new-agent-title"
+      onKeyDown={(e) => e.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault()
+        if (!busy) open()
+      }}
+    >
+      <div className="inspector-head">
+        {icon}
+        <h2 id="new-agent-title">New agent</h2>
+        <Icon label="Close new agent" disabled={busy} onClick={() => open()}>
+          <X />
+        </Icon>
+      </div>
+      <div className="panel-body">
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
 function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename' }> }) {
   const {
     workspace,
+    busy,
     graph,
     factory,
     change,
@@ -140,41 +184,55 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
     }
   }
 
-  return (
-    <Inspector title={title} icon={<Symbol />}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void submit()
-        }}
-      >
-        <section>
+  const creatingAgent = panel.kind === 'create' && panel.item === 'agent'
+  const form = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      <section>
+        <label>
+          Name
+          <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        {panel.kind === 'create' && (
           <label>
-            Name
-            <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
+            ID
+            <input
+              required
+              maxLength={96}
+              pattern="[a-z0-9_\-]+"
+              spellCheck={false}
+              value={id}
+              onChange={(e) => setNewId(e.target.value)}
+            />
+            <small>Use lowercase letters, numbers, underscores and hyphens.</small>
           </label>
-          {panel.kind === 'create' && (
-            <label>
-              ID
-              <input
-                required
-                maxLength={96}
-                pattern="[a-z0-9_\-]+"
-                spellCheck={false}
-                value={id}
-                onChange={(e) => setNewId(e.target.value)}
-              />
-              <small>Use lowercase letters, numbers, underscores and hyphens.</small>
-            </label>
-          )}
-          {panel.kind === 'create' && panel.item === 'agent' && (
-            <AvatarPicker value={avatar} onChange={setAvatar} />
-          )}
+        )}
+        {creatingAgent && <AvatarPicker value={avatar} onChange={setAvatar} />}
+        {!creatingAgent && (
           <Submit disabled={!name.trim() || name === initial}>
             {panel.kind === 'create' ? 'Create ' + noun : 'Save name'}
           </Submit>
-        </section>
-      </form>
+        )}
+      </section>
+      {creatingAgent && (
+        <footer>
+          <button type="button" disabled={busy} onClick={() => open()}>
+            Cancel
+          </button>
+          <Submit disabled={!name.trim()}>Create agent</Submit>
+        </footer>
+      )}
+    </form>
+  )
+  if (creatingAgent) return <NewAgentDialog icon={<AgentIcon {...avatar} />}>{form}</NewAgentDialog>
+
+  return (
+    <Inspector title={title} icon={<Symbol />}>
+      {form}
       {!channels && panel.kind === 'create' && panel.item === 'board' && available.length > 0 && (
         <section>
           <h3>Use a workspace board</h3>
@@ -619,13 +677,26 @@ export function HelpPanel({ close }: { close: () => void }) {
 }
 
 export function Panels({ panel }: { panel: Panel }) {
-  const { factory, workspace, tasks } = useEditor()
+  const { factory, workspace, tasks, graph, open } = useEditor()
   const viewer = useViewer(workspace.id)
   if (viewer && (panel.kind === 'run' || panel.kind === 'rename' || panel.kind === 'create')) return null
   switch (panel.kind) {
     case 'create':
     case 'rename':
       return <NamePanel panel={panel} />
+    case 'metric': {
+      const station = graph.nodes.get('annotation:' + panel.id)
+      if (station?.type === 'annotation' && station.annotation.type === 'metric')
+        return (
+          <MetricEditor
+            item={station.annotation}
+            at={station.annotation}
+            viewer={viewer}
+            close={() => open()}
+          />
+        )
+      break
+    }
     case 'annotation':
       return <AnnotationPanel panel={panel} />
     case 'wire':

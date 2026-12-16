@@ -45,14 +45,19 @@ const presets = (Object.keys(faces) as Face[]).flatMap((icon) =>
 )
 
 export function randomAvatar(factory: Factory): Avatar {
+  const counts = new Map<Face, number>()
   const used = new Set(
     factory.agents.map(({ id }) => {
       const { icon, color } = readAvatar(factory, id)
+      counts.set(icon, (counts.get(icon) ?? 0) + 1)
       return icon + color
     }),
   )
   const unused = presets.filter(({ icon, color }) => !used.has(icon + color))
-  const choices = unused.length ? unused : presets
+  const pool = unused.length ? unused : presets
+  const frequency = ({ icon }: Avatar) => counts.get(icon) ?? 0
+  const minimum = Math.min(...pool.map(frequency))
+  const choices = pool.filter((avatar) => frequency(avatar) === minimum)
   return choices[Math.floor(Math.random() * choices.length)]
 }
 

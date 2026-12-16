@@ -624,8 +624,15 @@ test(
     agent.agentRouting = true;
     agent.outputs = ["reports", "help"];
     workspace.boards.push({ id: "reports", name: "Reports" }, { id: "help", name: "Human help", review: true });
+    workspace.factories[0].layout = {
+      annotations: [{
+        id: "page-counter", type: "metric", metric: "pages", label: "Published pages",
+        x: 0, y: 0, display: "counter", agentId: "writer", operation: "increment",
+        guidance: "Only count published pages from this run.",
+      }],
+    };
     saveAgent(laptop);
-    routedReply = JSON.stringify({ summary: "Article checked", tasks: [
+    routedReply = JSON.stringify({ summary: "Article checked", metrics: {pages: 2}, tasks: [
       {board:"reports",text:"Title updated"},
       {board:"help",text:"Can you confirm the author?"}
     ]});
@@ -635,6 +642,13 @@ test(
     const report = JSON.parse(await cli("tasks", "-w", "content", routed.id, "--json"));
     assert.equal(report.output, "Article checked");
     assert.deepEqual(report.deliveries, JSON.parse(routedReply).tasks);
+    assert.match(prompts.at(-1), /Only count published pages from this run/);
+    assert.match(prompts.at(-1), /"operation":"increment"/);
+    assert.deepEqual(report.measurements, { pages: 2 });
+    const recorded = JSON.parse(await cli("metrics", "-w", "content", "list", "--json"));
+    assert.equal(recorded.metrics[0].value, 2);
+    assert.equal(recorded.metrics[0].history.length, 1);
+    delete workspace.factories[0].layout;
     workspace.boards.splice(-2);
     delete agent.outputs;
     delete agent.agentRouting;

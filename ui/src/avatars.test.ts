@@ -39,12 +39,15 @@ test('unknown fields survive edits and untrusted appearance values fall back ind
 test('new faces avoid used combinations until the factory exhausts the palette', () => {
   const f = factory()
   const used = new Set<string>()
+  const characters = new Set<string>()
   const count = Object.keys(faces).length * Object.keys(colors).length
   for (let i = 0; i < count; i++) {
     const avatar = randomAvatar(f)
     const id = 'agent-' + i
     expect(used.has(avatar.icon + avatar.color)).toBe(false)
     used.add(avatar.icon + avatar.color)
+    characters.add(avatar.icon)
+    expect(characters.size).toBe(Math.min(i + 1, Object.keys(faces).length))
     f.agents.push({
       id,
       name: id,

@@ -14,6 +14,8 @@ import type {
   CanvasReplyInput,
   CanvasCommentPosition,
   CanvasImage,
+  CanvasMetricInput,
+  MetricRequest,
   Board,
   BoardRequest,
   ChatRequest,
@@ -90,6 +92,8 @@ export interface FactoryOptions {
 }
 
 export interface Submission {
+  /** Acknowledge this failed revision only when its replacement is accepted. */
+  source?: Revision;
   /** Reuse for retries of the same submission, scoped to this workspace and destination. */
   key?: string;
   signal?: AbortSignal;
@@ -530,6 +534,11 @@ export class Factory {
     return this.command({ action: "send_back", ...revision(task), text });
   }
 
+  /** Clear a failed revision from active work and retain its history. */
+  acknowledge(task: Revision) {
+    return this.command({ action: "acknowledge", ...revision(task) });
+  }
+
   retry(task: Revision) {
     return this.command({ action: "retry", ...revision(task) });
   }
@@ -571,6 +580,11 @@ export class WorkspaceClient {
 
   t3(request: T3Request = { operation: "status" }, signal?: AbortSignal) {
     return this.#client.t3(this.id, request, signal);
+  }
+
+  /** Read current values and recent history, or submit a keyed measurement. */
+  metrics(request: MetricRequest = { operation: "list" }) {
+    return this.#client.command({ action: "metrics", workspace: this.id, request });
   }
 
   /** Read local channel messages without advancing your read marker. */
@@ -895,6 +909,40 @@ export class WorkspaceClient {
 
   /** Insert or update one image by ID, or remove it with null. */
   setImage(factoryId: string, id: string, image: Omit<CanvasImage, "id"> | null) {
+    return this.#setAnnotation(factoryId, id, "image", image);
+  }
+
+  /** Replace a widget and its agent link. Omit agentId to unlink. Pass null to remove the widget. */
+  async setMetricWidget(factoryId: string, id: string, widget: CanvasMetricInput | null) {
+    if (!id.trim()) throw new FactoryError("Choose a widget ID.");
+    if (widget) {
+      if (!["counter", "kpi", "chart", "goal"].includes(widget.display))
+        throw new FactoryError("Choose counter, kpi, chart or goal.");
+      if (typeof widget.metric !== "string" || !/^[a-z0-9_-]{1,96}$/.test(widget.metric))
+        throw new FactoryError("Use a valid workspace metric ID.");
+      if (!widget.label.trim() || widget.label.length > 80)
+        throw new FactoryError("Choose a metric label with 1–80 characters.");
+      if (!Number.isFinite(widget.x) || !Number.isFinite(widget.y))
+        throw new FactoryError("Choose finite canvas coordinates.");
+      if (widget.display === "goal" && !(Number.isFinite(widget.target) && widget.target > 0))
+        throw new FactoryError("Choose a positive goal target.");
+      if (widget.agentId === undefined && (widget.operation !== undefined || widget.guidance !== undefined))
+        throw new FactoryError("Choose an agent to set a recording operation or guidance.");
+      if (widget.operation !== undefined && !["record", "increment"].includes(widget.operation))
+        throw new FactoryError("Choose record or increment.");
+      if (widget.guidance !== undefined &&
+          (typeof widget.guidance !== "string" || [...widget.guidance].length > 500))
+        throw new FactoryError("Use up to 500 characters for metric guidance.");
+    }
+    return this.#setAnnotation(factoryId, id, "metric", widget);
+  }
+
+  #setAnnotation(
+    factoryId: string,
+    id: string,
+    type: "image" | "metric",
+    annotation: Omit<CanvasImage, "id"> | CanvasMetricInput | null,
+  ) {
     return this.#edit((workspace) => {
       const factory = find(workspace.factories ?? [], factoryId, "factory");
       const layout = (factory.layout ??= {});
@@ -903,18 +951,33 @@ export class WorkspaceClient {
       const value = layout as { annotations?: unknown[] };
       const items = (value.annotations ??= []);
       if (!Array.isArray(items)) throw new FactoryError("Expected an annotations array.");
+      if (type === "metric" && annotation && "metric" in annotation && annotation.agentId !== undefined) {
+        find(factory.agents ?? [], annotation.agentId, "agent in this factory");
+        if (items.some((item) => record(item) && item.type === "metric" && item.id !== id &&
+            item.agentId === annotation.agentId && item.metric === annotation.metric))
+          throw new FactoryError("This agent already records this metric on another widget.");
+      }
       const index = items.findIndex((item) =>
         !!item && typeof item === "object" && "id" in item && item.id === id
       );
-      if (index >= 0 && (items[index] as {type?:unknown}).type !== "image")
+      if (index >= 0 && (items[index] as {type?:unknown}).type !== type)
         throw new FactoryError("The annotation ID is already in use.");
-      if (image === null) {
-        if (index < 0) throw new FactoryError("Unknown image.");
+      if (annotation === null) {
+        if (index < 0) throw new FactoryError(`Unknown ${type}.`);
         items.splice(index, 1);
       } else {
-        const next = { ...image, type: "image", id };
+        const next = { ...annotation, type, id };
         if (index < 0) items.push(next);
-        else items[index] = next;
+        else {
+          const updated: Record<string, unknown> = { ...(items[index] as object), ...next };
+          if (type === "metric") {
+            if (updated.display !== "goal") delete updated.target;
+            for (const field of ["agentId", "operation", "guidance"]) {
+              if (!Object.hasOwn(next, field)) delete updated[field];
+            }
+          }
+          items[index] = updated;
+        }
       }
     });
   }
@@ -1003,7 +1066,13 @@ export class WorkspaceClient {
     );
   }
 
-  enqueue(board: string, input: string, options: Submission = {}) {
+  #replacement(source?: Revision) {
+    if (!source) return;
+    const { task: id, version } = this.#channelRevision(source);
+    return { id, version };
+  }
+
+  async enqueue(board: string, input: string, options: Submission = {}) {
     return this.#client.command(
       {
         action: "enqueue",
@@ -1011,12 +1080,13 @@ export class WorkspaceClient {
         board,
         input,
         key: options.key,
+        source: this.#replacement(options.source),
       },
       options.signal,
     );
   }
 
-  run(agent: string, input: string, options: Submission = {}) {
+  async run(agent: string, input: string, options: Submission = {}) {
     return this.#client.command(
       {
         action: "run",
@@ -1024,6 +1094,7 @@ export class WorkspaceClient {
         agent,
         input,
         key: options.key,
+        source: this.#replacement(options.source),
       },
       options.signal,
     );

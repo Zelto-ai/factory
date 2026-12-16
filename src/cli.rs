@@ -4,7 +4,7 @@ mod release;
 mod workspace;
 use clap::{Parser, Subcommand};
 use factory::{
-    model::{Config, Workspace, render},
+    model::{Config, Workspace},
     runtime::{Status, Task},
     service::{
         Action, Service, Template,
@@ -156,6 +156,8 @@ enum Command {
         input: String,
         #[arg(long)]
         key: Option<String>,
+        #[command(flatten)]
+        replacement: Replacement,
     },
     /// Queue a task for one specific agent
     Run {
@@ -163,6 +165,8 @@ enum Command {
         input: String,
         #[arg(long)]
         key: Option<String>,
+        #[command(flatten)]
+        replacement: Replacement,
     },
     /// Process queued tasks without the scheduler. Use -w to limit the workspace
     Work {
@@ -202,6 +206,11 @@ enum Command {
     Discussion {
         #[command(subcommand)]
         request: factory::service::discussion::Request,
+    },
+    /// Read and update workspace metrics used by canvas widgets and {{metrics.id}} in agent instructions
+    Metrics {
+        #[command(subcommand)]
+        request: Option<factory::service::metrics::MetricRequest>,
     },
     /// Show available work, your assignments and work picked by others
     Channels,
@@ -247,6 +256,8 @@ enum Command {
     Answer(Review),
     /// Requeue a failed task
     Retry(Review),
+    /// Clear a failed task from active work while retaining its history
+    Acknowledge(Review),
     /// Start a revision of a completed run with the original agent and your feedback
     SendBack(Review),
     /// Stop new claims and scheduled runs in a workspace
@@ -291,6 +302,25 @@ enum Command {
     },
     /// Render one agent locally without invoking tools, posting tasks or using credentials
     Simulate { agent: String, input: String },
+}
+
+#[derive(clap::Args)]
+struct Replacement {
+    /// Acknowledge this failed task when its replacement is queued at the same destination
+    #[arg(long, value_name = "TASK", requires = "version")]
+    replace: Option<String>,
+    /// Current version of the failed task shown by factory tasks
+    #[arg(long, requires = "replace")]
+    version: Option<u64>,
+}
+
+impl Replacement {
+    fn source(&self) -> Option<factory::service::TaskSource> {
+        Some(factory::service::TaskSource {
+            id: self.replace.clone()?,
+            version: self.version?,
+        })
+    }
 }
 
 #[derive(clap::Args)]
@@ -748,7 +778,8 @@ async fn execute(cli: &Cli) -> Output {
                 .or_else(|| (config.workspaces.len() == 1).then(|| &config.workspaces[0]))
                 .ok_or("Select a workspace with -w <id>. See factory plan.")?;
             let a = workspace.agent(agent)?;
-            let output = render(a, input)?;
+            let output =
+                factory::service::metric_prompt::simulate(&cli.config, &workspace.id, a, input)?;
             Ok((
                 json!({"output":output,"review_outputs":workspace.boards.iter().filter(|b|b.review && a.outputs.contains(&b.id)).map(|b|&b.id).collect::<Vec<_>>(),"outputs":a.outputs}),
                 output,
@@ -971,17 +1002,29 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         text: d.text.clone(),
     };
     let action = match &cli.command {
-        Enqueue { board, input, key } => Action::Enqueue {
+        Enqueue {
+            board,
+            input,
+            key,
+            replacement,
+        } => Action::Enqueue {
             workspace,
             board: board.clone(),
             input: input.clone(),
             key: key.clone(),
+            source: replacement.source(),
         },
-        Run { agent, input, key } => Action::Run {
+        Run {
+            agent,
+            input,
+            key,
+            replacement,
+        } => Action::Run {
             workspace,
             agent: agent.clone(),
             input: input.clone(),
             key: key.clone(),
+            source: replacement.source(),
         },
         Messages {
             board,
@@ -1006,6 +1049,12 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         Discussion { request } => Action::Discussion {
             workspace,
             request: Box::new(request.clone()),
+        },
+        Metrics { request } => Action::Metrics {
+            workspace,
+            request: request
+                .clone()
+                .unwrap_or(factory::service::metrics::MetricRequest::List),
         },
         Channels => Action::Channels { workspace },
         Pick(r) => Action::Pick {
@@ -1064,6 +1113,7 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         Changes(d) => Action::Changes(decision(d)),
         Answer(d) => Action::Answer(decision(d)),
         Retry(d) => Action::Retry(decision(d)),
+        Acknowledge(d) => Action::Acknowledge(decision(d)),
         SendBack(d) => Action::SendBack(decision(d)),
         Tasks { task: Some(id) } => {
             let task = app.runtime.task(&workspace, id)?;
@@ -1095,6 +1145,31 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         String::new()
     } else if matches!(cli.command, Messages { .. } | Discussion { .. }) {
         discussion_summary(&value)
+    } else if let Metrics { request } = &cli.command {
+        use factory::service::metrics::MetricRequest::*;
+        let selected = match request {
+            None | Some(List) => None,
+            Some(Record { id, .. } | Increment { id, .. }) => Some(id.as_str()),
+        };
+        let mut rows = vec![format!("Metrics · {}", ws.id)];
+        for item in value["metrics"].as_array().into_iter().flatten() {
+            let Some(id) = item["id"].as_str() else {
+                continue;
+            };
+            if selected.is_none_or(|filter| filter == id) {
+                rows.push(format!(
+                    "  {id}  {}  {{{{metrics.{id}}}}}",
+                    item["value"].as_f64().unwrap_or_default()
+                ));
+            }
+        }
+        if rows.len() == 1 {
+            rows.push(format!(
+                "No metrics yet. Try factory -w {} metrics record organic-clicks 102 --key analytics-week-1",
+                ws.id
+            ));
+        }
+        rows.join("\n")
     } else if matches!(cli.command, Channels) {
         channel_summary(cli, ws, &value)?
     } else if matches!(cli.command, Pick(_) | Release(_) | Assign { .. }) {
@@ -1167,7 +1242,11 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         format!(
             "{id}  v{}  {}",
             value["version"],
-            value["status"].as_str().unwrap()
+            if value["acknowledged"] == true {
+                "failed (acknowledged)"
+            } else {
+                value["status"].as_str().unwrap()
+            }
         )
     } else if value["paused"] == true {
         "Workspace paused.".into()
@@ -1451,7 +1530,11 @@ fn task_line(task: &Task, route: &str) -> String {
     };
     format!(
         "{:<12}  {preview}\n              {} · v{} · {route}{assignment}",
-        status(task.status),
+        if task.acknowledged {
+            "Acknowledged"
+        } else {
+            status(task.status)
+        },
         task.id,
         task.version
     )
@@ -1499,6 +1582,13 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
         task.version,
         status(task.status)
     )];
+    if !task.replaces.is_empty() {
+        lines.push(format!(
+            "Replaces {} · {command} tasks {}",
+            display_text(&task.replaces),
+            display_text(&task.replaces)
+        ));
+    }
     if let Some(event) = task.history.first() {
         lines.push(display_text(&event.text));
     }
@@ -1507,6 +1597,16 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
     }
     if !task.assignee.is_empty() {
         lines.push(format!("Assigned to {}", display_text(&task.assignee)));
+    }
+    if task.status == factory::runtime::Status::Completed {
+        for (id, link) in &task.metric_links {
+            let amount = match task.measurements.get(id) {
+                Some(value) if link.operation == "increment" => format!("{value:+}"),
+                Some(value) => value.to_string(),
+                None => "Not reported".into(),
+            };
+            lines.push(format!("Metric   {id} · {amount}"));
+        }
     }
     for item in task
         .artifacts
@@ -1582,7 +1682,11 @@ fn detail(cli: &Cli, ws: &Workspace, app: &Service, task: &Task) -> Result<Strin
             "\n{command} approve {revision}\n{command} changes {revision} \"Describe the changes\"\n{command} reject {revision}"
         )),
         Status::Answer => lines.push(format!("\n{command} answer {revision} \"Your answer\"")),
-        Status::Failed => lines.push(format!("\nCheck for external effects before retrying.\n{command} retry {revision}")),
+        Status::Failed if task.acknowledged => lines.push("\nAcknowledged. Kept in task history.".into()),
+        Status::Failed => {
+            let destination = if task.board.is_empty() { format!("run {}", task.agent) } else { format!("enqueue {}", task.board) };
+            lines.push(format!("\nCheck for external effects before retrying or replacing this task.\n{command} retry {revision}\n{command} {destination} \"New input\" --replace {revision}\n{command} acknowledge {revision}"));
+        }
         Status::Rejected => {
             if let Some(event) = task.history.last().filter(|e| !e.text.is_empty()) {
                 lines.push(format!("\nRejection reason\n{}",display_text(&event.text)));

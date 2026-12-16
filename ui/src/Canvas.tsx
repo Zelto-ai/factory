@@ -1,3 +1,4 @@
+import { MetricEditor } from './CanvasMetrics'
 import { Shift } from './AgentIcon'
 import { useCanvasDrop } from './placement'
 import { useImageImport } from './CanvasImage'
@@ -16,6 +17,7 @@ import {
   type XYPosition,
 } from '@xyflow/react'
 import {
+  ChartNoAxesCombined,
   Hand,
   Hash,
   ImagePlus,
@@ -51,6 +53,7 @@ const tools: [Tool, React.ComponentType, string, string][] = [
   ['text', Type, 'Text', 'T'],
   ['pen', Pencil, 'Draw', 'P'],
   ['comment', MessageSquarePlus, 'Add comment', 'C'],
+  ['metric', ChartNoAxesCombined, 'Add metric', 'M'],
 ]
 export const fit = { maxZoom: 1.2, padding: { x: '7%', top: '14%', bottom: '24%' } } as const
 
@@ -60,12 +63,14 @@ function Toolbar({
   comments,
   showing,
   toggleComments,
+  addMetric,
 }: {
   viewer: boolean
   images: ReturnType<typeof useImageImport>
   comments: CanvasComment[]
   showing: boolean
   toggleComments: () => void
+  addMetric: (at: Point) => void
 }) {
   const { tool, setTool, graph, canUndo, canRedo, history, busy, change, notify, open, nextPosition } =
     useEditor()
@@ -100,6 +105,7 @@ function Toolbar({
               aria-pressed={tool === id}
               onClick={(event) => {
                 if (event.detail === 0) {
+                  if (id === 'metric') return addMetric(nextPosition())
                   if (id === 'agent' || id === 'board') {
                     open({ kind: 'create', item: id })
                     return
@@ -244,6 +250,11 @@ export function Canvas({
   const { user } = useAuth()
   const comments = useMemo(() => readComments(factory), [factory])
   const [focus, show] = useState<CommentFocus>()
+  const [metric, selectMetric] = useState<Point>()
+  function addMetric(at: Point) {
+    setTool('select')
+    selectMetric(at)
+  }
   useEffect(() => {
     if (panel || tool !== 'select') show(undefined)
   }, [panel, tool])
@@ -290,12 +301,15 @@ export function Canvas({
     const a = graph.nodes.get(from)!,
       b = graph.nodes.get(to)!
     const active = panel?.kind === 'wire' && panel.wire.from === from && panel.wire.to === to
-    const movingWork = tasks.some((t) =>
-      a.type === 'board'
-        ? t.board === a.board.id && ['queued', 'running'].includes(t.status)
-        : a.type === 'agent' && t.agent === a.agent.id && t.status === 'running',
-    )
-    const color = active ? '#ffe39d' : movingWork ? '#7cf4ca' : '#a7cdff'
+    const reporting = b.type === 'annotation'
+    const movingWork =
+      !reporting &&
+      tasks.some((t) =>
+        a.type === 'board'
+          ? t.board === a.board.id && ['queued', 'running'].includes(t.status)
+          : a.type === 'agent' && t.agent === a.agent.id && t.status === 'running',
+      )
+    const color = active ? '#ffe39d' : movingWork || reporting ? '#7cf4ca' : '#a7cdff'
     const width = Math.abs(moving(from).x - moving(to).x)
     return {
       id: from + '-' + to,
@@ -304,7 +318,7 @@ export function Canvas({
       sourceHandle,
       targetHandle,
       markerEnd: { type: MarkerType.ArrowClosed, color, width: 12, height: 12 },
-      style: { stroke: color, strokeWidth: 2 },
+      style: { stroke: color, strokeWidth: 2, strokeDasharray: reporting ? '6 5' : undefined },
       animated: movingWork,
       interactionWidth: 28,
       ariaLabel: stationName(a) + ' to ' + stationName(b),
@@ -315,10 +329,21 @@ export function Canvas({
     }
   })
 
+  function inspectEdge(edge: Edge) {
+    if (edge.target.startsWith('annotation:')) return inspect(edge.target)
+    open({ kind: 'wire', wire: { from: edge.source, to: edge.target } })
+  }
+
+  function isMetric(id: string) {
+    const node = graph.nodes.get(id)
+    return node?.type === 'annotation' && node.annotation.type === 'metric'
+  }
+
   function inspect(id: string) {
     const item = graph.nodes.get(id)!
     if (item.type === 'agent') open({ kind: 'agent', id: item.agent.id })
     else if (item.type === 'board') open({ kind: 'board', id: item.board.id })
+    else if (item.annotation.type === 'metric') open({ kind: 'metric', id: item.annotation.id })
     else open({ kind: 'annotation', id: item.annotation.id })
   }
 
@@ -333,7 +358,7 @@ export function Canvas({
       e.preventDefault()
       e.stopPropagation()
       if (node && tool === 'comment') return placeComment(moving(id), id)
-      if (edge) open({ kind: 'wire', wire: { from: edge.source, to: edge.target } })
+      if (edge) inspectEdge(edge)
       else inspect(id)
       return
     }
@@ -390,6 +415,7 @@ export function Canvas({
           Preparing image…
         </div>
       )}
+      {metric && <MetricEditor at={metric} viewer={viewer} close={() => selectMetric(undefined)} />}
       <ReactFlow<FlowStation>
         proOptions={{ hideAttribution: true }}
         ariaLabelConfig={{
@@ -426,11 +452,14 @@ export function Canvas({
           !!source &&
           !!target &&
           ((source.startsWith('board:') && target.startsWith('agent:')) ||
-            (source.startsWith('agent:') && target.startsWith('board:'))) &&
+            (source.startsWith('agent:') && (target.startsWith('board:') || isMetric(target))) ||
+            (isMetric(source) && target.startsWith('agent:'))) &&
           !graph.wires.some((w) => w.from === source && w.to === target)
         }
         onConnect={async ({ source, target }) => {
           const ok = await change((f) => editWire(f, { from: source, to: target }, true))
+          if (ok && (isMetric(source) || isMetric(target)))
+            return notify('Metric linked. Open the line to change how the agent reports it.')
           if (ok)
             notify(source.startsWith('board:') ? 'Agent is watching this board' : 'Output board connected')
         }}
@@ -442,10 +471,11 @@ export function Canvas({
         onNodeClick={(e, n) => {
           if (tool !== 'pan' && !(e.target as Element).closest('button')) inspect(n.id)
         }}
-        onEdgeClick={(_, edge) => open({ kind: 'wire', wire: { from: edge.source, to: edge.target } })}
+        onEdgeClick={(_, edge) => inspectEdge(edge)}
         onPaneClick={(e) => {
           if (viewer) return open()
           const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+          if (tool === 'metric') return addMetric(at)
           if (tool === 'agent' || tool === 'board') open({ kind: 'create', item: tool, at })
           else if (tool === 'note' || tool === 'text' || (tool === 'select' && e.detail === 2))
             open({ kind: 'annotation', type: tool === 'note' ? 'note' : 'text', at })
@@ -506,6 +536,7 @@ export function Canvas({
         <Toolbar
           viewer={viewer}
           images={images}
+          addMetric={addMetric}
           comments={comments}
           showing={focus?.kind === 'list'}
           toggleComments={() => {

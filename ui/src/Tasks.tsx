@@ -1,5 +1,6 @@
+import { MetricInput } from './MetricInput'
 import { useReloadDraft } from './drafts'
-import { Artifacts, reportTitle, taskArtifacts } from './Artifacts'
+import { Artifacts, ReportText, taskArtifacts } from './Artifacts'
 import { SendBack } from './SendBack'
 import { RunningTask } from './RunningTask'
 import { TaskAssignment } from './Channels'
@@ -221,7 +222,7 @@ export function BoardTasks({ board }: { board: string }) {
           New task
         </button>
       )}
-      <Queue tasks={tasks.filter((t) => t.board === board)} />
+      <Queue tasks={tasks.filter((t) => t.board === board && !t.acknowledged)} />
     </section>
   )
 }
@@ -230,6 +231,7 @@ export function BoardTasks({ board }: { board: string }) {
 function requiresFreshTask(task: Task) {
   return (
     task.status === 'failed' &&
+    !task.acknowledged &&
     (task.error.startsWith('Only new tasks submitted after authorization can run.') ||
       task.error === 'Submit a new task after connecting T3.')
   )
@@ -291,7 +293,9 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
     if (stale || busy || !target || !input.trim() || (direct && !worker?.enabled)) return
     const task = await command<Task>(
       workspace.id,
-      direct ? { action: 'run', input, agent, key } : { action: 'enqueue', input, board, key },
+      direct
+        ? { action: 'run', input, agent, key, source }
+        : { action: 'enqueue', input, board, key, source },
     )
     if (task) {
       if (source && task.input !== input) {
@@ -347,7 +351,7 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
           {source && (
             <small>
               We copied the original input. Check it before submitting a new task with the current settings.
-              The failed task stays in history.
+              Submitting clears the original from Needs attention and keeps it in Activity.
             </small>
           )}
           {stale && (
@@ -398,20 +402,18 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
               </small>
             </label>
           )}
-          <label>
-            Task
-            <textarea
-              autoFocus
-              rows={source ? 12 : 6}
-              required
-              placeholder="What needs to happen?"
-              value={input}
-              onChange={(e) => {
-                setInput(e.target.value)
-                setPreview(undefined)
-              }}
-            />
-          </label>
+          <MetricInput
+            label="Task"
+            autoFocus
+            rows={source ? 12 : 6}
+            required
+            placeholder="What needs to happen?"
+            value={input}
+            update={(text) => {
+              setInput(text)
+              setPreview(undefined)
+            }}
+          />
           {paused && <p className="warning">This workspace is paused. Resume to process tasks.</p>}
           <Submit disabled={!!stale || !target || !input.trim() || (direct && !worker?.enabled)}>
             {source ? 'Submit new task' : direct ? 'Run once' : 'Add task'}
@@ -452,6 +454,33 @@ function Decision({ current }: { current: Task }) {
   if (!needsAttention(task) || (!editing && task.assignee && task.assignee !== user.id)) return null
   if (requiresFreshTask(task)) return <FreshTask task={task} />
   return <DecisionForm key={task.version} task={task} current={current} pin={setEditing} />
+}
+
+function AcknowledgeFailure({ task }: { task: Task }) {
+  const { workspace, command, busy, notify } = useEditor()
+  const { user } = useAuth()
+  if (task.status !== 'failed' || task.acknowledged || (task.assignee && task.assignee !== user.id))
+    return null
+  async function acknowledge() {
+    const result = await command<Task>(workspace.id, {
+      action: 'acknowledge',
+      task: task.id,
+      version: task.version,
+      text: '',
+    })
+    if (result) notify('Failure acknowledged. You can find it in Activity.')
+  }
+  return (
+    <button
+      className="secondary"
+      type="button"
+      disabled={busy}
+      onClick={acknowledge}
+      title="Remove from Needs attention and keep in Activity"
+    >
+      <Check /> Acknowledge
+    </button>
+  )
 }
 
 function FreshTask({ task }: { task: Task }) {
@@ -646,8 +675,11 @@ export function TaskPanel({ task }: { task: Task }) {
   const worker = sender?.agents.find((a) => a.id === task.agent)
   const source = tasks.find((t) => t.id === task.parent)
   const revisionSource = tasks.find((t) => t.id === task.revision_of)
+  const replacement = task.acknowledged && tasks.find((t) => t.replaces === task.id)
+  const replaced = task.replaces && tasks.find((t) => t.id === task.replaces)
   const blockedRevision =
     revisionSource &&
+    !task.acknowledged &&
     task.status === 'failed' &&
     (requiresFreshTask(task) || task.error.startsWith('Agent permission is missing or stale.'))
   const delivered = displayStatus(task, workspace) === 'delivered'
@@ -720,8 +752,18 @@ export function TaskPanel({ task }: { task: Task }) {
         <Artifacts items={taskArtifacts(task)} />
         <div>
           <h3>{delivered ? 'Output' : 'Input'}</h3>
-          <pre>{reportTitle(task.input, task.input_artifacts)}</pre>
+          <ReportText text={task.input} items={task.input_artifacts} />
         </div>
+        {replacement && (
+          <button className="link" onClick={() => open({ kind: 'task', id: replacement.id })}>
+            View replacement task <ArrowUpRight />
+          </button>
+        )}
+        {replaced && (
+          <button className="link" onClick={() => open({ kind: 'task', id: replaced.id })}>
+            View original task <ArrowUpRight />
+          </button>
+        )}
         {revisionSource && (
           <button
             className="link"
@@ -767,12 +809,34 @@ export function TaskPanel({ task }: { task: Task }) {
                   ? 'Run summary'
                   : 'Output'}
             </h3>
-            <pre>{reportTitle(task.output, task.artifacts)}</pre>
+            <ReportText text={task.output} items={task.artifacts} />
+          </div>
+        )}
+        {task.metric_links && task.status === 'completed' && (
+          <div className="run-measurements">
+            <h3>Metrics</h3>
+            {Object.entries(task.metric_links).map(([id, link]) => {
+              const value = task.measurements?.[id]
+              return (
+                <div key={id} title={link.guidance}>
+                  <span>{id}</span>
+                  {typeof value === 'number' ? (
+                    <strong>
+                      {link.operation === 'increment' && value >= 0 ? '+' : ''}
+                      {value.toLocaleString(undefined, { maximumSignificantDigits: 15 })}
+                    </strong>
+                  ) : (
+                    <small>Not reported</small>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
         {!viewer && producer?.status === 'completed' && <SendBack run={producer} />}
         <TaskAssignment task={task} />
         {!viewer && !blockedRevision && <Decision current={task} />}
+        {!viewer && <AcknowledgeFailure task={task} />}
         {task.snapshot?.agentRouting && task.status === 'completed' && !task.deliveries?.length && (
           <small>The agent chose not to send any tasks.</small>
         )}

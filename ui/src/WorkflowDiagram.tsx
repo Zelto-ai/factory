@@ -1,3 +1,4 @@
+import { CanvasMetrics } from './CanvasMetrics'
 import { useMemo, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { ArrowUpRight, Network, X, Maximize, Minimize } from 'lucide-react'
@@ -52,8 +53,10 @@ function Diagram({
             switchFactory: choose,
           }}
         >
-          <Canvas inert={false} preview />
-          {panel && <Panels key={JSON.stringify(panel)} panel={panel} />}
+          <CanvasMetrics>
+            <Canvas inert={false} preview />
+            {panel && <Panels key={JSON.stringify(panel)} panel={panel} />}
+          </CanvasMetrics>
         </EditorContext.Provider>
       </ReactFlowProvider>
     </ReadOnlyPreview>

@@ -131,6 +131,18 @@ test(
     const retried = await client.waitFor(await client.retry(failed));
     assert.equal(retried.attempt, 2);
     assert.equal(retried.status, "failed");
+    await assert.rejects(client.acknowledge(failed));
+    await assert.rejects(test.run("reviewer", "wrong destination", { source: retried }));
+    assert.ok(!(await client.task(retried)).acknowledged);
+    const replacement = await test.run("missing", "updated input", { source: retried });
+    assert.equal(replacement.replaces, retried.id);
+    assert.equal((await client.task(retried)).acknowledged, true);
+    const nextFailure = await client.waitFor(replacement);
+    assert.equal(nextFailure.status, "failed");
+    const cleared = await client.acknowledge(nextFailure);
+    assert.equal(cleared.acknowledged, true);
+    assert.equal(cleared.status, "failed");
+    assert.equal((await client.task(nextFailure)).acknowledged, true);
   },
 );
 
@@ -831,4 +843,65 @@ test("a cloned worker starts disconnected and leaves the original routing intact
   assert.deepEqual(factory.agents[0].watches, ["news"]);
   assert.deepEqual(factory.agents[0].outputs, ["reports"]);
   assert.deepEqual(factory.layout.positions["agent:backup"], { x: -220, y: 10 });
+});
+
+test("metric widgets share values with agent instructions and preserve unrelated layout", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  const note = { type: "note", id: "note", text: "Keep", x: 10, y: 20 };
+  const created = await ws.createFactory({
+    id: "seo", name: "SEO", layout: { annotations: [note], future: true },
+    agents: [{ id: "analyst", name: "Analyst", instructions: "{{metrics.clicks}} clicks for {{input}}" }],
+  });
+  const { agentAvatars } = created.layout;
+  assert.match(agentAvatars.analyst.color, /^#[0-9a-f]{6}$/);
+  assert.ok(agentAvatars.analyst.icon);
+  const request = { operation: "record", id: "clicks", value: 102, key: "weekly", createOnly: true };
+  await ws.metrics(request);
+  await ws.metrics(request);
+  await assert.rejects(ws.metrics({ ...request, key: "another" }));
+  const increment = { operation: "increment", id: "clicks", key: "next" };
+  await ws.metrics(increment);
+  await ws.metrics(increment);
+  const { metrics: [metric] } = await ws.metrics();
+  assert.equal(metric.value, 103);
+  assert.equal(metric.previous, 102);
+  assert.deepEqual(metric.history.map((m) => m.value), [102, 103]);
+  assert.equal(await ws.simulate("analyst", "docs"), "103 clicks for docs");
+  const widget = { metric: "clicks", label: "Clicks", x: 0, y: 0, display: "goal", target: 250 };
+  await assert.rejects(ws.setMetricWidget("seo", "note", widget), /already in use/);
+  const linked = { ...widget, agentId: "analyst", operation: "record", guidance: "Count organic clicks." };
+  const saved = await ws.setMetricWidget("seo", "stats", linked);
+  assert.deepEqual(saved.factories[0].layout.annotations[1], { ...linked, type: "metric", id: "stats" });
+  await assert.rejects(ws.setMetricWidget("seo", "stats", { ...widget, target: 0 }), /positive/);
+  const changed = await ws.setMetricWidget("seo", "stats", { ...widget, display: "chart" });
+  const chart = changed.factories[0].layout.annotations[1];
+  assert.deepEqual(chart, { type: "metric", id: "stats", metric: "clicks", label: "Clicks", x: 0, y: 0, display: "chart" });
+  const removed = await ws.setMetricWidget("seo", "stats", null);
+  assert.deepEqual(removed.factories[0].layout, { annotations: [note], future: true, agentAvatars });
+  assert.deepEqual((await ws.metrics()).metrics, [metric]);
+});
+
+test("linked agent reports record zero and add only the measured delta", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  await ws.createFactory({
+    id: "seo", name: "SEO",
+    agents: [{ id: "analyst", name: "Analyst", provider: "mock", instructions: "{{input}}" }],
+  });
+  const card = { x: 0, y: 0, display: "counter", agentId: "analyst" };
+  await ws.setMetricWidget("seo", "clicks-card", { ...card, metric: "clicks", label: "Clicks" });
+  await ws.setMetricWidget("seo", "pages-card", {
+    ...card, x: 320, metric: "pages", label: "Pages", operation: "increment", guidance: "Only new pages.",
+  });
+  await ws.metrics({ operation: "record", id: "pages", value: 4, key: "baseline" });
+  const payload = JSON.stringify({ summary: "Two new pages.", metrics: { clicks: 0, pages: 2 } });
+  const task = await client.waitFor(await ws.run("analyst", payload), { intervalMs: 50 });
+  assert.equal(task.status, "completed");
+  assert.equal(task.output, "Two new pages.");
+  assert.equal(task.metric_links.clicks.operation, "record");
+  assert.deepEqual(task.metric_links.pages, { operation: "increment", guidance: "Only new pages." });
+  assert.deepEqual(task.measurements, { clicks: 0, pages: 2 });
+  const { metrics } = await ws.metrics();
+  assert.deepEqual(Object.fromEntries(metrics.map(({ id, value }) => [id, value])), { clicks: 0, pages: 6 });
 });

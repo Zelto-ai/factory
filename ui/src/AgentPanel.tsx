@@ -1,3 +1,4 @@
+import { MetricInput } from './MetricInput'
 import { useReloadDraft } from './drafts'
 import { AgentProvider } from './AgentProvider'
 import { isConnection, isLocal } from './providers'
@@ -15,7 +16,7 @@ import type { Agent } from './api'
 import './board-picker.css'
 import { Icon, Inspector, Submit, Toggle } from './controls'
 import { useEditor } from './editor'
-import { agentKey, removeStation } from './graph'
+import { agentKey, removeStation, readLayout, type MetricWidget } from './graph'
 import { Triggers } from './Triggers'
 import { needsAttention, taskTitle } from './Stations'
 
@@ -122,6 +123,9 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       open()
     }
   }
+  const linked = readLayout(factory).annotations.filter(
+    (item): item is MetricWidget => item.type === 'metric' && item.agentId === agent.id,
+  )
   const [filter, setFilter] = useState('')
   const query = filter.trim().replace(/^#/, '').toLowerCase()
   const boards = workspace.boards.filter(
@@ -250,15 +254,27 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                       : 'Runs the configured local session command.'}
             </small>
           </div>
-          <label>
-            Instructions
-            <textarea
-              rows={5}
-              placeholder="What should this agent do?"
-              value={value.instructions}
-              onChange={(e) => update({ instructions: e.target.value })}
-            />
-          </label>
+          <MetricInput
+            label="Instructions"
+            rows={5}
+            placeholder="What should this agent do?"
+            value={value.instructions}
+            update={(instructions) => update({ instructions })}
+          />
+          {linked.length > 0 && (
+            <div className="run-measurements">
+              <h3>Metrics to report</h3>
+              {linked.map((item) => (
+                <div key={item.id}>
+                  <span>
+                    {item.label}
+                    {item.guidance && <small>{item.guidance}</small>}
+                  </span>
+                  <small>{item.operation === 'increment' ? 'Add' : 'Set'}</small>
+                </div>
+              ))}
+            </div>
+          )}
           {t3.active && t3.fields(update)}
           {needsGrant && owner && (
             <LocalModel

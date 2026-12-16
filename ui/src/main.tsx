@@ -1,3 +1,4 @@
+import { CanvasMetrics } from './CanvasMetrics'
 import { usePageDraft } from './drafts'
 import { isConnection } from './providers'
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -51,6 +52,7 @@ const shortcuts: Record<string, Tool> = {
   b: 'board',
   a: 'agent',
   n: 'note',
+  m: 'metric',
   t: 'text',
   p: 'pen',
   c: 'comment',
@@ -518,7 +520,10 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
       <ReviewProvider key={user.id + ':' + workspace.id}>
         <div className="studio">
           <Header toggle={() => setSidebar(!sidebar)} expanded={sidebar} />
-          <main ref={root} className={panel ? 'inspecting' : ''}>
+          <main
+            ref={root}
+            className={panel && !(panel.kind === 'create' && panel.item === 'agent') ? 'inspecting' : ''}
+          >
             {(!narrow() || sidebar) && <SectionRail expanded={sidebar} reveal={() => setSidebar(true)} />}
             {sidebar && !channels && (!fullPage || narrow()) && (
               <>
@@ -569,7 +574,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
                 openCanvas={(id) => navigate(workspace.id, id || factory.id)}
               />
             ) : (
-              <>
+              <CanvasMetrics>
                 <FactoryCanvas
                   dirty={canvasDirty}
                   expand={(id) => selectChat(workspace.id, id)}
@@ -578,7 +583,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
                 />
                 {phone && <MobileOverview inert={!!panel || sidebar} />}
                 {panel && <Panels key={editorId + JSON.stringify(panel)} panel={panel} />}
-              </>
+              </CanvasMetrics>
             )}
           </main>
           {connecting && <HelpPanel close={() => setConnecting(false)} />}

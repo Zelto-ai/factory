@@ -237,6 +237,30 @@ fn saves_merge_hidden_changes_without_permitting_workspace_or_hook_edits() {
     );
 }
 
+#[test]
+fn editor_receives_saved_avatars_without_hidden_workspaces() {
+    let (_dir, app) = project();
+    let editor = member("editor");
+    let base = app.execute_as(&editor, Action::State).unwrap()["config"].clone();
+    let mut changed = base.clone();
+    changed["workspaces"][0]["factories"][0]["agents"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"new-agent","name":"New agent"}));
+    let saved = call(
+        &app,
+        &editor,
+        json!({"action":"save","base":base,"config":changed}),
+    )
+    .unwrap();
+    assert_eq!(
+        saved["config"],
+        app.execute_as(&editor, Action::State).unwrap()["config"]
+    );
+    assert_eq!(saved["config"]["workspaces"].as_array().unwrap().len(), 1);
+    assert!(saved["config"]["workspaces"][0]["factories"][0]["layout"]["agentAvatars"]["new-agent"]["icon"].is_string());
+}
+
 #[tokio::test]
 async fn editors_can_run_and_review_but_only_the_owner_controls_host_commands() {
     let (_dir, app) = project();
@@ -583,4 +607,42 @@ fn host_cli_installation_is_owner_only_and_never_accepts_an_install_command() {
     ] {
         assert!(serde_json::from_value::<Action>(invalid).is_err());
     }
+}
+
+#[tokio::test]
+async fn metric_permissions_and_live_expansion_follow_the_workspace() {
+    let (_dir, app) = project();
+    let editor = member("editor");
+    let viewer = member("viewer");
+    let read = json!({"action":"metrics","workspace":"studio","request":{"operation":"list"}});
+    let write = json!({"action":"metrics","workspace":"studio","request":{"operation":"record","id":"new-pages","key":"initial","value":7}});
+    denied(call(&app, &viewer, write.clone()));
+    let mut other = read.clone();
+    other["workspace"] = json!("other");
+    denied(call(&app, &editor, other));
+    call(&app, &editor, write).unwrap();
+    assert_eq!(
+        call(&app, &viewer, read).unwrap()["metrics"][0]["value"],
+        7.0
+    );
+    let mut config = app.config().unwrap();
+    let ws = &mut config.workspaces[0];
+    ws.factories[0].agents[0].instructions = "Pages: {{ metrics.new-pages }}. {{input}}".into();
+    let input = "Check {{metrics.new-pages}} URLs";
+    let task = app.runtime.run(ws, "writer", input, None).unwrap();
+    call(&app,&editor,json!({"action":"metrics","workspace":"studio","request":{"operation":"increment","id":"new-pages","value":2,"key":"two-more"}})).unwrap();
+    let ws = &config.workspaces[0];
+    let preview = factory::service::metric_prompt::simulate(
+        app.config_path(),
+        "studio",
+        &ws.factories[0].agents[0],
+        input,
+    )
+    .unwrap();
+    assert_eq!(preview, "Pages: 9. Check 9 URLs");
+    app.runtime.tick(&config, &app.sessions).await.unwrap();
+    let done = app.runtime.task("studio", &task.id).unwrap();
+    assert_eq!(done.output, preview);
+    assert_eq!(done.input, input);
+    assert!(call(&app,&viewer,json!({"action":"simulate","workspace":"studio","agent":"writer","input":"{{metrics.not-recorded}}"})).unwrap_err().contains("not-recorded"));
 }

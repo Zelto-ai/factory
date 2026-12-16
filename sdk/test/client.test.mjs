@@ -141,6 +141,7 @@ test("every decision carries only the supplied revision and text", async () => {
   await client.answer(draft, "answer");
   await client.reject(draft, "duplicate");
   await client.retry(draft);
+  await client.acknowledge(draft);
   await client.sendBack(draft, "Add a source");
   const revision = {
     workspace: draft.workspace,
@@ -155,6 +156,7 @@ test("every decision carries only the supplied revision and text", async () => {
       { ...revision, action: "answer", text: "answer" },
       { ...revision, action: "reject", text: "duplicate" },
       { ...revision, action: "retry" },
+      { ...revision, action: "acknowledge" },
       { ...revision, action: "send_back", text: "Add a source" },
     ],
   );
@@ -838,4 +840,57 @@ test("installCli requests only the selected host CLI", async () => {
     assert.equal((await client.installCli(name)).installed, false);
     assert.deepEqual(calls.at(-1).body, { action: "install_cli", client: name });
   }
+});
+
+test("workspace metrics preserve record, increment and retry keys", async () => {
+  const { client, calls } = fixture(() => ({ metrics: [] }));
+  const ws = client.workspace("site");
+  const record = { operation: "record", id: "clicks", value: 102, key: "clicks:week1", createOnly: true };
+  const increment = { operation: "increment", id: "pages", key: "published:about" };
+  await ws.metrics();
+  await ws.metrics(record);
+  await ws.metrics(increment);
+  assert.deepEqual(calls.map(({body}) => body), [{operation: "list"}, record, increment].map(
+    (request) => ({action: "metrics", workspace: "site", request}),
+  ));
+});
+
+test("metric links require one reporting agent in the selected factory", async () => {
+  const { workspace, current, calls } = agentCloneFixture();
+  const card = { metric: "clicks", label: "Clicks", x: 0, y: 0, display: "chart" };
+  const link = { ...card, agentId: "writer", operation: "increment", guidance: "Only verified clicks" };
+  const save = (options) => workspace.setMetricWidget("sales", "traffic", { ...card, ...options });
+  await assert.rejects(save({ agentId: "rep" }), /agent in this factory/);
+  await assert.rejects(save({ operation: "increment" }), /Choose an agent/);
+  await assert.rejects(save({ guidance: "Check GSC" }), /Choose an agent/);
+  await assert.rejects(save({ ...link, operation: "set" }), /record or increment/);
+  await assert.rejects(save({ ...link, guidance: "x".repeat(501) }), /500 characters/);
+  assert.equal(calls.filter((c) => c.body).length, 0);
+  await save(link);
+  await assert.rejects(workspace.setMetricWidget("sales", "traffic-2", link), /already records/);
+  const stored = () => current().workspaces[0].factories[0].layout.annotations[0];
+  assert.deepEqual(stored(), { ...link, type: "metric", id: "traffic" });
+  stored().futureData = { keep: true };
+  await save({ agentId: "writer" });
+  assert.deepEqual(stored(), { ...card, agentId: "writer", type: "metric", id: "traffic", futureData: { keep: true } });
+  await save({});
+  assert.deepEqual(stored(), { ...card, type: "metric", id: "traffic", futureData: { keep: true } });
+  await workspace.setMetricWidget("sales", "traffic-2", link);
+});
+
+test("replacements send a scoped failure revision and omit task data", async () => {
+  const { client, calls } = fixture(() => draft);
+  const ws = client.workspace("demo");
+  const source = { ...draft, status: "failed", error: "keep private" };
+  await ws.run("writer", "new", { source });
+  await ws.enqueue("ideas", "new", { source });
+  const expected = { workspace: "demo", input: "new", source: { id: draft.id, version: draft.version } };
+  assert.deepEqual(calls.map((call) => call.body), [
+    { ...expected, action: "run", agent: "writer" },
+    { ...expected, action: "enqueue", board: "ideas" },
+  ]);
+  const other = client.workspace("other");
+  await assert.rejects(other.run("writer", "new", { source }), /another workspace/);
+  await assert.rejects(other.enqueue("ideas", "new", { source }), /another workspace/);
+  assert.equal(calls.length, 2);
 });

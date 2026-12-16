@@ -1174,8 +1174,223 @@ fn artifacts_detect_links_validate_explicit_references_and_preserve_plain_result
     let (text,refs)=artifacts::broadcast(r#"{"summary":"Report","artifacts":[{"url":"https://example.org/download","kind":"file"}]}"#.into()).unwrap();
     assert_eq!(text, "Report");
     assert_eq!(refs[0].kind, "file");
+    let (_, refs) = artifacts::broadcast(r#"{"summary":"Published","artifacts":[{"url":"https://github.com/acme/example.com/pull/34","kind":"document","title":"SEO"}]}"#.into()).unwrap();
+    assert_eq!(refs[0].kind, "pull_request");
+    assert_eq!(refs[0].title, "SEO");
     assert_eq!(
         artifacts::broadcast("plain".into()).unwrap(),
         ("plain".into(), vec![])
     );
+}
+
+#[tokio::test]
+async fn linked_metrics_only_apply_after_valid_agent_delivery() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tasks.sqlite3");
+    let rt = Runtime::open(&path).unwrap();
+    let mut cfg = fixture();
+    let factory = &mut cfg.workspaces[0].factories[0];
+    factory.layout = json!({"annotations":[
+        {"id":"counter","type":"metric","agentId":"writer","metric":"pages","operation":"increment","guidance":"Count newly published pages"},
+        {"id":"kpi","type":"metric","agentId":"writer","metric":"clicks"}
+    ]});
+    let agent = &mut factory.agents[0];
+    agent.agent_routing = true;
+    agent.instructions = "{{input}}".into();
+    cfg.validate().unwrap();
+    let ws = &cfg.workspaces[0];
+    let report = json!({"summary":"Published","tasks":[{"board":"archive","text":"Page report"}],"metrics":{"pages":3,"clicks":0}});
+    let run = rt
+        .run(ws, "writer", &report.to_string(), Some("publish-1"))
+        .unwrap();
+    assert!(run.routing_prompt().contains("Count newly published pages"));
+    assert!(run.routing_prompt().contains("increment"));
+    assert!(rt.tick(&cfg, &Sessions::new()).await.unwrap());
+    let saved = rt.task("one", &run.id).unwrap();
+    assert_eq!(saved.output, "Published");
+    assert_eq!(saved.status, Status::Completed);
+    assert_eq!(saved.measurements["pages"], 3.);
+    assert_eq!(saved.measurements["clicks"], 0.);
+    let children: Vec<_> = rt
+        .tasks()
+        .unwrap()
+        .into_iter()
+        .filter(|t| t.parent == run.id)
+        .collect();
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].input, "Page report");
+    assert!(children[0].measurements.is_empty());
+    assert_eq!(
+        rt.run(ws, "writer", &report.to_string(), Some("publish-1"))
+            .unwrap()
+            .id,
+        run.id
+    );
+    for bad in [json!({"pages":1,"unlinked":8}), json!({"pages":"four"})] {
+        let mut invalid = report.clone();
+        invalid["metrics"] = bad;
+        let mut task = run.clone();
+        task.measurements.clear();
+        assert!(task.finish(invalid.to_string()).is_err());
+        assert!(task.measurements.is_empty());
+    }
+    let mut invalid = report.clone();
+    invalid["tasks"][0]["board"] = json!("unconnected");
+    let failed = rt.run(ws, "writer", &invalid.to_string(), None).unwrap();
+    rt.tick(&cfg, &Sessions::new()).await.unwrap();
+    assert_eq!(rt.task("one", &failed.id).unwrap().status, Status::Failed);
+    drop(rt);
+    let db = Connection::open(&path).unwrap();
+    let values: (i64, f64) = db
+        .query_row(
+            "SELECT count(*),sum(value) FROM samples WHERE workspace='one'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(values, (2, 3.));
+}
+
+#[test]
+fn broadcast_extracts_only_explicit_measurements_and_keeps_links() {
+    use serde_json::json;
+    let mut cfg = fixture();
+    cfg.workspaces[0].factories[0].layout =
+        json!({"annotations":[{"type":"metric","agentId":"writer","metric":"pages"}]});
+    let mut task = Runtime::direct(&cfg.workspaces[0], "writer", "brief", "Direct run").unwrap();
+    assert_eq!(task.metric_links["pages"].operation, "record");
+    let mut skipped = task.clone();
+    skipped.finish("No data available".into()).unwrap();
+    assert!(skipped.measurements.is_empty());
+    task.finish(
+        r#"{"summary":"See https://github.com/acme/test/pull/7","metrics":{"pages":2}}"#.into(),
+    )
+    .unwrap();
+    assert_eq!(task.measurements["pages"], 2.);
+    assert_eq!(task.artifacts.len(), 1);
+    assert!(task.successors().all(|t| t.input == task.output));
+    let bad = &mut cfg.workspaces[0].factories[0].layout["annotations"];
+    bad[0]["operation"] = json!("delete");
+    assert!(cfg.validate().is_err());
+}
+
+#[test]
+fn acknowledgement_keeps_history_and_replacement_is_atomic_and_scoped() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tasks.sqlite3");
+    let config = fixture();
+    let ws = &config.workspaces[0];
+    let rt = Runtime::open(&path).unwrap();
+    let failure = || {
+        let mut task = Task::new("one", "Original").arrive("inbox", false, "Created");
+        task.fail("Original failure".into());
+        rt.boards.submit(task, None).unwrap()
+    };
+    let first = failure();
+    assert_eq!(rt.summary("one").unwrap().failed, 1);
+    let ack = rt
+        .decide("one", &first.id, "acknowledge", "", first.version)
+        .unwrap();
+    assert!(ack.acknowledged);
+    assert_eq!(ack.status, Status::Failed);
+    assert_eq!(ack.error, first.error);
+    assert_eq!(ack.history.len(), first.history.len() + 1);
+    assert_eq!(rt.summary("one").unwrap().failed, 0);
+    for version in [first.version, ack.version] {
+        assert!(
+            rt.decide("one", &first.id, "acknowledge", "", version)
+                .is_err()
+        );
+    }
+    let second = failure();
+    let source = TaskSource {
+        id: second.id.clone(),
+        version: second.version,
+    };
+    assert!(
+        rt.enqueue_from(&config.workspaces[1], "inbox", "New", None, Some(&source))
+            .is_err()
+    );
+    assert!(
+        rt.run_from(ws, "writer", "New", None, Some(&source))
+            .is_err()
+    );
+    assert!(
+        rt.enqueue_from(ws, "archive", "New", None, Some(&source))
+            .is_err()
+    );
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TRIGGER abort_ack BEFORE UPDATE ON factory_tasks BEGIN SELECT RAISE(ABORT,'simulate error'); END;").unwrap();
+    assert!(
+        rt.enqueue_from(ws, "inbox", "New", None, Some(&source))
+            .is_err()
+    );
+    assert_eq!(rt.tasks().unwrap().len(), 2);
+    assert_eq!(rt.summary("one").unwrap().failed, 1);
+    db.execute_batch("DROP TRIGGER abort_ack").unwrap();
+    let replacement = rt
+        .enqueue_from(ws, "inbox", "New", None, Some(&source))
+        .unwrap();
+    assert_eq!(replacement.replaces, second.id);
+    assert!(
+        rt.enqueue_from(ws, "inbox", "Edited", None, Some(&source))
+            .is_err()
+    );
+    assert_eq!(replacement.status, Status::Queued);
+    drop(rt);
+    let rt = Runtime::open(path).unwrap();
+    assert!(rt.task("one", &first.id).unwrap().acknowledged);
+    assert!(rt.task("one", &second.id).unwrap().acknowledged);
+    assert_eq!(rt.summary("one").unwrap().failed, 0);
+    assert_eq!(
+        rt.enqueue_from(ws, "inbox", "New", None, Some(&source))
+            .unwrap()
+            .id,
+        replacement.id
+    );
+    assert!(
+        rt.enqueue_from(ws, "inbox", "New", Some("different"), Some(&source))
+            .is_err()
+    );
+    assert!(
+        rt.decide("one", &second.id, "retry", "", second.version)
+            .is_err()
+    );
+    assert_eq!(rt.tasks().unwrap().len(), 3);
+}
+
+#[test]
+fn legacy_replacements_match_only_the_original_failure_version_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tasks.sqlite3");
+    let rt = Runtime::open(&path).unwrap();
+    let ws = &fixture().workspaces[0];
+    let mut ids = vec![];
+    for delta in [0, 1] {
+        let mut task = Runtime::direct(ws, "writer", "Old", "Direct run").unwrap();
+        task.fail("Submit a new task after connecting T3.".into());
+        let old = rt.boards.submit(task, None).unwrap();
+        let key = format!(
+            "request:agent:writer:fresh-{}-{}",
+            old.id,
+            old.version + delta
+        );
+        let new = rt.run(ws, "writer", "New", Some(&key)).unwrap();
+        ids.push((old, new));
+    }
+    drop(rt);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE factory_task_migrations")
+        .unwrap();
+    for _ in 0..2 {
+        let rt = Runtime::open(&path).unwrap();
+        for (i, (old, new)) in ids.iter().enumerate() {
+            let saved = rt.task("one", &old.id).unwrap();
+            assert_eq!(saved.acknowledged, i == 0);
+            assert_eq!(saved.version, old.version + u64::from(i == 0));
+            assert_eq!(rt.task("one", &new.id).unwrap().replaces == old.id, i == 0);
+        }
+    }
 }

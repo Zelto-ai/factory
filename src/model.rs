@@ -401,6 +401,7 @@ impl Workspace {
         }
         for f in &self.factories {
             image::validate(&f.layout)?;
+            f.validate_metric_links()?;
             register(&mut factories, "factory", &f.id, &f.name)?;
             for a in &f.agents {
                 register(&mut agents, "agent", &a.id, &a.name)?;

@@ -53,6 +53,10 @@ export interface Artifact {
   title?: string
 }
 export interface Task {
+  acknowledged?: boolean
+  replaces?: string
+  metric_links?: Record<string, { operation: 'record' | 'increment'; guidance: string }>
+  measurements?: Record<string, number>
   artifacts?: Artifact[]
   input_artifacts?: Artifact[]
   t3Thread?: { environmentId: string; threadId: string }
@@ -91,7 +95,8 @@ export interface Snapshot {
 
 // A handoff on an output-only channel has reached its destination. Keep
 // the underlying queue intact so a future consumer can still pick it up.
-export function displayStatus(task: Task, workspace: Workspace): Status | 'delivered' {
+export function displayStatus(task: Task, workspace: Workspace): Status | 'delivered' | 'acknowledged' {
+  if (task.acknowledged) return 'acknowledged'
   if (
     task.status === 'queued' &&
     task.parent &&
@@ -103,7 +108,8 @@ export function displayStatus(task: Task, workspace: Workspace): Status | 'deliv
     return 'delivered'
   return task.status
 }
-export const statusText: Record<Status | 'delivered', string> = {
+export const statusText: Record<ReturnType<typeof displayStatus>, string> = {
+  acknowledged: 'Acknowledged',
   delivered: 'Delivered',
   queued: 'Queued',
   running: 'Running',
@@ -118,9 +124,16 @@ export type Decision = 'approve' | 'reject' | 'changes' | 'answer' | 'retry'
 export type Work =
   | { action: 'pick' | 'release'; task: string; version: number }
   | { action: 'assign'; task: string; version: number; user: string }
-  | { action: 'enqueue'; key?: string; board: string; input: string }
-  | { action: 'run' | 'simulate'; key?: string; agent: string; input: string }
-  | { action: Decision | 'send_back'; task: string; text: string; version: number }
+  | {
+      action: 'enqueue'
+      key?: string
+      board: string
+      input: string
+      source?: { id: string; version: number }
+    }
+  | { action: 'run'; key?: string; agent: string; input: string; source?: { id: string; version: number } }
+  | { action: 'simulate'; agent: string; input: string }
+  | { action: Decision | 'send_back' | 'acknowledge'; task: string; text: string; version: number }
 
 export type Template = 'content' | 'support'
 type Command =
@@ -136,6 +149,19 @@ type Command =
       pinned?: boolean
       following?: boolean
       label?: string
+    }
+  | {
+      action: 'metrics'
+      workspace: string
+      request:
+        | { operation: 'list' }
+        | {
+            operation: 'record' | 'increment'
+            id: string
+            value: number
+            key: string
+            createOnly?: boolean
+          }
     }
   | { action: 'discussion'; workspace: string; request: Record<string, unknown> }
   | { action: 'channels' | 'reviews'; workspace: string }

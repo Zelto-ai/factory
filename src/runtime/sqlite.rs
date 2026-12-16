@@ -1,4 +1,5 @@
-use super::{BoardProvider, Config, Result, Task};
+use super::{BoardProvider, Config, Result, Status, Task, TaskSource};
+use crate::service::metrics;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params, types::Type};
 use std::{
     collections::HashSet,
@@ -46,9 +47,54 @@ fn insert(db: &Connection, mut task: Task, key: Option<&str>) -> rusqlite::Resul
     Ok(task)
 }
 
+// Older clients sent a deterministic key, but left the original on the active list.
+// Only reconcile exact versioned matches from the old "New task required" flow.
+fn migrate_replacements(db: &mut Connection) -> rusqlite::Result<()> {
+    let done = |db: &Connection| {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM factory_task_migrations WHERE name='replacements_v1')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    if done(db)? {
+        return Ok(());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if done(&tx)? {
+        return Ok(());
+    }
+    let pairs = tx.prepare(
+        "SELECT old.data, fresh.id FROM factory_tasks old JOIN factory_tasks fresh
+         ON fresh.workspace=old.workspace AND fresh.request_key='request:' ||
+           CASE WHEN old.board='' THEN 'agent:' || old.agent ELSE 'board:' || old.board END ||
+           ':fresh-' || old.id || '-' || old.version
+         WHERE old.status='failed' AND fresh.board=old.board
+         AND (old.board<>'' OR old.agent=fresh.agent)
+         AND json_extract(fresh.data,'$.created')>=json_extract(old.data,'$.updated')
+         AND (json_extract(old.data,'$.error') LIKE 'Only new tasks submitted after authorization can run.%'
+              OR json_extract(old.data,'$.error')='Submit a new task after connecting T3.')"
+    )?.query_map([], |row| Ok((read(row)?,row.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for (mut old, id) in pairs {
+        if !old.acknowledged && old.assignee.is_empty() {
+            old.acknowledged = true;
+            old.transition(Status::Failed, format!("Replaced by task {id}"));
+            settle_row(&tx, &old)?;
+            tx.execute(
+                "UPDATE factory_tasks SET data=json_set(data,'$.replaces',?1)
+                 WHERE workspace=?2 AND id=?3 AND json_extract(data,'$.replaces') IS NULL",
+                params![old.id, old.workspace, id],
+            )?;
+        }
+    }
+    tx.execute_batch("INSERT INTO factory_task_migrations(name) VALUES ('replacements_v1')")?;
+    tx.commit()
+}
+
 impl SqliteBoard {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let db = Connection::open(path).map_err(storage)?;
+        let path = path.as_ref();
+        let mut db = Connection::open(path).map_err(storage)?;
         let timeout = Duration::from_secs(5);
         db.busy_timeout(timeout).map_err(storage)?;
         // Concurrent first opens can both hold read locks while switching to
@@ -65,6 +111,8 @@ impl SqliteBoard {
         }
         db.execute_batch(include_str!("schema.sql"))
             .map_err(storage)?;
+        metrics::initialize(&mut db, path)?;
+        migrate_replacements(&mut db).map_err(storage)?;
         Self::from_connection(db)
     }
 
@@ -94,12 +142,15 @@ impl SqliteBoard {
 
     // IMMEDIATE serializes the read-modify-write even across separate CLI and
     // server processes. Never run an agent or await network I/O inside it.
-    fn write<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
+    fn write<T>(
+        &self,
+        f: impl FnOnce(&mut rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T> {
         let mut db = self.connection()?;
-        let tx = db
+        let mut tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let result = f(&tx).map_err(storage)?;
+        let result = f(&mut tx).map_err(storage)?;
         tx.commit().map_err(storage)?;
         Ok(result)
     }
@@ -140,6 +191,71 @@ impl BoardProvider for SqliteBoard {
         })
     }
 
+    fn replace(&self, source: &TaskSource, mut task: Task, key: Option<&str>) -> Result<Task> {
+        let default_key = format!("replacement:{}:{}", source.id, source.version);
+        let key = key.unwrap_or(&default_key);
+        if key.trim().is_empty() || key.len() > 1024 {
+            return Err("Provide a nonempty request key up to 1024 bytes.".into());
+        }
+        self.write(|db| {
+            let Some(mut old) = db
+                .query_row(
+                    "SELECT data FROM factory_tasks WHERE workspace=?1 AND id=?2",
+                    params![task.workspace, source.id],
+                    read,
+                )
+                .optional()?
+            else {
+                return Ok(Err("Unknown task in this workspace.".into()));
+            };
+            if old.board != task.board || (old.board.is_empty() && old.agent != task.agent) {
+                return Ok(Err(
+                    "A replacement must use the original board or agent.".into()
+                ));
+            }
+            if let Some(existing) = db
+                .query_row(
+                    "SELECT data FROM factory_tasks WHERE workspace=?1 AND request_key=?2",
+                    params![task.workspace, key],
+                    read,
+                )
+                .optional()?
+            {
+                return Ok(
+                    if existing.replaces == old.id
+                        && existing.input == task.input
+                        && old.acknowledged
+                        && source.version.checked_add(1) == Some(old.version)
+                    {
+                        Ok(existing)
+                    } else {
+                        Err("That submission key is already in use.".into())
+                    },
+                );
+            }
+            if old.status != Status::Failed
+                || old.acknowledged
+                || old.version != source.version
+                || !old.assignee.is_empty()
+            {
+                return Ok(Err(
+                    "Failure already handled or changed. Reload the task.".into()
+                ));
+            }
+            task.replaces.clone_from(&old.id);
+            let replacement = insert(db, task, Some(key))?;
+            old.acknowledged = true;
+            old.transition(
+                Status::Failed,
+                format!("Replaced by task {}", replacement.id),
+            );
+            if !settle_row(db, &old)? {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            Ok(Ok(replacement))
+        })?
+    }
+
     fn tasks(&self) -> Result<Vec<Task>> {
         self.connection()?
             .prepare("SELECT data FROM factory_tasks ORDER BY rowid DESC")
@@ -167,7 +283,7 @@ impl BoardProvider for SqliteBoard {
             .query_row(
                 "SELECT count(*) FILTER (WHERE status='review'),
                     count(*) FILTER (WHERE status='answer'),
-                    count(*) FILTER (WHERE status='failed')
+                    count(*) FILTER (WHERE status='failed' AND coalesce(json_extract(data,'$.acknowledged'),0)=0)
              FROM factory_tasks WHERE workspace=?1",
                 [workspace],
                 |row| {
@@ -240,15 +356,27 @@ impl BoardProvider for SqliteBoard {
         Ok(())
     }
 
-    fn settle(&self, task: Task) -> Result<Task> {
+    fn settle(&self, mut task: Task) -> Result<Task> {
         let committed = self.write(|db| {
-            let count = db.execute(
-                "UPDATE factory_tasks SET data=?1, lease_until=NULL
-                 WHERE workspace=?2 AND id=?3 AND version+1=json_extract(?1, '$.version')
-                 AND (lease_until IS NULL OR lease_until>unixepoch())",
-                params![encode(&task)?, task.workspace, task.id],
-            )?;
-            if count == 0 {
+            if task.status == Status::Completed && !task.measurements.is_empty() {
+                // Fence the completion before touching metrics. On a bad measurement,
+                // roll back the entire batch and replace the live claim with a failure.
+                let batch = db.savepoint()?;
+                if !settle_row(&batch, &task)? {
+                    return Ok(false);
+                }
+                if let Err(error) = metrics::apply_linked(&batch, &task) {
+                    batch.finish()?;
+                    task = db.query_row(
+                        "SELECT data FROM factory_tasks WHERE workspace=? AND id=?",
+                        [&task.workspace, &task.id],
+                        read,
+                    )?;
+                    task.fail(error);
+                    return settle_row(db, &task);
+                }
+                batch.commit()?;
+            } else if !settle_row(db, &task)? {
                 return Ok(false);
             }
             for successor in task.successors() {
@@ -261,6 +389,16 @@ impl BoardProvider for SqliteBoard {
         }
         Ok(task)
     }
+}
+
+fn settle_row(db: &Connection, task: &Task) -> rusqlite::Result<bool> {
+    let count = db.execute(
+        "UPDATE factory_tasks SET data=?1, lease_until=NULL
+         WHERE workspace=?2 AND id=?3 AND version+1=json_extract(?1, '$.version')
+         AND (lease_until IS NULL OR lease_until>unixepoch())",
+        params![encode(task)?, task.workspace, task.id],
+    )?;
+    Ok(count == 1)
 }
 
 fn expire(
@@ -352,4 +490,88 @@ fn next(db: &Connection, config: &Config) -> rusqlite::Result<Option<Task>> {
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod linked_metrics {
+    use super::*;
+    use crate::runtime::MetricLink;
+
+    fn claim(board: &SqliteBoard) -> Task {
+        let config = Config::parse(include_bytes!("../../factory.yaml")).unwrap();
+        let task = Task::new("studio", "Review this page").arrive("inbox", false, "New task");
+        board.submit(task, None).unwrap();
+        let mut task = board.claim(&config).unwrap().unwrap();
+        for (id, op, value) in [("clicks", "record", 3.0), ("pages", "increment", 2.0)] {
+            task.metric_links.insert(
+                id.into(),
+                MetricLink {
+                    operation: op.into(),
+                    guidance: String::new(),
+                },
+            );
+            task.measurements.insert(id.into(), value);
+        }
+        task.transition(Status::Completed, "Report");
+        task
+    }
+
+    #[test]
+    fn handoff_failure_rolls_back_linked_metrics_and_replay_cannot_duplicate() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join(".factory");
+        std::fs::create_dir(&dir).unwrap();
+        let project = root.path().join("factory.yaml");
+        let path = dir.join("tasks.sqlite3");
+        let db = SqliteBoard::open(&path).unwrap();
+        let done = claim(&db);
+        db.connection()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER reject_handoff BEFORE INSERT ON factory_tasks
+             BEGIN SELECT RAISE(ABORT, 'handoff unavailable'); END;",
+            )
+            .unwrap();
+        assert!(db.settle(done.clone()).is_err());
+        assert_eq!(db.task("studio", &done.id).unwrap().status, Status::Running);
+        assert!(metrics::values(&project, "studio").unwrap().is_empty());
+        db.connection()
+            .unwrap()
+            .execute_batch("DROP TRIGGER reject_handoff")
+            .unwrap();
+        db.settle(done.clone()).unwrap();
+        drop(db);
+        let db = SqliteBoard::open(&path).unwrap();
+        assert!(db.settle(done.clone()).is_err());
+        assert_eq!(db.tasks().unwrap().len(), 2);
+        let actual = metrics::values(&project, "studio").unwrap();
+        assert_eq!(actual["clicks"], 3.0);
+        assert_eq!(actual["pages"], 2.0);
+        assert!(metrics::values(&project, "sandbox").unwrap().is_empty());
+    }
+
+    #[test]
+    fn overflow_fails_the_claim_without_any_partial_writes_or_successors() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join(".factory");
+        std::fs::create_dir(&dir).unwrap();
+        let project = root.path().join("factory.yaml");
+        let db = SqliteBoard::open(dir.join("tasks.sqlite3")).unwrap();
+        let mut first = claim(&db);
+        first.measurements.insert("pages".into(), f64::MAX);
+        db.settle(first).unwrap();
+        let mut second = claim(&db);
+        second.measurements.insert("pages".into(), f64::MAX);
+        second.measurements.insert("clicks".into(), 42.0);
+        let version = second.version;
+        let failed = db.settle(second).unwrap();
+        assert_eq!(failed.status, Status::Failed);
+        assert_eq!(failed.version, version);
+        assert!(failed.error.contains("pages"));
+        assert!(!failed.history.iter().any(|e| e.status == Status::Completed));
+        assert_eq!(db.tasks().unwrap().len(), 3);
+        let actual = metrics::values(&project, "studio").unwrap();
+        assert_eq!(actual["clicks"], 3.0);
+        assert_eq!(actual["pages"], f64::MAX);
+    }
 }

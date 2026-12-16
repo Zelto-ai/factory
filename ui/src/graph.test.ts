@@ -146,3 +146,59 @@ describe('Factory layout', () => {
     expect(uniqueId('🔥', [], 'agent')).toBe('agent')
   })
 })
+
+test('metric widgets move independently, ignore invalid goals and keep opaque annotations', () => {
+  const { support, workspace } = scenario()
+  const metric = {
+    type: 'metric' as const,
+    id: 'pages',
+    x: 0,
+    y: 0,
+    display: 'goal' as const,
+    metric: 'pages-published',
+    label: 'Pages published',
+    target: 100,
+    custom: 'keep',
+  }
+  const invalid = { ...metric, id: 'future', target: 0 }
+  const copy = { ...metric, id: 'second', display: 'counter' as const }
+  support.layout = { annotations: [metric, invalid, copy] }
+  expect(readLayout(support).annotations).toEqual([metric, copy])
+  position(support, 'annotation:pages', { x: 20.7, y: 11 })
+  const graph = stations(workspace, support)
+  expect(graph.locations['annotation:pages']).toEqual({ x: 21, y: 11 })
+  expect(graph.locations['annotation:second']).toEqual({ x: 0, y: 0 })
+  expect(support.layout.annotations?.[0]).toMatchObject({ custom: 'keep', metric: 'pages-published' })
+  const link = { from: agentKey('scribe'), to: 'annotation:pages' }
+  editWire(support, link, true)
+  const linked = stations(workspace, support)
+  expect(linked.wires).toEqual([...graph.wires, link])
+  expect(linked.auto).toEqual(graph.auto)
+  expect(() => editWire(support, { ...link, to: 'annotation:second' }, true)).toThrow('already reports')
+  expect(() => editWire(support, link, true)).toThrow('linked agent')
+  editWire(support, link, false)
+  expect(stations(workspace, support).wires).toEqual(graph.wires)
+  expect(metric).toMatchObject({ custom: 'keep' })
+  removeStation(support, 'annotation:pages')
+  expect(support.layout.annotations).toEqual([invalid, copy])
+})
+
+test('removing a reporting agent detaches its metric without deleting the widget', () => {
+  const { support } = scenario()
+  const metric = {
+    type: 'metric' as const,
+    id: 'clicks',
+    metric: 'organic-clicks',
+    label: 'Organic clicks',
+    display: 'kpi' as const,
+    x: 40,
+    y: 10,
+    custom: 'preserve',
+  }
+  const other = { ...metric, id: 'missing', agentId: 'another-agent' }
+  support.layout = {
+    annotations: [{ ...metric, agentId: 'scribe', operation: 'record', guidance: 'Weekly total' }, other],
+  }
+  removeStation(support, agentKey('scribe'))
+  expect(support.layout.annotations).toEqual([metric, other])
+})

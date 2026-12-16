@@ -788,11 +788,7 @@ impl Service {
             }
             for (_, t) in ws.triggers().filter(|(dest, _)| dest.enabled()) {
                 if let Some(slot) = triggers::due(t, at) {
-                    let input = if t.task.is_empty() {
-                        "Scheduled run"
-                    } else {
-                        &t.task
-                    };
+                    let input = t.scheduled_input();
                     self.runtime
                         .run_triggered(ws, &t.id, input, &slot.to_string())?;
                 }

@@ -198,6 +198,16 @@ pub struct Trigger {
     pub channel: String,
 }
 
+impl Trigger {
+    pub(crate) fn scheduled_input(&self) -> &str {
+        if self.task.is_empty() {
+            "Scheduled run"
+        } else {
+            &self.task
+        }
+    }
+}
+
 fn utc() -> String {
     "UTC".into()
 }

@@ -67,6 +67,16 @@ const test = base.extend<{
         reply.answer=valid?'Writer evidence verified for '+request:'Missing evidence'
         reply.changes=[]
       }
+      if(request.startsWith('check the input we have on the agents')){
+        const [agent]=agentEvidence.agents
+        const schedule=agent?.schedules?.[0]
+        const valid=agentEvidence.agents.length===1 && agent.id==='writer' &&
+          agent.instructions.includes('Reproduce the issue') && schedule?.task==='Review overnight support requests' &&
+          schedule.enabled===false && schedule.timezone==='America/Los_Angeles' &&
+          !JSON.stringify(agentEvidence).includes('FACTORY_HOOK_TICKET')
+        reply.answer=valid?'The scheduled review of overnight requests is paused.':'Missing agent inputs'
+        reply.changes=[]
+      }
       if(request==='Record 12 leads' && prompt.includes('op "command"')){
         reply.answer='Record the supplied value.'
         reply.changes=[{op:'command',action:'metrics',request:{operation:'record',id:'leads',value:12}}]
@@ -197,6 +207,22 @@ test('questions and follow-ups use current settings, real schedules and recent r
     await send(p, question)
     await expect(p.getByText('Writer evidence verified for ' + question)).toBeVisible()
   }
+  expect(readFileSync(file, 'utf8')).toBe(before)
+})
+
+test('canvas audit gets agent instructions and scheduled inputs without naming an agent', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const before = readFileSync(file, 'utf8')
+  await button(p, 'Canvas').click()
+  await button(p, 'Ask agent to change this factory').click()
+  await send(
+    p,
+    "check the input we have on the agents, make sure they have sense, example the agenda on dosen't has that much sense",
+  )
+  await expect(p.getByText('The scheduled review of overnight requests is paused.')).toBeVisible()
+  await expect(button(p, 'Approve')).toHaveCount(0)
   expect(readFileSync(file, 'utf8')).toBe(before)
 })
 

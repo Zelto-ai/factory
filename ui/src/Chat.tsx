@@ -132,6 +132,17 @@ function Turn({
 }) {
   const applied = turn.status === 'applied'
   const command = turn.details && JSON.parse(turn.details).changes?.[0]?.op === 'command'
+  const count = turn.changes.length
+  const status = applied ? (
+    <h3>
+      <span className="chat-success-mark">
+        <Check aria-hidden="true" size={13} strokeWidth={3} />
+      </span>
+      {command ? 'Action completed' : 'Changes applied'}
+    </h3>
+  ) : (
+    <h3>{command ? 'Review action' : 'Review changes'}</h3>
+  )
   const pending = turn.status === 'pending'
   return (
     <article className="chat-turn">
@@ -180,24 +191,25 @@ function Turn({
         )}
         {turn.status === 'superseded' && <small>Replaced by a newer proposal</small>}
         {(turn.status === 'proposed' || applied) && (
-          <div className="chat-review">
-            <h3>
-              {applied ? (
-                <>
-                  <Check size={16} />
-                  {command ? 'Action completed' : 'Changes applied'}
-                </>
-              ) : command ? (
-                'Review action'
-              ) : (
-                'Review changes'
-              )}
-            </h3>
+          <div className={applied ? 'chat-review chat-applied' : 'chat-review'}>
+            {(!applied || !turn.details) && status}
             {turn.details && (
-              <details open={expandReview || undefined}>
-                <summary>
-                  {turn.changes.length} {turn.changes.length === 1 ? 'change' : 'changes'} · Review details
-                </summary>
+              <details key={turn.status} open={expandReview || undefined}>
+                {applied ? (
+                  <summary className="chat-receipt">
+                    {status}
+                    {!command && (
+                      <span className="chat-change-count">
+                        {count} {count === 1 ? 'change' : 'changes'}
+                      </span>
+                    )}
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </summary>
+                ) : (
+                  <summary>
+                    {count} {count === 1 ? 'change' : 'changes'} · Review details
+                  </summary>
+                )}
                 <ul>
                   {turn.changes.map((change, i) => (
                     <li key={i}>{change}</li>

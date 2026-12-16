@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Modal } from './Modal'
 import { Check, ChevronDown, Cpu, Gauge, LockKeyhole, RefreshCw, Search, Star, X } from 'lucide-react'
 import { chatProviderIcon } from './providers'
 import { shortT3Model } from './t3'
@@ -159,7 +160,6 @@ function PickerDialog({
   }
   useLayoutEffect(() => {
     const el = dialog.current!
-    el.showModal()
     function position() {
       const rect = (anchor.closest('.chat-actions') ?? anchor).getBoundingClientRect()
       const view = window.visualViewport
@@ -185,7 +185,6 @@ function PickerDialog({
     window.addEventListener('resize', position)
     window.visualViewport?.addEventListener('resize', position)
     return () => {
-      el.close()
       window.removeEventListener('resize', position)
       window.visualViewport?.removeEventListener('resize', position)
     }
@@ -202,15 +201,12 @@ function PickerDialog({
       ? 'Star a model to keep it here.'
       : 'No models found.'
   return createPortal(
-    <dialog
-      ref={dialog}
+    <Modal
+      dialogRef={dialog}
       className="model-menu"
       data-expanded={expanded}
       aria-label="Choose a model"
-      onCancel={(e) => {
-        e.preventDefault()
-        onDismiss()
-      }}
+      onDismiss={onDismiss}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) {
           const r = e.currentTarget.getBoundingClientRect()
@@ -219,7 +215,6 @@ function PickerDialog({
         }
       }}
       onKeyDown={(e) => {
-        e.stopPropagation()
         if (e.nativeEvent.isComposing) {
           if (e.key === 'Escape') e.preventDefault()
           return
@@ -450,7 +445,7 @@ function PickerDialog({
           <kbd>↓</kbd> Move <kbd>↵</kbd> Select
         </span>
       </div>
-    </dialog>,
+    </Modal>,
     document.body,
   )
 }

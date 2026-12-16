@@ -1,5 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
+import { usePopover, usePopoverPosition } from './Popover'
 import './select.css'
 
 export type SelectOption = { value: string; label: string; icon?: ReactNode; disabled?: boolean }
@@ -25,53 +26,18 @@ export function Select({
   placeholder = 'Choose an option',
   className = '',
 }: Props) {
-  const id = useId()
-  const trigger = useRef<HTMLButtonElement>(null)
-  const list = useRef<HTMLSpanElement>(null)
   const search = useRef({ text: '', time: 0 })
-  const [open, setOpen] = useState(false)
   const [highlight, setHighlight] = useState<string>()
+  const popover = usePopover<HTMLSpanElement>(() => {
+    setHighlight(value)
+    search.current = { text: '', time: 0 }
+  })
+  const { id, open, surface: list, dismiss } = popover
+  usePopoverPosition(popover, { minWidth: 180, maxHeight: 300, gap: 5, disabled, items: options.length })
   const selected = options.find((option) => option.value === value)
   const available = options.filter((option) => !option.disabled)
   const active = available.find((option) => option.value === highlight) ?? available[0]
   const activeId = active ? id + '-' + options.indexOf(active) : undefined
-
-  useLayoutEffect(() => {
-    if (!open) return
-    const menu = list.current!
-    if (trigger.current!.matches(':disabled')) {
-      menu.hidePopover()
-      return
-    }
-    function position() {
-      const rect = trigger.current!.getBoundingClientRect()
-      const view = window.visualViewport
-      const left = (view?.offsetLeft ?? 0) + 8
-      const top = (view?.offsetTop ?? 0) + 8
-      const width = (view?.width ?? innerWidth) - 16
-      const bottom = top + (view?.height ?? innerHeight) - 16
-      const above = rect.top - top - 5
-      const below = bottom - rect.bottom - 5
-      const size = Math.min(width, Math.max(rect.width, 180))
-      menu.style.width = size + 'px'
-      menu.style.left = Math.max(left, Math.min(rect.left, left + width - size)) + 'px'
-      menu.style.maxHeight = Math.min(300, Math.max(above, below)) + 'px'
-      const y =
-        menu.offsetHeight <= below || below >= above ? rect.bottom + 5 : rect.top - menu.offsetHeight - 5
-      menu.style.top = Math.max(top, Math.min(y, bottom - menu.offsetHeight)) + 'px'
-    }
-    position()
-    window.addEventListener('resize', position)
-    window.addEventListener('scroll', position, true)
-    window.visualViewport?.addEventListener('resize', position)
-    window.visualViewport?.addEventListener('scroll', position)
-    return () => {
-      window.removeEventListener('resize', position)
-      window.removeEventListener('scroll', position, true)
-      window.visualViewport?.removeEventListener('resize', position)
-      window.visualViewport?.removeEventListener('scroll', position)
-    }
-  }, [open, disabled, options.length])
 
   useLayoutEffect(() => {
     if (open && activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' })
@@ -79,33 +45,33 @@ export function Select({
 
   function choose(option: SelectOption) {
     if (option.disabled) return
-    list.current?.hidePopover()
-    trigger.current?.focus({ preventScroll: true })
+    dismiss()
     if (option.value !== value) onChange(option.value)
   }
 
   function keys(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.ctrlKey || event.metaKey || event.altKey) return
     const key = event.key
+    const menu = list.current!
+    const isOpen = menu.matches(':popover-open')
     if (key === 'Tab') {
-      list.current?.hidePopover()
+      menu.hidePopover()
       return
     }
-    if (key === 'Escape' && !open) return
+    if (key === 'Escape' && !isOpen) return
     if (key.length > 1 && !['Enter', 'Escape', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return
     event.stopPropagation()
     event.preventDefault()
-    const menu = list.current!
     if (key === 'Escape') return menu.hidePopover()
-    if (open && (key === 'Enter' || key === ' ')) {
+    if (isOpen && (key === 'Enter' || key === ' ')) {
       if (active) choose(active)
       return
     }
-    if (!open) menu.showPopover()
+    if (!isOpen) menu.showPopover()
     if (key === 'Home') setHighlight(available[0]?.value)
     else if (key === 'End') setHighlight(available.at(-1)?.value)
     else if (key === 'ArrowDown' || key === 'ArrowUp') {
-      if (open && active) {
+      if (isOpen && active) {
         const index = available.indexOf(active) + (key === 'ArrowDown' ? 1 : -1)
         setHighlight(available[(index + available.length) % available.length].value)
       }
@@ -121,16 +87,13 @@ export function Select({
   return (
     <>
       <button
-        ref={trigger}
+        {...popover.triggerProps}
         type="button"
         role="combobox"
         aria-label={label}
-        aria-expanded={open}
-        aria-controls={id}
         aria-activedescendant={open ? activeId : undefined}
         disabled={disabled || !options.length}
         className={'factory-select ' + className}
-        popoverTarget={id}
         onKeyDown={keys}
       >
         {selected?.icon}
@@ -138,19 +101,10 @@ export function Select({
         <ChevronDown aria-hidden="true" />
       </button>
       <span
-        ref={list}
-        id={id}
+        {...popover.surfaceProps}
         role="listbox"
         aria-label={label}
-        popover="auto"
         className="factory-options"
-        onBeforeToggle={(event) => {
-          if (event.newState === 'open') {
-            setHighlight(value)
-            search.current = { text: '', time: 0 }
-          }
-          setOpen(event.newState === 'open')
-        }}
         onMouseDown={(event) => event.preventDefault()}
         onClick={(event) => event.preventDefault()}
       >

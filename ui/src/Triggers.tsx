@@ -136,7 +136,7 @@ function formatTime(value: string, timeZone: string) {
 }
 
 function WebhookFields({ value, update }: FieldProps) {
-  const { workspace } = useEditor()
+  const { workspace, notify } = useEditor()
   const url =
     (import.meta.env.DEV ? 'http://127.0.0.1:4141' : location.origin) +
     '/hooks/' +
@@ -175,7 +175,7 @@ function WebhookFields({ value, update }: FieldProps) {
         <p>Endpoint</p>
         <div className="copy-field">
           <code>{url}</code>
-          <CopyText value={url} label="Copy endpoint" />
+          <CopyText value={url} label="Copy endpoint" notify={notify} />
         </div>
       </div>
       {slack ? (

@@ -408,12 +408,10 @@ header {
   box-shadow: var(--shadow);
 }
 .menu {
-  position: absolute;
-  top: calc(100% + 7px);
-  left: -4px;
-  width: min(254px, 85vw);
+  position: fixed;
+  inset: auto;
+  margin: 0;
   padding: 6px;
-  max-height: 75dvh;
   overflow-y: auto;
 }
 .menu h2 {
@@ -1241,6 +1239,14 @@ button.play-agent svg {
   gap: 7px;
   font-weight: 550;
   min-width: 0;
+}
+.form-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.form-field small.error {
+  color: var(--red);
 }
 .panel-body small {
   display: block;

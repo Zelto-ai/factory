@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect } from 'react'
+import { Popover, usePopover, usePopoverPosition } from './Popover'
 import { Check, ChevronDown, ClipboardList, LockKeyhole, PenLine, ShieldCheck } from 'lucide-react'
 import type { ChatPermission } from './chat-api'
 
@@ -55,71 +56,28 @@ export function ModePicker<T extends string>({
   supported?: string[]
 }) {
   const options = (Object.keys(modes) as T[]).filter((key) => !supported?.length || supported.includes(key))
-  const id = useId()
-  const trigger = useRef<HTMLButtonElement>(null)
-  const list = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false)
+  const popover = usePopover<HTMLDivElement>()
+  const { surface: list, open, dismiss } = popover
   const { icon: Icon, description, label } = modes[value]
+  usePopoverPosition(popover, { width: 338, prefersAbove: true, disabled, items: options.length })
 
-  // Measure after the native popover enters the top layer. Before toggle its height is zero.
   useLayoutEffect(() => {
-    if (!open) return
-    const menu = list.current!
-    if (disabled) {
-      menu.hidePopover()
-      return
-    }
-    function position() {
-      const rect = trigger.current!.getBoundingClientRect()
-      const view = window.visualViewport
-      const left = (view?.offsetLeft ?? 0) + 8
-      const top = (view?.offsetTop ?? 0) + 8
-      const width = (view?.width ?? innerWidth) - 16
-      const height = (view?.height ?? innerHeight) - 16
-      const size = Math.min(338, width)
-      menu.style.width = size + 'px'
-      menu.style.left = Math.max(left, Math.min(rect.left, left + width - size)) + 'px'
-      const above = rect.top - top - 7
-      const below = top + height - rect.bottom - 7
-      // A phone keyboard or the canvas tray can leave less than a full menu on both sides.
-      menu.style.maxHeight = Math.min(height, Math.max(above, below)) + 'px'
-      const y =
-        menu.offsetHeight <= above || above >= below ? rect.top - menu.offsetHeight - 7 : rect.bottom + 7
-      menu.style.top = Math.max(top, Math.min(y, top + height - menu.offsetHeight)) + 'px'
-    }
-    position()
-    menu.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus()
-    window.addEventListener('resize', position)
-    window.visualViewport?.addEventListener('resize', position)
-    window.visualViewport?.addEventListener('scroll', position)
-    return () => {
-      window.removeEventListener('resize', position)
-      window.visualViewport?.removeEventListener('resize', position)
-      window.visualViewport?.removeEventListener('scroll', position)
-    }
-  }, [open, disabled])
-
-  function dismiss() {
-    setOpen(false)
-    list.current?.hidePopover()
-    trigger.current?.focus({ preventScroll: true })
-  }
+    if (open && !disabled) list.current?.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus()
+  }, [open, disabled, list])
 
   return (
     <>
       <button
-        ref={trigger}
+        {...popover.triggerProps}
         type="button"
         aria-label={name}
         aria-description={label + '. ' + description}
-        aria-expanded={open}
         aria-haspopup="listbox"
-        aria-controls={id}
-        popoverTarget={id}
         className={'chat-mode' + (value.startsWith('auto_') ? ' automatic' : '')}
         title={label + ' · ' + description}
         disabled={disabled}
         onKeyDown={(event) => {
+          if (popover.dismissOnEscape(event)) return
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
             list.current?.showPopover()
@@ -130,14 +88,11 @@ export function ModePicker<T extends string>({
         <span>{label}</span>
         <ChevronDown />
       </button>
-      <div
-        id={id}
-        ref={list}
+      <Popover
+        state={popover}
         className="chat-permissions"
-        popover="auto"
         role="listbox"
         aria-label={name}
-        onToggle={(event) => setOpen(event.newState === 'open')}
         onKeyDown={(event) => {
           event.stopPropagation()
           if (event.key === 'Tab') {
@@ -145,7 +100,6 @@ export function ModePicker<T extends string>({
             return
           }
           event.preventDefault()
-          if (event.key === 'Escape') return dismiss()
           const rows = Array.from(event.currentTarget.querySelectorAll('button'))
           const current = rows.indexOf(document.activeElement as HTMLButtonElement)
           if (event.key === 'Enter' || event.key === ' ') return rows[current]?.click()
@@ -183,7 +137,7 @@ export function ModePicker<T extends string>({
             </button>
           )
         })}
-      </div>
+      </Popover>
     </>
   )
 }

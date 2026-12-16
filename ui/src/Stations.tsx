@@ -1,5 +1,5 @@
 import { MetricCard } from './CanvasMetrics'
-import { Artifacts, taskArtifacts, reportTitle } from './Artifacts'
+import { Artifacts, taskArtifacts } from './Artifacts'
 import { agentProviderIcon, isLocal, localProviders } from './providers'
 import { readAvatar } from './avatars'
 import { AgentIcon } from './AgentIcon'
@@ -7,8 +7,10 @@ import { ImageNode } from './CanvasImage'
 import { useViewer } from './Auth'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { ArrowUpRight, Clock3, Hash, Inbox, Pause, Play, Plus, ShieldCheck, Webhook } from 'lucide-react'
-import type { Agent, Board, Task, Trigger, Workspace } from './api'
+import type { Agent, Board, Trigger } from './api'
 import { displayStatus, statusText } from './api'
+import { TaskStatus } from './TaskStatus'
+import { isActiveTask, needsAttention, taskTitle } from './task-presentation'
 import { useEditor, type TriggerOwner } from './editor'
 import { peers, type Annotation, type Station } from './graph'
 import { Icon } from './controls'
@@ -25,24 +27,6 @@ export function stationName(station: Station) {
 }
 function Handles() {
   return sides.map((side) => <Handle key={side} type="source" id={side} position={side} />)
-}
-
-export function taskTitle(task: Task) {
-  const title = reportTitle(
-    task.input.trim() || task.output.trim() || task.id,
-    taskArtifacts(task),
-  ).replace(/\s+/g, ' ')
-  const prefix = title.match(/^.{120}(?=.)/u)?.[0]
-  return prefix ? prefix.trimEnd() + '…' : title
-}
-export function needsAttention(task: Task) {
-  return (
-    task.status === 'review' || task.status === 'answer' || (task.status === 'failed' && !task.acknowledged)
-  )
-}
-
-export function isActiveTask(task: Task, workspace: Workspace) {
-  return needsAttention(task) || task.status === 'running' || displayStatus(task, workspace) === 'queued'
 }
 
 function BoardCard({ board }: { board: Board }) {
@@ -80,10 +64,10 @@ function BoardCard({ board }: { board: Board }) {
           </Icon>
         )}
       </div>
-      {preview ? (
+      {preview && status ? (
         <>
           <div className="queue-stats">
-            <span className={'status ' + status}>{statusText[status]}</span>
+            <TaskStatus status={status} />
             <Artifacts items={taskArtifacts(preview)} compact />
             <span>{active.length} active</span>
           </div>

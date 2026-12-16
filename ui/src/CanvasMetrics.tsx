@@ -593,7 +593,7 @@ export function MetricEditor({
             <small>Use in agent instructions</small>
             <div>
               <code>{template}</code>
-              <CopyText value={template} label="Copy metric variable" />
+              <CopyText value={template} label="Copy metric variable" notify={notify} />
             </div>
           </div>
         )}
@@ -638,7 +638,7 @@ export function MetricEditor({
   )
   if (item)
     return (
-      <Inspector icon={<ChartNoAxesCombined />} title={item.label}>
+      <Inspector icon={<ChartNoAxesCombined />} title={item.label} onClose={close}>
         <div className="metric-dialog metric-inspector">{fields}</div>
         {adding && (
           <MetricEditor

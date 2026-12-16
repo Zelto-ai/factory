@@ -19,13 +19,16 @@ import {
 } from 'lucide-react'
 import { useAuth, useViewer } from './Auth'
 import { Artifacts, taskArtifacts } from './Artifacts'
-import { displayStatus, statusText, request, type Board } from './api'
+import { displayStatus, request, type Board } from './api'
 import { Icon } from './controls'
+import { SegmentedControl } from './SegmentedControl'
 import { useEditor } from './editor'
 import { InboxContext } from './Reviews'
 import { actionable, ChannelsPage, useAssignment } from './Channels'
 import { describe } from './store'
-import { taskTitle } from './Stations'
+import { TaskRow } from './TaskRow'
+import { EmptyState } from './Feedback'
+import { taskTitle } from './task-presentation'
 import { discuss, type MessagePage, type ChannelMessage as Msg } from './discussion'
 import { ChannelMessage, Avatar } from './ChannelMessage'
 import { MessageComposer, type Drafts } from './MessageComposer'
@@ -252,26 +255,29 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
               <Settings2 />
             </Icon>
           </div>
-          <div className="room-tabs">
-            {['Messages', 'Tasks', 'Pins', 'Following'].map((s, i) => {
+          <SegmentedControl
+            className="room-tabs"
+            label="Channel views"
+            selected={tab}
+            segments={['Messages', 'Tasks', 'Pins', 'Following'].map((s, i) => {
               const Symbol = [MessageSquare, ClipboardList, Pin, Bookmark][i]
-              return (
-                <button
-                  key={s}
-                  aria-pressed={tab === s}
-                  onClick={() => {
-                    choose(s)
-                    search('')
-                    filter('')
-                  }}
-                >
-                  <Symbol />
-                  {s}
-                  {i === 1 && channelTasks.length > 0 ? ' ' + channelTasks.length : ''}
-                </button>
-              )
+              return {
+                id: s,
+                content: (
+                  <>
+                    <Symbol />
+                    {s}
+                    {i === 1 && channelTasks.length > 0 ? ' ' + channelTasks.length : ''}
+                  </>
+                ),
+                select: () => {
+                  choose(s)
+                  search('')
+                  filter('')
+                },
+              }
             })}
-          </div>
+          />
         </>
       )}
       {label && (
@@ -303,12 +309,12 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
             )}
             {channelTasks.map((t) => (
               <div key={t.id}>
-                <button onClick={() => open({ kind: 'task', id: t.id })}>
-                  <span className={'status ' + displayStatus(t, workspace)}>
-                    {statusText[displayStatus(t, workspace)]}
-                  </span>
-                  {taskTitle(t)}
-                </button>
+                <TaskRow
+                  view="channel"
+                  task={t}
+                  workspace={workspace}
+                  onOpen={() => open({ kind: 'task', id: t.id })}
+                />
                 <Artifacts items={taskArtifacts(t)} />
               </div>
             ))}
@@ -344,14 +350,13 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
               )
             )}
             {page && !thread && !stream.length && (query || label || tab !== 'Messages') && (
-              <div className="room-empty">
-                <CheckCheck />
+              <EmptyState className="room-empty" icon={<CheckCheck />}>
                 {tab === 'Pins'
                   ? 'No pinned messages'
                   : tab === 'Following'
                     ? 'No followed threads here'
                     : 'No matching messages'}
-              </div>
+              </EmptyState>
             )}
             {stream.map((item, i) => {
               const day = date(item.created)

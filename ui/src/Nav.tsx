@@ -31,10 +31,12 @@ import {
 } from 'lucide-react'
 import { AccountMenu, useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
+import { Modal } from './Modal'
+import { Popover, usePopover, usePopoverPosition } from './Popover'
 import { WorkspaceLogo } from './WorkspaceLogo'
 import { shortcut, useEditor } from './editor'
 import { agentKey, boardKey, connected } from './graph'
-import { isActiveTask, needsAttention, taskTitle } from './Stations'
+import { isActiveTask, needsAttention, taskTitle } from './task-presentation'
 
 function WorkspaceMenu() {
   const {
@@ -52,71 +54,46 @@ function WorkspaceMenu() {
     openSettings,
   } = useEditor()
   const { user } = useAuth()
-  const [show, setShow] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!show) return
-    function outside(e: PointerEvent) {
-      if (e.target instanceof Node && !ref.current?.contains(e.target)) setShow(false)
-    }
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        setShow(false)
-        ref.current?.querySelector('button')?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [show])
+  const popover = usePopover<HTMLDivElement>()
+  usePopoverPosition(popover, { width: 254, maxHeight: 480, items: snapshot.config.workspaces.length })
   return (
-    <div className="workspace" ref={ref}>
-      <button
-        aria-label={'Workspace ' + workspace.name}
-        aria-expanded={show}
-        onClick={() => setShow(!show)}
-      >
+    <div className="workspace">
+      <button {...popover.triggerProps} aria-label={'Workspace ' + workspace.name}>
         <WorkspaceLogo workspace={workspace} />
         <span>{workspace.name}</span>
         <ChevronDown />
       </button>
-      {show && (
-        <div className="menu panel" onClick={() => setShow(false)}>
-          <h2>Workspaces</h2>
-          {snapshot.config.workspaces.map((ws) => (
-            <button
-              key={ws.id}
-              onClick={() =>
-                settings && (settings === 'definition' || user.owner || user.roles[ws.id] === 'admin')
-                  ? openSettings(settings, ws.id)
-                  : report
-                    ? openReport(report, ws.id)
-                    : channels
-                      ? openChannels(ws.id)
-                      : chatting
-                        ? openChat(ws.id)
-                        : navigate(ws.id)
-              }
-            >
-              <WorkspaceLogo workspace={ws} />
-              <span>{ws.name}</span>
-              {workspace.id === ws.id && <Check />}
+      <Popover state={popover} className="menu panel" onClick={() => popover.dismiss(false)}>
+        <h2>Workspaces</h2>
+        {snapshot.config.workspaces.map((ws) => (
+          <button
+            key={ws.id}
+            onClick={() =>
+              settings && (settings === 'definition' || user.owner || user.roles[ws.id] === 'admin')
+                ? openSettings(settings, ws.id)
+                : report
+                  ? openReport(report, ws.id)
+                  : channels
+                    ? openChannels(ws.id)
+                    : chatting
+                      ? openChat(ws.id)
+                      : navigate(ws.id)
+            }
+          >
+            <WorkspaceLogo workspace={ws} />
+            <span>{ws.name}</span>
+            {workspace.id === ws.id && <Check />}
+          </button>
+        ))}
+        {user.owner && (
+          <>
+            <hr />
+            <button onClick={() => open({ kind: 'create', item: 'workspace' })}>
+              <Plus /> New workspace
             </button>
-          ))}
-          {user.owner && (
-            <>
-              <hr />
-              <button onClick={() => open({ kind: 'create', item: 'workspace' })}>
-                <Plus /> New workspace
-              </button>
-            </>
-          )}
-        </div>
-      )}
+          </>
+        )}
+      </Popover>
     </div>
   )
 }
@@ -584,11 +561,6 @@ export function Palette({ close }: { close: () => void }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   useEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
-  useEffect(() => {
     dialog.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
   }, [active, query])
   type Item = [string, React.ComponentType, () => void]
@@ -674,15 +646,7 @@ export function Palette({ close }: { close: () => void }) {
     filtered[i][2]()
   }
   return (
-    <dialog
-      ref={dialog}
-      className="palette"
-      aria-label="Commands"
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close()
-      }}
-    >
+    <Modal dialogRef={dialog} className="palette" aria-label="Commands" onDismiss={close} dismissOnBackdrop>
       <div>
         <div className="prompt">
           <Search />
@@ -736,6 +700,6 @@ export function Palette({ close }: { close: () => void }) {
           {!filtered.length && <p>No matches</p>}
         </div>
       </div>
-    </dialog>
+    </Modal>
   )
 }

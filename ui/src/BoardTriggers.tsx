@@ -5,7 +5,7 @@ import { useEditor } from './editor'
 import { Triggers } from './Triggers'
 
 export function BoardTriggers({ board, initial }: { board: Board; initial: string }) {
-  const { snapshot, workspace, save, open, dirty, notify } = useEditor()
+  const { snapshot, workspace, save, open, dirty, notify, busy } = useEditor()
   const [base] = useState(snapshot.config)
   const [triggers, setTriggers] = useState(board.triggers ?? [])
   const changed = JSON.stringify(board.triggers ?? []) !== JSON.stringify(triggers)
@@ -51,7 +51,9 @@ export function BoardTriggers({ board, initial }: { board: Board; initial: strin
       />
       <footer>
         <span className="meta">{board.id}</span>
-        <Submit disabled={stale || !changed}>Save triggers</Submit>
+        <Submit busy={busy} disabled={stale || !changed}>
+          Save triggers
+        </Submit>
       </footer>
     </form>
   )

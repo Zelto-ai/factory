@@ -1,3 +1,4 @@
+import { FormField } from './FormField'
 import { MetricInput } from './MetricInput'
 import { useReloadDraft } from './drafts'
 import { Artifacts, ReportText, taskArtifacts } from './Artifacts'
@@ -11,7 +12,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
-  ChevronRight,
   Search,
   ClipboardList,
   FlaskConical,
@@ -24,47 +24,37 @@ import {
 } from 'lucide-react'
 import { displayStatus, statusText, type Decision, type Task } from './api'
 import { CopyText, Inspector, Submit } from './controls'
+import { SegmentedControl } from './SegmentedControl'
 import { useEditor, type ActivityFilter, type Panel } from './editor'
-import { needsAttention, taskTitle } from './Stations'
+import { TaskStatus } from './TaskStatus'
+import { TaskRow } from './TaskRow'
+import { EmptyState, InlineNotice } from './Feedback'
+import { needsAttention, taskTitle, taskTimestamp as timestamp } from './task-presentation'
 
-function timestamp(unix: number) {
-  return new Date(unix * 1000).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-}
-function TaskStatus({ task }: { task: Task }) {
-  const { workspace } = useEditor()
-  const status = displayStatus(task, workspace)
-  return <span className={'status ' + status}>{statusText[status]}</span>
-}
 export function Queue({ tasks, runs = false }: { tasks: Task[]; runs?: boolean }) {
   const { open, workspace } = useEditor()
   return (
     <div className="queue-list">
       {tasks.map((task) => (
-        <button key={task.id} type="button" onClick={() => open({ kind: 'task', id: task.id })}>
-          <TaskStatus task={task} />
-          <time>{timestamp(task.updated)}</time>
-          <span className="task-title">{taskTitle(task)}</span>
-          {runs && (
-            <small>
-              {task.board
-                ? '# ' + (workspace.boards.find((b) => b.id === task.board)?.name || task.board)
-                : 'Direct run'}
-              {task.attempt > 0 ? ' · Attempt ' + task.attempt : ''}
-            </small>
-          )}
-        </button>
+        <TaskRow
+          key={task.id}
+          view="queue"
+          task={task}
+          workspace={workspace}
+          onOpen={() => open({ kind: 'task', id: task.id })}
+          details={
+            runs && (
+              <small>
+                {task.board
+                  ? '# ' + (workspace.boards.find((b) => b.id === task.board)?.name || task.board)
+                  : 'Direct run'}
+                {task.attempt > 0 ? ' · Attempt ' + task.attempt : ''}
+              </small>
+            )
+          }
+        />
       ))}
-      {!tasks.length && (
-        <div className="empty-list">
-          <Inbox />
-          No tasks here yet
-        </div>
-      )}
+      {!tasks.length && <EmptyState icon={<Inbox />}>No tasks here yet</EmptyState>}
     </div>
   )
 }
@@ -167,26 +157,24 @@ export function ActivityPage() {
           const board = names.boards.get(task.board) || task.board
           const factory = names.factories.get(task.factory) || task.factory
           return (
-            <button
-              className="activity-grid"
+            <TaskRow
               key={task.id}
-              aria-pressed={panel?.kind === 'task' && panel.id === task.id}
-              onClick={() => open({ kind: 'task', id: task.id })}
-            >
-              <span className="activity-title">{taskTitle(task)}</span>
-              <TaskStatus task={task} />
-              <span className="activity-destination">
-                <span>{agent || (board && '#' + board) || 'Unassigned'}</span>
-                {agent && (board || factory) && <small>{board ? '#' + board : factory}</small>}
-              </span>
-              <time dateTime={new Date(task.updated * 1000).toISOString()}>{timestamp(task.updated)}</time>
-              <ChevronRight />
-            </button>
+              view="activity"
+              task={task}
+              workspace={workspace}
+              selected={panel?.kind === 'task' && panel.id === task.id}
+              onOpen={() => open({ kind: 'task', id: task.id })}
+              details={
+                <span className="activity-destination">
+                  <span>{agent || (board && '#' + board) || 'Unassigned'}</span>
+                  {agent && (board || factory) && <small>{board ? '#' + board : factory}</small>}
+                </span>
+              }
+            />
           )
         })}
         {!filtered.length && (
-          <div className="empty-list">
-            <Inbox />
+          <EmptyState icon={<Inbox />}>
             {!tasks.length ? 'No tasks here yet' : 'No matching tasks'}
             {(term || activityStatus) && (
               <button
@@ -199,7 +187,7 @@ export function ActivityPage() {
                 Clear filters
               </button>
             )}
-          </div>
+          </EmptyState>
         )}
         {filtered.length > limit && (
           <button className="activity-more" onClick={() => setLimit((n) => n + 100)}>
@@ -314,7 +302,8 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
     <Inspector
       icon={<Play />}
       title={source ? 'Review new task' : direct ? 'Run agent' : 'New task'}
-      back={source ? { kind: 'task', id: source.id } : undefined}
+      onClose={() => open()}
+      onBack={source ? () => open({ kind: 'task', id: source.id }) : undefined}
     >
       <form
         onSubmit={(e) => {
@@ -323,29 +312,36 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
         }}
       >
         {!source && (
-          <div className="tabs">
-            <button
-              type="button"
-              aria-pressed={!direct}
-              disabled={!workspace.boards.length}
-              onClick={() => {
-                setDirect(false)
-                setPreview(undefined)
-              }}
-            >
-              <Hash />
-              Board task
-            </button>
-            <button
-              type="button"
-              aria-pressed={direct}
-              disabled={!agents.length}
-              onClick={() => setDirect(true)}
-            >
-              <Play />
-              Direct run
-            </button>
-          </div>
+          <SegmentedControl
+            className="tabs"
+            label="Task destination type"
+            selected={direct ? 'agent' : 'board'}
+            segments={[
+              {
+                id: 'board',
+                content: (
+                  <>
+                    <Hash /> Board task
+                  </>
+                ),
+                disabled: !workspace.boards.length,
+                select: () => {
+                  setDirect(false)
+                  setPreview(undefined)
+                },
+              },
+              {
+                id: 'agent',
+                content: (
+                  <>
+                    <Play /> Direct run
+                  </>
+                ),
+                disabled: !agents.length,
+                select: () => setDirect(true),
+              },
+            ]}
+          />
         )}
         <section>
           {source && (
@@ -355,9 +351,9 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
             </small>
           )}
           {stale && (
-            <p className="warning" role="alert">
+            <InlineNotice tone="warning" announce="alert">
               The original task changed. Go back and check its status.
-            </p>
+            </InlineNotice>
           )}
           {source && !target && <p className="warning">The original destination is no longer available.</p>}
           {direct ? (
@@ -415,7 +411,10 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
             }}
           />
           {paused && <p className="warning">This workspace is paused. Resume to process tasks.</p>}
-          <Submit disabled={!!stale || !target || !input.trim() || (direct && !worker?.enabled)}>
+          <Submit
+            busy={busy}
+            disabled={!!stale || !target || !input.trim() || (direct && !worker?.enabled)}
+          >
             {source ? 'Submit new task' : direct ? 'Run once' : 'Add task'}
             <ArrowRight />
           </Submit>
@@ -578,7 +577,7 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
             <div key={label}>
               <div className="row apart">
                 <h3>{label}</h3>
-                <CopyText value={text} label={'Copy ' + label.toLowerCase()} />
+                <CopyText value={text} label={'Copy ' + label.toLowerCase()} notify={notify} />
               </div>
               <textarea readOnly aria-label={label} rows={4} value={text} />
             </div>
@@ -610,19 +609,21 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
         void submit()
       }}
     >
-      <label>
-        {review ? 'Review draft' : 'Your answer'}
-        <textarea
-          required={mode === 'approve'}
-          rows={6}
-          readOnly={mode !== 'approve'}
-          value={output}
-          onChange={(e) => setOutput(e.target.value)}
-        />
-      </label>
+      <FormField label={review ? 'Review draft' : 'Your answer'}>
+        {(field) => (
+          <textarea
+            {...field}
+            required={mode === 'approve'}
+            rows={6}
+            readOnly={mode !== 'approve'}
+            value={output}
+            onChange={(e) => setOutput(e.target.value)}
+          />
+        )}
+      </FormField>
       {mode === 'approve' ? (
         <>
-          <Submit disabled={!output.trim()}>
+          <Submit busy={busy} disabled={!output.trim()}>
             <Check />
             {review ? (task.agent ? 'Approve' : 'Approve and release') : 'Submit answer'}
           </Submit>
@@ -641,18 +642,22 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
         </>
       ) : (
         <>
-          <label>
-            {mode === 'changes' ? 'What should change?' : 'Reason for rejection (optional)'}
-            <textarea
-              required={mode === 'changes'}
-              value={feedback}
-              autoFocus
-              onChange={(e) => setFeedback(e.target.value)}
-            />
-          </label>
-          {mode === 'changes' && <small>The agent receives your feedback on the original draft.</small>}
+          <FormField
+            label={mode === 'changes' ? 'What should change?' : 'Reason for rejection (optional)'}
+            help={mode === 'changes' && 'The agent receives your feedback on the original draft.'}
+          >
+            {(field) => (
+              <textarea
+                {...field}
+                required={mode === 'changes'}
+                value={feedback}
+                autoFocus
+                onChange={(e) => setFeedback(e.target.value)}
+              />
+            )}
+          </FormField>
           <div className="row">
-            <Submit disabled={mode === 'changes' && !feedback.trim()}>
+            <Submit busy={busy} disabled={mode === 'changes' && !feedback.trim()}>
               {mode === 'changes' ? 'Send feedback' : 'Confirm rejection'}
             </Submit>
             <button type="button" onClick={() => setMode('approve')}>
@@ -667,7 +672,7 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
 
 export function TaskPanel({ task }: { task: Task }) {
   const { user } = useAuth()
-  const { workspace, tasks, open, switchFactory, paused, factory, channels, report, openReport } =
+  const { workspace, tasks, open, switchFactory, paused, factory, channels, report, openReport, notify } =
     useEditor()
   const viewer = useViewer(workspace.id)
   const board = workspace.boards.find((b) => b.id === task.board)
@@ -682,7 +687,8 @@ export function TaskPanel({ task }: { task: Task }) {
     !task.acknowledged &&
     task.status === 'failed' &&
     (requiresFreshTask(task) || task.error.startsWith('Agent permission is missing or stale.'))
-  const delivered = displayStatus(task, workspace) === 'delivered'
+  const status = displayStatus(task, workspace)
+  const delivered = status === 'delivered'
   const producer = task.status === 'completed' ? task : delivered ? source : undefined
   const children = tasks.filter((t) => t.parent === task.id)
   const approval = task.history.find((e) => e.status === 'queued' && e.text === 'Board review approved')
@@ -702,12 +708,13 @@ export function TaskPanel({ task }: { task: Task }) {
     <Inspector
       title="Task"
       icon={<ClipboardList />}
-      back={!channels && !report && board ? { kind: 'board', id: board.id } : undefined}
-      actions={<CopyText value={task.id} label="Copy task ID" />}
+      onClose={() => open()}
+      onBack={!channels && !report && board ? () => open({ kind: 'board', id: board.id }) : undefined}
+      actions={<CopyText value={task.id} label="Copy task ID" notify={notify} />}
     >
       <section>
         <div className="row apart">
-          <TaskStatus task={task} />
+          <TaskStatus status={status} />
           <time>{timestamp(task.created)}</time>
         </div>
         <div className="task-links">

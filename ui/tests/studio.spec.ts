@@ -51,6 +51,52 @@ const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' })
 const inspector = (page: Page) => page.getByRole('complementary')
 
+test('the web app offers installation and recovers from an offline launch', async ({ studio: p }) => {
+  const origin = new URL(p.url()).origin
+  const manifestPath = '/manifest.webmanifest'
+  await expect(p.locator('link[rel="manifest"]')).toHaveAttribute('href', manifestPath)
+  const response = await p.request.get(origin + manifestPath)
+  expect(response.ok()).toBe(true)
+  expect(response.headers()['content-type']).toBe('application/manifest+json')
+  const manifest = await response.json()
+  expect(manifest).toMatchObject({ name: 'Factory', start_url: '/', scope: '/', display: 'standalone' })
+  expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual(['192x192', '512x512'])
+  for (const { src, sizes } of manifest.icons) {
+    const icon = await p.request.get(origin + src)
+    expect(icon.ok()).toBe(true)
+    const png = await icon.body()
+    expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe(sizes)
+  }
+
+  await expect.poll(() => p.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+  expect(await p.evaluate(async () => (await fetch('/api/v1/state')).ok)).toBe(true)
+  const cachedPaths = await p.evaluate(async () => {
+    const entries = await Promise.all(
+      (await caches.keys()).map(async (key) => (await caches.open(key)).keys()),
+    )
+    return entries.flat().map((request) => new URL(request.url).pathname)
+  })
+  expect(cachedPaths).toEqual(['/offline.html'])
+
+  await p.context().setOffline(true)
+  try {
+    await p.reload()
+    await expect(p.getByRole('heading', { name: 'Factory is offline' })).toBeVisible()
+    expect(
+      await p.evaluate(() =>
+        fetch('/api/v1/state').then(
+          () => true,
+          () => false,
+        ),
+      ),
+    ).toBe(false)
+  } finally {
+    await p.context().setOffline(false)
+  }
+  await button(p, 'Try again').click()
+  await expect(p.locator('header')).toBeVisible()
+})
+
 test('channel review, edits and cross-factory handoff', async ({ studio: p }) => {
   await button(p, 'New task').click()
   await p.getByRole('textbox', { name: 'Task' }).fill('Invoice number missing from CSV')

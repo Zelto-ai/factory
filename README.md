@@ -27,6 +27,8 @@ factory serve
 
 Open the loopback URL printed by Factory, then create your owner account. The executable includes the editor. Each project keeps its own settings, users and history.
 
+Use your browser’s install option to open Factory in its own window. [Install the web app](docs/install.md#install-the-web-app).
+
 To set the default port for your account, put the port number in `~/.config/factory/port` and restart Factory. Use `factory serve --port 5001` to override it for one run. Remove the file to restore the default of 4141.
 
 ## Make your first script

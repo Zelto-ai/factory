@@ -646,3 +646,9 @@ createRoot(document.getElementById('root')!).render(
     </AuthGate>
   </StrictMode>,
 )
+
+if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/service-worker.js').catch((error) => {
+    console.warn('Could not register the Factory service worker.', error)
+  })
+}

@@ -15,7 +15,16 @@ fn main() {
     let mut source =
         String::from("fn asset(path:&str)->Option<(&'static str,&'static [u8])>{match path {\n");
     if dir.join("index.html").is_file() {
-        let mut paths = vec![dir.join("index.html"), dir.join("fonts.txt")];
+        let mut paths: Vec<_> = [
+            "index.html",
+            "fonts.txt",
+            "manifest.webmanifest",
+            "service-worker.js",
+            "offline.html",
+        ]
+        .into_iter()
+        .map(|name| dir.join(name))
+        .collect();
         paths.extend(
             fs::read_dir(dir.join("assets"))
                 .expect("Rebuild the UI with npm run build in ui/")
@@ -28,6 +37,7 @@ fn main() {
             }
             let mime = match path.extension().and_then(|e| e.to_str()) {
                 Some("html") => "text/html; charset=utf-8",
+                Some("webmanifest") => "application/manifest+json",
                 Some("txt") => "text/plain; charset=utf-8",
                 Some("js") => "text/javascript; charset=utf-8",
                 Some("css") => "text/css; charset=utf-8",

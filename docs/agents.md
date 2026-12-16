@@ -13,9 +13,9 @@ Run `cargo build --locked` and initialize a project with `factory init` if it ha
 }
 ```
 
-The read-only tool set includes `factory_connection`, `factory_state`, `factory_schema`, `factory_template`, `factory_validate`, `factory_preview`, `factory_doctor`, `factory_members`, `factory_channels`, `factory_metrics` (list only), `factory_reviews` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
+The read-only tool set includes `factory_design` (schema and preview), `factory_messages`, `factory_agent_grants`, `factory_connection`, `factory_state`, `factory_schema`, `factory_template`, `factory_validate`, `factory_preview`, `factory_doctor`, `factory_members`, `factory_channels`, `factory_metrics` (list only), `factory_reviews` and `factory_simulate`. Reading state includes the full task history for every workspace in the project. The service opens the local SQLite store on startup. Only connect a client you trust with that data.
 
-Remove `--read-only` to expose pick, release, assign, subscribe, unsubscribe, save, enqueue, run, pause, resume, approve, reject, changes, answer, retry, acknowledge, send_back, invite, revoke, set_role, remove_member and [update](updates.md). All tool names start with `factory_`. This grants control of all workspaces in the file, including approval gates and live agent configuration. Keep the read-only profile for agents that must not be able to approve work. Use an independent project with mock providers for experiments.
+Remove `--read-only` to allow approved design revisions and expose pick, release, assign, subscribe, unsubscribe, save, enqueue, run, pause, resume, approve, reject, changes, answer, retry, acknowledge, send_back, invite, revoke, set_role, remove_member and [update](updates.md). All tool names start with `factory_`. This grants control of all workspaces in the file, including approval gates and live agent configuration. Keep the read-only profile for agents that must not be able to approve work. Use an independent project with mock providers for experiments.
 
 The local MCP process has trusted filesystem access. Use an authenticated SDK session for a user restricted to specific workspaces. See [accounts](accounts.md).
 
@@ -140,26 +140,14 @@ Choose **Clone agent** in the inspector to create an independent, disabled agent
 
 The CLI and SDK examples each create the same clone of **Spec writer** in the Support starter. Choose one. In an existing workspace, check that the agent and trigger IDs are available first.
 
-With `jq` installed, run this from the project directory to validate the proposed definition and save against the original.
+Preview the clone and review the result before applying the returned revision.
 
 ```sh
-edit=$(printf '%s\n' '{"action":"state"}' | factory --json command |
-  jq -ce '{action:"save", base:.config, config:(.config |
-    (.workspaces[] | select(.id=="studio") | .factories[] | select(.id=="support")) |=
-      (((.agents[] | select(.id=="writer")) // error("Missing writer")) as $source |
-       .agents += [($source | .id="writer-en" | .name="English spec writer" |
-         .enabled=false | .watches=[] | .outputs=[] |
-         .triggers |= map(.id=("writer-en-" + .id) | .enabled=false))] |
-       .layout.positions["agent:writer-en"] = {x:360,y:280} |
-       if .layout.agentAvatars.writer then
-         .layout.agentAvatars["writer-en"] = .layout.agentAvatars.writer
-       else . end))}
-    | select(.base != .config)') &&
-  printf '%s\n' "$edit" | jq '{action:"validate",config}' | factory --json command &&
-  printf '%s\n' "$edit" | factory --json command
+edits='[{"op":"clone_agent","id":"writer","newId":"writer-en","name":"English spec writer","x":360,"y":280}]'
+factory design -w studio "$edits" --json
 ```
 
-For MCP, read `factory_state` and keep its original `config` as `base`. In a separate draft, deep-copy the source into the same factory’s `agents` list with a new ID and name. Clear both `watches` and `outputs`. Give all copied triggers fresh workspace-wide IDs. Disable the new agent and all its triggers. Copy the appearance into `layout.agentAvatars[newId]` if present and set `layout.positions["agent:" + newId]`. Preserve other workspaces and unknown layout fields. Call `factory_validate` with the proposed `config`, then `factory_save` with `base` and `config`. If the base is stale, read again and reconcile the edit.
+Repeat with `--revision REVISION` to apply. For MCP, call `factory_design` with `workspace` and the same `edits` array. Repeat with the approved `revision` on a writable connection. See [agent edits](parity-agents.md) and [MCP design](mcp-architecture.md).
 
 The SDK handles the new trigger IDs and saves the clone in one edit.
 
@@ -190,3 +178,14 @@ factory run -w studio writer "Updated request" --replace TASK_ID --version VERSI
 ```
 
 MCP `factory_enqueue` and `factory_run` accept `"source": {"id": "TASK_ID", "version": 3}` alongside the usual arguments. Use the current version from `factory_state`. Factory acknowledges the original and creates the replacement together. The replacement's `replaces` field points back to the failed task. Retry an interrupted submission with the same input, destination, source and key. If you omit the key, Factory derives one from the source revision.
+
+## Remove an agent
+
+In the inspector choose **Remove agent** or ask Factory Chat to “Remove the spec writer and its linked channels.” Review the proposed removal before applying it, even in Auto-apply mode.
+
+- CLI — `factory remove-agent -w studio support writer --detach-boards`
+- MCP — call `factory_remove_agent` with `{"workspace":"studio","factory":"support","agent":"writer","detach_boards":true}`.
+- HTTP — POST the same fields and `"action":"remove_agent"` to `/api/v1/command`.
+- SDK — `await client.workspace("studio").removeAgent("support", "writer", { detachBoards: true })`.
+
+By default linked channels remain on the canvas. Detaching removes a channel from this canvas only if no other agent here uses it. Workspace channels, other factories, task history and recorded measurements survive. The agent's triggers are removed and its widgets stop requesting measurements. Finish assigned work and clear queued or pending review items on affected input boards before removal.

@@ -16,14 +16,15 @@ import type { Agent } from './api'
 import './board-picker.css'
 import { Icon, Inspector, Submit, Toggle } from './controls'
 import { useEditor } from './editor'
-import { agentKey, removeStation, readLayout, type MetricWidget } from './graph'
+import { detachableBoards, removeAgent, readLayout, type MetricWidget } from './graph'
 import { Triggers } from './Triggers'
 import { needsAttention, taskTitle } from './Stations'
 
 const tabs = ['Settings', 'Boards', 'Triggers', 'Runs'] as const
 
 export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string }) {
-  const { factory, snapshot, workspace, change, open, notify, dirty, tasks, paused, busy } = useEditor()
+  const { factory, graph, snapshot, workspace, change, open, notify, dirty, tasks, paused, busy } =
+    useEditor()
   const [base, setBase] = useState(snapshot.config)
   const owner = useAuth().user.owner
   const [waiting, setWaiting] = useState(false)
@@ -113,12 +114,12 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
       } else open()
     }
   }
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [detach, setDetach] = useState(false)
+  const unused = detachableBoards(factory, agent)
   async function remove() {
-    if (
-      !window.confirm('Remove ' + agent.name + ' and its connections? Existing tasks keep their history.')
-    )
-      return
-    if (await change((f) => removeStation(f, agentKey(agent.id)), base)) {
+    dialog.current?.close()
+    if (await change((f) => removeAgent(f, agent, detach, graph), base)) {
       dirty(false)
       open()
     }
@@ -317,7 +318,15 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
             </details>
           )}
           <CloneAgent agent={agent} disabled={changed || stale} />
-          <button type="button" className="danger subtle" onClick={remove}>
+          <button
+            type="button"
+            className="danger subtle"
+            disabled={busy || stale}
+            onClick={() => {
+              setDetach(false)
+              dialog.current?.showModal()
+            }}
+          >
             <Trash2 />
             Remove agent
           </button>
@@ -435,6 +444,43 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
           </footer>
         )}
       </form>
+      <dialog
+        ref={dialog}
+        className="new-agent-dialog"
+        aria-labelledby="remove-agent-title"
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <div className="inspector-head">
+          <Trash2 />
+          <h2 id="remove-agent-title">Remove agent?</h2>
+        </div>
+        <section>
+          <p>
+            Removing <strong>{agent.name}</strong> disconnects its boards and stops its triggers. Workspace
+            channels and task history stay intact.
+          </p>
+          {changed && <p className="warning">Unsaved edits to this agent will be discarded.</p>}
+          {unused.length > 0 && (
+            <Toggle
+              label="Also remove unused boards from this canvas"
+              checked={detach}
+              onChange={setDetach}
+              hint={workspace.boards
+                .filter((b) => unused.includes(b.id))
+                .map((b) => b.name)
+                .join(' · ')}
+            />
+          )}
+        </section>
+        <footer>
+          <button type="button" className="secondary" onClick={() => dialog.current?.close()}>
+            Cancel
+          </button>
+          <button type="button" className="danger" disabled={busy || stale} onClick={remove}>
+            Remove agent
+          </button>
+        </footer>
+      </dialog>
     </Inspector>
   )
 }

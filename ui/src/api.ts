@@ -193,6 +193,7 @@ type Command =
     }
   | { action: 'schema' }
   | { action: 'validate'; config: Config }
+  | { action: 'design'; workspace: string; edits: Record<string, unknown>[] }
   | { action: 'save'; base: Config; config: Config }
   | { action: 'preview'; cron: string; timezone: string }
   | { action: 'pause' | 'resume' | 'doctor'; workspace: string }

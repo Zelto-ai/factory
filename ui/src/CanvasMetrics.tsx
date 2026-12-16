@@ -17,6 +17,7 @@ import {
 import { describe } from './store'
 import { type Metric, useMetrics } from './metrics'
 import './canvas-metrics.css'
+import { GroupCard, GroupTools, members, previewLayout, groupEdit } from './MetricGroup'
 
 type Catalog = ReturnType<typeof useMetrics>
 const MetricContext = createContext<Catalog | undefined>(undefined)
@@ -117,10 +118,13 @@ function Reading({ item, metric }: { item: MetricWidget; metric: Metric }) {
   )
 }
 
-export function MetricCard({ item }: { item: MetricWidget }) {
+export function MetricCard({ item, individual }: { item: MetricWidget; individual?: boolean }) {
   const { factory } = useEditor()
   const agent = item.agentId && factory.agents.find((a) => a.id === item.agentId)
   const catalog = useContext(MetricContext)
+  const group = individual ? [item] : members(factory, item)
+  if (group.length > 1)
+    return <GroupCard group={group} metrics={catalog?.metrics ?? []} error={catalog?.error} />
   const metric = catalog?.metrics.find((m) => m.id === item.metric)
   const Symbol = views[item.display].icon
   return (
@@ -129,7 +133,14 @@ export function MetricCard({ item }: { item: MetricWidget }) {
         <Symbol size={17} />
         <span title={item.label}>{item.label}</span>
       </div>
-      {metric ? <Reading item={item} metric={metric} /> : <strong>—</strong>}
+      {metric ? (
+        <Reading item={item} metric={metric} />
+      ) : (
+        <div className="metric-value">
+          <strong>—</strong>
+          {item.display === 'goal' && <small>of {format(item.target!)}</small>}
+        </div>
+      )}
       {item.agentId && (
         <small className="metric-recorder">
           {agent ? (
@@ -223,12 +234,17 @@ export function MetricEditor({
   at,
   viewer,
   close,
+  group,
+  added,
 }: {
   item?: MetricWidget
   at: Point
   viewer: boolean
   close: () => void
+  group?: MetricWidget[]
+  added?: () => void
 }) {
+  const [adding, setAdding] = useState(false)
   const { factory, change, snapshot, busy, notify, dirty, workspace } = useEditor()
   const shared = useContext(MetricContext)
   const initialCatalog = useMetrics(workspace.id, !shared)
@@ -297,7 +313,25 @@ export function MetricEditor({
         // exists. Retrying the placement must not record a second value.
         pick(id)
       }
+      const grouped =
+        group &&
+        (await previewLayout(workspace, factory, [
+          {
+            op: 'add_metric',
+            widgetId,
+            id,
+            label: name.trim(),
+            display,
+            ...(display === 'goal' ? { target: Number(target) } : {}),
+            ...(agentId ? { agent: agentId, operation, guidance: guidance.trim() || undefined } : {}),
+          },
+          groupEdit(group, [...group.map((w) => w.id), widgetId]),
+        ]))
       const ok = await change((f) => {
+        if (grouped) {
+          f.layout = grouped
+          return
+        }
         if (remove) return removeStation(f, annotationKey(widgetId))
         const layout = (f.layout ??= {})
         const annotations = (layout.annotations ??= [])
@@ -332,9 +366,12 @@ export function MetricEditor({
             ? 'Widget removed. Metric history kept.'
             : item
               ? 'Widget saved'
-              : 'Metric added to canvas',
+              : group
+                ? 'Metric added to card'
+                : 'Metric added to canvas',
         )
-        close()
+        if (added) added()
+        else close()
       } else fail('Could not save the widget. Reopen the canvas and choose the existing metric.')
     } catch (err) {
       fail(describe(err))
@@ -347,7 +384,15 @@ export function MetricEditor({
     <>
       {item && (
         <>
-          <MetricCard item={item} />
+          <GroupTools
+            item={item}
+            viewer={viewer}
+            disabled={changed || saving || busy || stale}
+            metrics={catalog.metrics}
+            add={() => setAdding(true)}
+            done={close}
+          />
+          <MetricCard item={item} individual />
           {!viewer && <Measurement id={id} catalog={catalog} />}
           {existing && (
             <details>
@@ -584,7 +629,7 @@ export function MetricEditor({
                 (!source && (!!catalog.error || catalog.pending))
               }
             >
-              {item ? 'Save widget' : 'Add to canvas'}
+              {item ? 'Save widget' : group ? 'Add to card' : 'Add to canvas'}
             </button>
           </footer>
         )}
@@ -595,12 +640,21 @@ export function MetricEditor({
     return (
       <Inspector icon={<ChartNoAxesCombined />} title={item.label}>
         <div className="metric-dialog metric-inspector">{fields}</div>
+        {adding && (
+          <MetricEditor
+            at={item}
+            group={members(factory, item)}
+            viewer={viewer}
+            close={() => setAdding(false)}
+            added={close}
+          />
+        )}
       </Inspector>
     )
   return (
     <dialog
       className="metric-dialog"
-      aria-label="Add metric"
+      aria-label={group ? 'Add metric to card' : 'Add metric'}
       ref={ref}
       onKeyDown={(e) => e.stopPropagation()}
       onCancel={(e) => {
@@ -610,7 +664,7 @@ export function MetricEditor({
     >
       <div className="metric-title">
         <ChartNoAxesCombined size={18} />
-        <h2>Add metric</h2>
+        <h2>{group ? 'Add metric to card' : 'Add metric'}</h2>
         <Icon label="Close metric" onClick={close} disabled={saving}>
           <X />
         </Icon>

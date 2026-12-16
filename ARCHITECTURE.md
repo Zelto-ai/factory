@@ -1,8 +1,8 @@
 # Architecture decisions
 
-## One engine, four ways to use it
+## One engine, six ways to use it
 
-Keep validation, lifecycle rules and routing in Rust. Axum serves the local API. The visual surface is a Vite + React Flow application. The human CLI, machine-readable CLI and MCP tools, and typed SDK should expose the same actions with the same preconditions. Avoid privileged paths through any client.
+Keep validation, lifecycle rules and routing in Rust. Axum serves the local API. The visual surface is a Vite + React Flow application. The UI, CLI, MCP tools, HTTP API, typed SDK and Factory Chat must expose the same actions with the same preconditions. Chat needs context, supported operations, preview and apply for edits. Avoid privileged paths through any client.
 
 The [Mac app](mac/README.md) is another client of that API. It connects to several servers and executes nothing. Servers stay on loopback, and the app reaches remote ones through SSH.
 

@@ -36,6 +36,7 @@ export type ChatThread = {
   factory?: string
 }
 export type ChatState = {
+  command?: string
   preview?: Workspace
   revision?: string
   updated?: boolean

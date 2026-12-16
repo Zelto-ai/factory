@@ -40,6 +40,31 @@ async function server(t, authenticated = false) {
   return authenticated ? url : new Factory({ baseUrl: url });
 }
 
+test("removing an agent detaches only unused channels from that canvas", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  await ws.createBoard({ id: "shared", name: "Shared" });
+  await ws.createBoard({ id: "reports", name: "Reports" });
+  await ws.createFactory({ id: "sales", name: "Sales" });
+  for (const id of ["analyst", "writer"]) {
+    await ws.createAgent("sales", {
+      id, name: id, provider: "mock", instructions: "Review {{input}}",
+      watches: ["shared"], outputs: id === "analyst" ? ["reports"] : [],
+    });
+  }
+  await assert.rejects(ws.removeAgent("other", "analyst"));
+  assert.deepEqual(await ws.removeAgent("sales", "analyst", { detachBoards: true }), {
+    removed: "analyst", detached: ["reports"],
+  });
+  const { config } = await client.state();
+  const [workspace] = config.workspaces;
+  assert.deepEqual(workspace.boards.map((b) => b.id), ["shared", "reports"]);
+  const [sales] = workspace.factories;
+  assert.deepEqual(sales.agents.map((a) => a.id), ["writer"]);
+  assert.deepEqual(sales.agents[0].watches, ["shared"]);
+  assert.equal(sales.layout?.agentAvatars?.analyst, undefined);
+});
+
 test(
   "compiled SDK operates real Rust workers on an isolated configuration",
   { timeout: 25_000 },
@@ -904,4 +929,55 @@ test("linked agent reports record zero and add only the measured delta", async (
   assert.deepEqual(task.measurements, { clicks: 0, pages: 2 });
   const { metrics } = await ws.metrics();
   assert.deepEqual(Object.fromEntries(metrics.map(({ id, value }) => [id, value])), { clicks: 0, pages: 6 });
+});
+
+test("design compiles, reviews and fences complete batches over HTTP", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  const edits = [
+    {op:"add_factory",id:"sales",name:"Sales"},
+    {op:"add_agent",factory:"sales",id:"rep",name:"Rep",instructions:"Draft"},
+    {op:"clone_agent",id:"rep",newId:"second",name:"Second"},
+    {op:"set_agent_avatar",id:"second",icon:"pip"},
+    {op:"create_trigger",agent:"second",id:"daily",kind:"schedule",cron:"0 9 * * *",task:"Report"},
+    {op:"update_trigger",id:"daily",cron:"0 10 * * *"},
+    {op:"add_metric",id:"count",label:"Count",factory:"sales",agent:"rep"},
+    {op:"update_metric",factory:"sales",id:"count",agent:"second",display:"kpi"},
+    {op:"add_comment",factory:"sales",id:"pin",text:"Discuss",created:1700000000}
+  ];
+  assert.match(JSON.stringify((await ws.design()).schema), /remove_widget/);
+  const draft = await ws.design(edits);
+  assert.equal(draft.applied,false);
+  assert.equal(draft.preview.factories[0].agents[1].triggers[0].cron,"0 10 * * *");
+  assert.equal(draft.preview.factories[0].layout.annotations[0].agentId,"second");
+  await assert.rejects(ws.design(edits.slice(0,2),draft.revision));
+  assert.equal((await ws.design(edits,draft.revision)).applied,true);
+  await assert.rejects(ws.design(edits,draft.revision));
+});
+
+test("design groups four widgets over HTTP and can dissolve the card without losing links", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  await ws.createFactory({ id: "support", name: "Support" });
+  await ws.createAgent("support", {
+    id: "writer", name: "Writer", provider: "mock", instructions: "Report pages",
+    watches: [], outputs: [],
+  });
+  const metrics = ["pages", "posts", "leads", "clicks"];
+  const card = { op: "set_metric_group", factory: "support", groupId: "scorecard", widgets: ["d", "a", "b", "c"] };
+  const edits = [...metrics.map((id, i) => ({
+    op: "add_metric", factory: "support", id, label: id, widgetId: "abcd"[i],
+    ...(id === "pages" ? { agent: "writer" } : {}),
+  })), card];
+  const draft = await ws.design(edits);
+  await ws.design(edits, draft.revision);
+  const read = async () => (await client.state()).config.workspaces[0].factories[0].layout.annotations;
+  const saved = await read();
+  assert.deepEqual(saved.map(w => w.id), card.widgets);
+  assert.ok(saved.every(w => w.groupId === card.groupId));
+  assert.equal(saved[1].agentId, "writer");
+  const ungroup = [{ ...card, widgets: [] }];
+  const preview = await ws.design(ungroup);
+  await ws.design(ungroup, preview.revision);
+  assert.deepEqual(await read(), saved.map(({ groupId, ...rest }) => rest));
 });

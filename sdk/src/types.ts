@@ -101,6 +101,8 @@ export type MetricRequest =
   | { operation: "increment"; id: string; value?: number; key: string };
 
 export type CanvasMetricInput = {
+  /** Same-factory card group. Use set_metric_group via design to order members. */
+  groupId?: string;
   metric: string;
   label: string;
   x: number;
@@ -515,7 +517,7 @@ export type ChatRequest =
     ));
 export type ChatThread = { id: string; title: string; updated: number; provider?: string; model?: string; status?: ChatTurn['status']; factory?: string };
 export type ChatTurn = {artifacts?:Artifact[];id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
-export type ChatState = {preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;installCli?:"codex"|"claude";connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
+export type ChatState = {command?:string;preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;installCli?:"codex"|"claude";connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;runtimeMode?:T3RuntimeMode;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
 export type AgentConnectionProvider = "cursor" | "orca" | "hermes";
@@ -572,7 +574,14 @@ export type T3Status = {
 /** Backward-compatible name for the aggregate status. */
 export type T3Connection = T3Status;
 
+export type { DesignEdit } from "./design.js";
+export type DesignResult =
+  | { schema: Record<string, unknown>; unixTime: number }
+  | { applied: false; changes: string[]; revision: string; preview: Workspace }
+  | { applied: true; changes: string[] };
+
 export type Command =
+  | { action: "design"; workspace: string; edits?: import("./design.js").DesignEdit[]; revision?: string }
   | { action: "agent_connection"; workspace: string; provider: AgentConnectionProvider; operation: AgentConnectionOperation }
   | ({ action: "t3"; workspace: string } & T3Request)
   | { action: "profile"; picture?: string; expected_account?: string }
@@ -601,6 +610,7 @@ export type Command =
   | { action: "connection" }
   | { action: "schema" }
   | { action: "validate"; config: ConfigInput }
+  | { action: "remove_agent"; workspace: string; factory: string; agent: string; detach_boards?: boolean }
   | { action: "save"; base: Config; config: ConfigInput }
   | { action: "preview"; cron: string; timezone: string }
   | { action: "simulate"; workspace: string; agent: string; input: string }
@@ -629,6 +639,7 @@ export type Command =
     ));
 
 interface Results {
+  design: DesignResult;
   state: State;
   agent_grants:AgentGrants;
   grant_agent:AgentGrants;
@@ -644,6 +655,7 @@ interface Results {
   connection: { mcpServers: Record<string, { command: string; args: string[] }> };
   schema: Record<string, unknown>;
   validate: { valid: true };
+  remove_agent: { removed: string; detached: string[] };
   save: { config: Config };
   preview: { times: string[] };
   simulate: { output: string };

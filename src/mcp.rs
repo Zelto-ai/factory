@@ -4,7 +4,7 @@ use rmcp::{
     ServerHandler, ServiceExt,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ErrorData, ListToolsResult,
-        PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+        PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
     },
     service::{RequestContext, RoleServer},
 };
@@ -99,6 +99,12 @@ fn description(name: &str) -> &'static str {
         "grant_agent" => {
             "Authorize a local model for new work. Requires the current agent fingerprint and explicit owner confirmation of permissions including automated triggers."
         }
+        "design" => {
+            "Build or edit a workspace. Send workspace alone for operation schemas. Pass edits to preview agent settings, clones, triggers, layout, comments, metrics, channels or merges. After user approval repeat the same edits with revision to apply."
+        }
+        "remove_agent" => {
+            "Remove an agent and its triggers from a specific factory. Set detach_boards to true only when asked to also detach linked channels that no remaining agent in this factory uses. Workspace channels, messages and task history are preserved."
+        }
         "revoke_agent" => "Revoke future local model access for the named workspace agent.",
         "connection" => {
             "Read the local read-only MCP client profile. It contains private host paths."
@@ -142,7 +148,7 @@ fn tools(read_only: bool) -> Vec<Tool> {
     let mut settings = schemars::generate::SchemaSettings::draft2020_12();
     settings.inline_subschemas = true;
     let schema = json!(settings.into_generator().into_root_schema_for::<Action>());
-    schema["oneOf"]
+    let mut catalog: Vec<_> = schema["oneOf"]
         .as_array()
         .expect("Action is a tagged enum")
         .iter()
@@ -150,14 +156,12 @@ fn tools(read_only: bool) -> Vec<Tool> {
             let name = variant["properties"]["action"]["const"]
                 .as_str()
                 .expect("action tag");
-            if read_only
-                && !matches!(
+            let inspection = matches!(
                     name,
                     "state"
                         | "members"
                         | "messages"
                         | "channels"
-                        | "metrics"
                         | "reviews"
                         | "doctor"
                         | "template"
@@ -167,7 +171,8 @@ fn tools(read_only: bool) -> Vec<Tool> {
                         | "validate"
                         | "preview"
                         | "simulate"
-                )
+                );
+            if read_only && !inspection && !matches!(name, "metrics" | "design")
             {
                 return None;
             }
@@ -180,7 +185,10 @@ fn tools(read_only: bool) -> Vec<Tool> {
                 .as_array_mut()
                 .unwrap()
                 .retain(|item| item != "action");
-            let help = if read_only && name == "metrics" {
+            let help = if read_only && name == "design" {
+                shape["properties"].as_object_mut().unwrap().remove("revision");
+                "Discover edit schemas with workspace alone, or supply edits for a preview. This read-only connection cannot apply revisions."
+            } else if read_only && name == "metrics" {
                 shape["properties"]["request"]["oneOf"]
                     .as_array_mut()
                     .expect("MetricRequest is a tagged enum")
@@ -193,14 +201,16 @@ fn tools(read_only: bool) -> Vec<Tool> {
                 format!("factory_{name}"),
                 help,
                 shape.as_object().unwrap().clone(),
-            ))
+            ).with_annotations(ToolAnnotations::new().read_only(inspection || read_only)))
         })
-        .collect()
+        .collect();
+    catalog.sort_by(|a, b| a.name.cmp(&b.name));
+    catalog
 }
 impl ServerHandler for FactoryTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            "Inspect state, validate edits, then save against the original base. Use factory serve separately for automatic execution. Do not approve human gates without authorization.")
+            "Inspect state. Prefer factory_design for scoped edits. Preview before applying an approved revision. Use factory serve separately for automatic execution. Do not approve human gates without authorization.")
     }
     async fn list_tools(
         &self,
@@ -233,6 +243,17 @@ impl ServerHandler for FactoryTools {
             .and_then(|action| {
                 // A client can ignore the advertised schema. Check the parsed operation too.
                 if self.read_only
+                    && matches!(
+                        &action,
+                        Action::Design {
+                            revision: Some(_),
+                            ..
+                        }
+                    )
+                {
+                    return Err("Read-only MCP cannot apply design revisions.".into());
+                }
+                if self.read_only
                     && let Action::Metrics { request, .. } = &action
                     && !matches!(request, factory::service::metrics::MetricRequest::List)
                 {
@@ -263,7 +284,13 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 47);
+    assert_eq!(all.len(), 49);
+    assert!(all.iter().any(|tool| tool.name == "factory_remove_agent"));
+    assert!(
+        !tools(true)
+            .iter()
+            .any(|tool| tool.name == "factory_remove_agent")
+    );
     assert!(all.iter().any(|tool| tool.name == "factory_install_cli"));
     assert!(
         !tools(true)
@@ -294,7 +321,7 @@ fn unique_tools_cover_all_actions() {
     assert!(all.iter().any(|tool| tool.name == "factory_t3"));
     assert!(!tools(true).iter().any(|tool| tool.name == "factory_t3"));
     assert!(!tools(true).iter().any(|tool| tool.name == "factory_update"));
-    assert_eq!(tools(true).len(), 14);
+    assert_eq!(tools(true).len(), 15);
     for tool in all {
         assert_eq!(tool.input_schema["type"], "object");
         assert!(tool.input_schema["properties"].get("action").is_none());

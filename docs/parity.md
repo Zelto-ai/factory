@@ -1,0 +1,28 @@
+# Factory interface parity
+
+Factory has six entry points. The UI and Factory Chat let people inspect and review changes. The CLI, MCP, HTTP API and TypeScript SDK let software make the same workspace edits. Every interface uses the Rust service for validation and persistence. The table covers the workflows audited here. It does not certify every possible action or client combination.
+
+## Definition edits
+
+Use the inspector or canvas in the UI. In Factory Chat, name the target factory and request a change. For the same operation programmatically, use `factory design -w WORKSPACE`, `factory_design`, an HTTP request with `"action":"design"` to `/api/v1/command`, or `client.workspace(id).design(edits, revision?)`. Omit edits for the schema. Preview a batch, inspect its result and pass its revision with exactly the same edits to apply. A changed workspace invalidates the revision. Read-only MCP permits discovery and previews.
+
+| Goal | Shared operations | UI |
+| --- | --- | --- |
+| [Configure agents](parity-agents.md) | add_agent, clone_agent, configure_agent, set_agent_avatar, remove_agent | Agent inspector |
+| Manage schedules and webhooks | create_trigger, update_trigger, remove_trigger | Triggers |
+| Organize factories and channels | add_factory, merge_factories, rename, add_board, place_board, detach_board, set_board_review | Canvas, channel settings and Chat preview |
+| [Manage metrics](parity-canvas.md) | add_metric, update_metric, set_metric_group, remove_widget | Canvas and metric inspector |
+| Arrange and annotate | set_annotation, move_node, reset_positions, remove_widget | Canvas |
+| Discuss changes | add_comment, reply_comment, edit_comment, move_comment, resolve_comment, delete_comment | Comment pins |
+| Change workspace identity | workspace_settings | Settings |
+
+## Runtime and access
+
+- Named-agent questions include saved configuration and bounded run evidence. For activity and a specific task, use the [reviewed actions](parity-actions.md) in Chat, the inspector, or state and task methods in clients.
+- Task assignment, review, send-back, retry, acknowledgement, measurements, discussion and membership operations use existing service actions. Chat proposes one operational command at a time. Approval is required even in Auto-apply. Definition edits cannot be bundled with a live action.
+- Chat opens trusted controls for sign-in, connections, uploads, installing software and invitation links. These flows require a person or an authenticated host client. The model does not receive credentials or private installation commands. Raw project replacement remains an advanced client operation.
+- The local MCP process has project access. Use authenticated HTTP sessions for user-level access restrictions. See [MCP design](mcp-architecture.md).
+
+## Evidence
+
+[CLI and MCP contract tests](../scripts/check-mcp.py), [Chat and CLI preview comparisons](../tests/canvas_design.rs), [SDK over HTTP](../sdk/test/local.test.mjs) and [Chat browser tests](../ui/tests/chat.spec.ts) cover representative workflows. The [SDK generator](../scripts/design-sdk.py) checks the edit types against the Rust schema in CI. Mock-provider tests verify the contract. A live model can still choose the wrong operation or need clarification.

@@ -1,0 +1,126 @@
+.metric-group-card {
+  gap: 4px;
+}
+.metric-group-card .metric-heading {
+  border-bottom: 1px solid var(--edge);
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+}
+.metric-group-card .metric-heading .agent-icon {
+  width: 17px;
+  height: 17px;
+}
+.metric-group-card .metric-heading button {
+  flex: none;
+  background: #143e5b;
+  color: var(--mint);
+  padding: 3px 8px;
+  margin-left: auto;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.metric-group-card .metric-heading button:hover {
+  background: #1e536d;
+}
+.metric-group-row {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  gap: 8px;
+  min-width: 0;
+  line-height: 1.6;
+  color: var(--soft);
+}
+.metric-group-card .metric-group-row span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.metric-group-row b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  font-weight: 600;
+}
+.metric-group-tools {
+  margin-bottom: 14px;
+}
+.metric-group-tools h3 {
+  font-size: 13px;
+  margin: 0 0 6px;
+}
+.metric-group-list,
+.metric-group-choices {
+  max-height: min(40dvh, 340px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  margin-bottom: 8px;
+}
+.metric-group-list button,
+.metric-group-choices button {
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  justify-content: flex-start;
+  gap: 7px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.metric-group-list svg {
+  flex: none;
+}
+.metric-group-list [aria-current='true'] {
+  color: var(--ink);
+  background: var(--active);
+}
+.metric-group-list [aria-current='true'] b {
+  color: var(--mint);
+}
+.metric-group-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.metric-group-actions button {
+  padding-inline: 10px;
+  font-size: 12px;
+}
+.metric-group-dialog p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--soft);
+  margin-bottom: 10px;
+}
+.metric-group-choices button span:first-child {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  border: 1px solid var(--muted, #6688a9);
+}
+.metric-group-choices [aria-checked='true'] span:first-child {
+  background: var(--mint);
+  color: var(--panel);
+  border-color: var(--mint);
+}
+.metric-group-choices small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.metric-group-dialog footer {
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+}
+.metric-group-dialog .metric-include {
+  text-align: left;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.metric-include .agent-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}

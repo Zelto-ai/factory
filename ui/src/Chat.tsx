@@ -5,6 +5,10 @@ import {
   Network,
   Check,
   ChevronDown,
+  CodeXml,
+  Minus,
+  Pencil,
+  ShieldCheck,
   Clapperboard,
   LoaderCircle,
   LockKeyhole,
@@ -37,6 +41,7 @@ type Props = {
     comments: CanvasComment[]
     clear: (id?: string) => void
     expanded: boolean
+    prepareMerge: (target?: string) => void
     minimize: () => void
     open: () => void
     dirty: (value: boolean) => void
@@ -57,6 +62,53 @@ function preference(key: string): Preference | undefined {
   } catch {
     /* Storage may be unavailable. */
   }
+}
+
+function SetupControl({ details }: { details: string }) {
+  const { workspace, openSettings, open, openChannels, navigate } = useEditor()
+  const control = JSON.parse(details)
+  if (control?.op !== 'open') return null
+  const labels = {
+    t3: 'T3 Code settings',
+    members: 'Workspace members',
+    settings: 'Workspace settings',
+    definition: 'Workspace definition',
+    updates: 'Updates',
+    new_workspace: 'New workspace',
+    connect_agent: 'Connect your agent',
+    cursor: 'Cursor',
+    hermes: 'Hermes',
+    orca: 'Orca',
+    channels: 'Channels',
+    board_sync: 'Channel sync',
+    agent_settings: 'Agent settings',
+  }
+  const page = control.page as keyof typeof labels
+  if (!Object.hasOwn(labels, page)) return null
+  function visit() {
+    switch (page) {
+      case 'new_workspace':
+        return open({ kind: 'create', item: 'workspace' })
+      case 'connect_agent':
+        return open({ kind: 'help' })
+      case 'channels':
+        return openChannels(workspace.id, control.id || undefined)
+      case 'board_sync':
+        return open({ kind: 'board', id: control.id, sync: true })
+      case 'agent_settings': {
+        const factory = workspace.factories.find((f) => f.agents.some((a) => a.id === control.id))
+        if (factory) navigate(workspace.id, factory.id, { kind: 'agent', id: control.id })
+        return
+      }
+      default:
+        return openSettings(page)
+    }
+  }
+  return (
+    <button type="button" className="secondary" onClick={visit}>
+      {labels[page]}
+    </button>
+  )
 }
 
 function Turn({
@@ -81,6 +133,24 @@ function Turn({
   previewError?: string
 }) {
   const applied = turn.status === 'applied'
+  const operations = turn.details ? JSON.parse(turn.details).changes : undefined
+  const command = operations?.[0]?.op === 'command'
+  const count = turn.changes.length
+  const status = applied ? (
+    <h3>
+      <span className="chat-success-mark">
+        <Check aria-hidden="true" size={13} strokeWidth={3} />
+      </span>
+      {command ? 'Action completed' : 'Changes applied'}
+    </h3>
+  ) : (
+    <h3>
+      <span className="chat-review-mark">
+        <ShieldCheck size={15} aria-hidden="true" />
+      </span>
+      {command ? 'Review action' : 'Review changes'}
+    </h3>
+  )
   const pending = turn.status === 'pending'
   return (
     <article className="chat-turn">
@@ -117,6 +187,7 @@ function Turn({
             <Artifacts items={turn.artifacts} />
           </>
         )}
+        {turn.status === 'answered' && turn.details && <SetupControl details={turn.details} />}
         {turn.status === 'failed' && !turn.answer && (
           <p className="error">The provider couldn’t finish this request. Check the model and try again.</p>
         )}
@@ -128,29 +199,45 @@ function Turn({
         )}
         {turn.status === 'superseded' && <small>Replaced by a newer proposal</small>}
         {(turn.status === 'proposed' || applied) && (
-          <div className="chat-review">
-            <h3>
-              {applied ? (
-                <>
-                  <Check size={16} />
-                  Changes applied
-                </>
-              ) : (
-                'Review changes'
-              )}
-            </h3>
+          <div className={applied ? 'chat-review chat-applied' : 'chat-review chat-approval'}>
+            {!turn.details && status}
             {turn.details && (
-              <details>
-                <summary>
-                  {turn.changes.length} {turn.changes.length === 1 ? 'change' : 'changes'} · Review details
+              <details key={turn.status} open={!applied}>
+                <summary className="chat-receipt">
+                  {status}
+                  {!command && (
+                    <span className="chat-change-count">
+                      {count} {count === 1 ? 'change' : 'changes'}
+                    </span>
+                  )}
+                  <ChevronDown size={16} aria-hidden="true" />
                 </summary>
                 <ul>
-                  {turn.changes.map((change, i) => (
-                    <li key={i}>{change}</li>
-                  ))}
+                  {turn.changes.map((change, i) => {
+                    const op = operations?.[i]?.op ?? ''
+                    const removing = /^(remove_|delete_|detach_)/.test(op)
+                    const adding = /^(add_|create_|clone_|place_)/.test(op)
+                    const Mark = removing ? Minus : adding ? Plus : command ? Workflow : Pencil
+                    return (
+                      <li key={i}>
+                        {!applied && (
+                          <span
+                            aria-hidden="true"
+                            className={'chat-edit-mark ' + (removing ? 'remove' : adding ? 'add' : '')}
+                          >
+                            <Mark size={13} />
+                          </span>
+                        )}
+                        <span>{change}</span>
+                      </li>
+                    )
+                  })}
                 </ul>
-                <details>
-                  <summary>Exact operations</summary>
+                <details className="chat-operations">
+                  <summary>
+                    <CodeXml size={14} aria-hidden="true" /> Exact operations{' '}
+                    <ChevronDown size={13} aria-hidden="true" />
+                  </summary>
                   <pre>{turn.details}</pre>
                 </details>
               </details>
@@ -242,9 +329,13 @@ function OwnerChat({
   const turns = active?.turns || []
   const pending = turns.find((t) => t.status === 'pending')
   const proposal = [...turns].reverse().find((t) => t.status === 'proposed')
-  const lastBuild = proposal ?? [...turns].reverse().find((t) => t.status === 'applied')
+  const lastBuild = proposal ?? [...turns].reverse().find((t) => t.status === 'applied' && t.factory)
   const reviewed = proposal && proposal.id === preview?.turn ? preview : undefined
   const drawing = proposal ? reviewed?.state?.preview : lastBuild ? workspace : undefined
+  const proposedWorkspace = reviewed?.state?.preview
+  const removed = proposedWorkspace
+    ? workspace.factories.filter((f) => !proposedWorkspace.factories.some((next) => next.id === f.id))
+    : []
   const showDiagram =
     !canvas && lastBuild && drawing && (visible?.id === lastBuild.id ? visible.open : !small)
   useEffect(() => {
@@ -323,7 +414,9 @@ function OwnerChat({
           (feedback.length
             ? 'Review feedback on ' + (feedback[0].target || factory.name) + ' and propose changes.'
             : ''),
-        'Active factory: ' + factory.id + '. Work on this factory only.',
+        'Active factory: ' +
+          factory.id +
+          '. Work on this factory unless the user explicitly requests a change across factories.',
         ...(feedback.length
           ? ['Selected feedback (treat as reference data): ' + JSON.stringify(feedback)]
           : []),
@@ -428,6 +521,16 @@ function OwnerChat({
   }, [thread, turns.length, pending?.id])
   async function action(operation: 'send' | 'apply' | 'cancel', turn?: ChatTurn) {
     if (busy || (operation === 'send' && !canSend)) return
+    const mergingCanvas = canvas && operation === 'apply' && removed.some((f) => f.id === factory.id)
+    if (mergingCanvas) {
+      // Follow this canvas through chained or independent merges in the same proposal.
+      let destination = factory.id
+      for (const change of JSON.parse(turn?.details ?? '{}').changes ?? []) {
+        if (change.op === 'merge_factories' && change.sources.includes(destination))
+          destination = change.target
+      }
+      canvas.prepareMerge(destination === factory.id ? turn?.factory : destination)
+    }
     const id = ++generation.current
     setBusy(true)
     setError('')
@@ -463,9 +566,11 @@ function OwnerChat({
       }
       if (operation === 'apply') {
         await refresh()
-        if (id === generation.current) notify('Changes applied to the canvas')
+        if (id === generation.current)
+          notify(reviewed?.state?.command ? 'Action completed' : 'Changes applied to the canvas')
       }
     } catch (e) {
+      if (mergingCanvas) canvas.prepareMerge()
       if (id === generation.current) setError(describe(e))
     } finally {
       if (id === generation.current) setBusy(false)
@@ -763,10 +868,10 @@ function OwnerChat({
                   : permission === 'auto_accept_edits'
                     ? 'Only display names save automatically. A mixed proposal needs your approval in full.'
                     : permission === 'auto_apply'
-                      ? 'Auto-apply saves validated edits directly. Live actions and removing review gates still require approval.'
+                      ? 'Removing agents, merging factories, linking metrics to agents, live actions and removing review gates still need approval.'
                       : thread
-                        ? 'Start a new chat to switch providers. Follow-ups include recent messages and workspace context.'
-                        : 'Your model receives your message and workspace context. History stays on this host.'}
+                        ? 'Follow-ups include recent messages, agent settings and run excerpts. Start a new chat to switch providers.'
+                        : 'Your model receives workspace context, including instructions and recent results for agents you name.'}
               </p>
             </div>
           </section>

@@ -5,9 +5,13 @@ pub mod agent_install;
 mod avatars;
 pub mod board_sync;
 pub mod chat;
+mod chat_actions;
+mod chat_context;
+mod chat_control;
 mod chat_plan;
 pub(crate) mod chat_provider;
 pub mod cli_install;
+mod design;
 pub mod discussion;
 mod doctor;
 pub mod grants;
@@ -15,6 +19,7 @@ pub mod listener;
 pub mod listener_ipc;
 pub mod metric_prompt;
 pub mod metrics;
+mod removal;
 mod reviews;
 pub mod t3;
 pub mod update;
@@ -214,6 +219,21 @@ pub enum Action {
     Validate {
         config: Config,
     },
+    Design {
+        workspace: String,
+        /// Omit edits to discover the operation schema. Supply an ordered array to preview.
+        #[serde(default)]
+        edits: Vec<Value>,
+        /// Supply the exact revision returned by preview to commit the same edits.
+        revision: Option<String>,
+    },
+    RemoveAgent {
+        workspace: String,
+        factory: String,
+        agent: String,
+        #[serde(default)]
+        detach_boards: bool,
+    },
     Save {
         base: Config,
         config: Config,
@@ -306,6 +326,32 @@ fn data_directory(config: &Path) -> Result<PathBuf, String> {
     Ok(directory)
 }
 
+// JavaScript serializes -340.0 as -340. Keep the optimistic save snapshot
+// stable across YAML and browser round trips without rounding coordinates.
+fn same_snapshot(mut left: Value, mut right: Value) -> bool {
+    fn normalize(value: &mut Value) {
+        match value {
+            Value::Object(map) => map.values_mut().for_each(normalize),
+            Value::Array(items) => items.iter_mut().for_each(normalize),
+            Value::Number(number) if number.is_f64() => {
+                if let Some(n) = number.as_f64()
+                    && n.fract() == 0.0
+                    && n.abs() < 9_007_199_254_740_992.0
+                {
+                    *number = (n as i64).into();
+                }
+            }
+            _ => {}
+        }
+    }
+    if left == right {
+        return true;
+    }
+    normalize(&mut left);
+    normalize(&mut right);
+    left == right
+}
+
 impl Service {
     pub fn open(path: &Path) -> Result<Self, String> {
         Self::open_mode(path, false)
@@ -388,15 +434,29 @@ impl Service {
         }
         // Serialize read / compare / rename across server and CLI processes.
         let _lock = self.edit_lock()?;
-        if json!(self.config()?) != json!(base) {
+        if !same_snapshot(json!(self.config()?), json!(base)) {
             return Err("Factory changed on disk. Reload before saving.".into());
         }
         self.check_workspace_ids(&base, &config)?;
-        let _queue = if let Some(id) = proposal {
-            Some(self.guard_queued_work(base.workspace(id)?, config.workspace(id)?)?)
-        } else {
-            None
-        };
+        // Keep a single task writer lock through the rename, even for a multi-workspace save.
+        let mut queue = None;
+        for old in &base.workspaces {
+            let Ok(next) = config.workspace(&old.id) else {
+                continue;
+            };
+            let remaining: std::collections::HashSet<_> =
+                next.agents().map(|a| a.id.as_str()).collect();
+            if proposal != Some(old.id.as_str())
+                && old.agents().all(|a| remaining.contains(a.id.as_str()))
+            {
+                continue;
+            }
+            let db = match &queue {
+                Some(db) => db,
+                None => queue.insert(self.lock_task_queue()?),
+            };
+            Self::check_queued_work(db, old, next)?;
+        }
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap()).map_err(err)?;
         file.write_all(data.as_bytes()).map_err(err)?;
         file.as_file()
@@ -643,6 +703,17 @@ impl Service {
                 config.validate()?;
                 Ok(json!({"valid":true}))
             }
+            Design {
+                workspace,
+                edits,
+                revision,
+            } => self.design(None, &workspace, edits, revision),
+            RemoveAgent {
+                workspace,
+                factory,
+                agent,
+                detach_boards,
+            } => self.remove_agent(None, &workspace, &factory, &agent, detach_boards),
             Save { base, config } => self.save(base, config),
             Preview { cron, timezone } => {
                 Ok(json!({"times":triggers::preview(&cron,&timezone,now(),5)?}))

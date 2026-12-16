@@ -9,6 +9,7 @@ import {
   position,
   readLayout,
   removeStation,
+  removeAgent,
   stations,
   uniqueId,
   unplaceBoard,
@@ -64,6 +65,21 @@ describe('Factory layout', () => {
     expect(support.agents[0].outputs).toEqual([])
     expect(workspace.boards).toHaveLength(3)
     expect(stations(workspace, other).nodes.has('board:specs')).toBe(true)
+  })
+  test('agent removal keeps auto-placed boards unless requested and preserves other local wires', () => {
+    for (const detach of [true, false]) {
+      const { support, workspace } = scenario()
+      const scribe = support.agents[0]
+      const reviewer = { ...scribe, id: 'reviewer', watches: ['specs'], outputs: [] }
+      support.agents.push(reviewer)
+      const graph = stations(workspace, support)
+      removeAgent(support, scribe, detach, graph)
+      const after = stations(workspace, support)
+      expect(after.nodes.has('board:reports')).toBe(!detach)
+      if (!detach) expect(after.locations['board:reports']).toEqual(graph.locations['board:reports'])
+      expect(after.nodes.has('board:specs')).toBe(true)
+      expect(after.wires).toEqual([{ from: 'board:specs', to: 'agent:reviewer' }])
+    }
   })
   test('placing one shared board freezes auto positions without copying the queue or wires', () => {
     const { support, other, workspace } = scenario()
@@ -201,4 +217,34 @@ test('removing a reporting agent detaches its metric without deleting the widget
   }
   removeStation(support, agentKey('scribe'))
   expect(support.layout.annotations).toEqual([metric, other])
+})
+
+test('grouped readings share a node, keep their reporters, and move together', () => {
+  const { workspace, support } = scenario()
+  support.agents.push({ ...support.agents[0], id: 'second' })
+  const readings = ['pages', 'clicks', 'leads', 'sales'].map((id, i) => ({
+    id,
+    metric: id,
+    label: id,
+    x: -340,
+    y: 270 * i,
+    type: 'metric' as const,
+    groupId: 'seo',
+    display: 'counter' as const,
+    agentId: i === 3 ? 'second' : 'scribe',
+  }))
+  support.layout = { annotations: readings }
+  const graph = stations(workspace, support)
+  expect([...graph.nodes.keys()].filter((k) => k.startsWith('annotation:'))).toEqual(['annotation:pages'])
+  expect(graph.wires.filter((w) => w.to === 'annotation:pages').map((w) => w.from)).toEqual([
+    'agent:scribe',
+    'agent:second',
+  ])
+  position(support, 'annotation:pages', { x: 180, y: 90 })
+  expect(readings[3]).toMatchObject({ x: 180, y: 900, agentId: 'second' })
+  removeStation(support, 'annotation:pages')
+  expect(stations(workspace, support).locations['annotation:clicks']).toEqual({ x: 180, y: 90 })
+  removeStation(support, 'annotation:clicks')
+  removeStation(support, 'annotation:leads')
+  expect(readLayout(support).annotations[0]).not.toHaveProperty('groupId')
 })

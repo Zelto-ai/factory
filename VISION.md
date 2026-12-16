@@ -6,7 +6,7 @@ A support message becomes a spec. Someone can edit it, send it back or approve i
 
 A person can draw one. A developer can check a definition into Git. A coding agent should be able to turn a description into a working factory, validate it offline, propose a diff and run it with permission. The same definition must survive all three editing paths.
 
-Every capability must be usable by an agent through CLI/MCP, a human through the UI, a developer through a CLI with excellent DX, and a developer or coding agent through the Zelto Factory SDK. A feature is complete when those paths agree on results, errors and permissions.
+Every capability must be usable through the UI, CLI, MCP, HTTP API, Zelto Factory SDK and Factory Chat. A feature is complete when all six paths agree on results, errors and permissions. See the [parity audit](docs/parity.md) for known gaps.
 
 ## Product direction
 

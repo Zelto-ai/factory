@@ -141,7 +141,9 @@ Use `factory chat providers -w content --json` to inspect the model catalog. To 
 
 ## Work with a proposal
 
-Chat is the owner's home page. Choose the provider and model under the composer. Factory remembers the choice in this browser per account and workspace. A message sends the current workspace's design context and recent conversation to that model. Each conversation stays with one provider. Choose another model within that provider or start a new chat to switch providers. Keep private data out of prompts. No model request is sent until you submit a message.
+Chat is the owner's home page. Choose the provider and model under the composer. Factory remembers the choice in this browser per account and workspace. A message sends the current workspace's design context and recent conversation to that model. If your message names an agent by name or ID, the selected provider can receive its saved instructions, provider, model, repository and environment identifiers, plus output and error excerpts from its five most recently updated tasks. Follow-ups can reuse a matching agent from the last three user messages. Up to four matches are included. Schedule metadata includes cron and time zone. Trigger payloads, raw task inputs, connection credentials and host environment variables are excluded as separate fields. Outputs can repeat inputs and contain private data. Redaction of common credential patterns is best effort. Use a provider you trust with these details.
+
+Each conversation stays with one provider. Choose another model within that provider or start a new chat to switch providers. Keep private data out of prompts. No model request is sent until you submit a message.
 
 Choose **Edit permissions** beside the model in Chat or on the canvas. The selected mode applies to your first message and follow-ups in this conversation. Starting a new chat, switching conversations or workspaces, and reloading all restore **Ask first**. You can open the picker with Enter, move with the arrow keys, select with Enter or close with Escape.
 
@@ -150,13 +152,13 @@ Choose **Edit permissions** beside the model in Chat or on the canvas. The selec
 | Plan only | Get an answer. Factory discards any proposed operations and leaves existing drafts alone. | `plan-only` | `plan_only` |
 | Ask first (default) | Preview and approve every proposal before saving. | `ask-first` | `ask_first` |
 | Auto-accept edits | Save display name changes to factories, boards and agents. If any other edit is included, review the entire proposal. | `auto-accept-edits` | `auto_accept_edits` |
-| Auto-apply | Save eligible, validated proposals. Removing or bypassing a review gate still requires approval. | `auto-apply` | `auto_apply` |
+| Auto-apply | Save eligible, validated proposals. Agent removals, merges, agent-linked metrics and changes that remove or bypass a review gate require approval. | `auto-apply` | `auto_apply` |
 
 For example, **Auto-accept edits** can rename a writer to “Story editor”. If the same proposal changes the writer’s instructions or sends work to a new channel, Factory waits for approval before saving either edit. No mode grants shell access, authorizes a provider or enables a trigger.
 
 When a change needs approval, Chat opens a read-only preview of the Factory canvas. Zoom, inspect a node, expand the diagram or switch factories. On a phone use **Show diagram**. Expand **Review details** for the exact operations and press **Approve** to save.
 
-A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and disabled agents awaiting provider setup or local mock agents for simulations, configure [channel reviews](channels.md), rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
+A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and disabled agents awaiting provider setup or local mock agents for simulations, configure [channel reviews](channels.md), rename elements, change connections and add disabled webhooks or schedules. It can [remove an agent and detach unused channels](agents.md#remove-an-agent) after review. It can [configure an existing provider and edit protected agents](parity-agents.md), [group and edit metrics](parity-canvas.md) and [propose a live command](parity-actions.md). These changes require review. New connections use trusted controls. Detaching a channel preserves workspace history. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
 
 To run a new agent with a model after applying a proposal, [choose its provider and review host access](local-agents.md). Chat sign-in alone cannot run it.
 
@@ -198,3 +200,10 @@ Open Chat to see recent conversations for this workspace in the left column. Sea
 ## Removing unused channels
 
 Ask “Remove unused channels from this factory” from its canvas. The model receives the IDs of unconnected boards placed on each diagram. The `detach_board` operation removes only the named factory’s saved board position. The server checks for active inputs and outputs both before and after the batch. It rejects an attempt to disconnect a channel in order to remove it. Existing messages, reviews, subscriptions, other factories, and the workspace channel remain intact. Ask to add the same channel back, or use the plus beside it in the factory sidebar.
+
+
+## Combine factories and track results
+
+Ask Chat to “Combine all my factories into Sales and show prospects ready and reports posted.” Review the destination and the list of factories being removed. The original agents move with their IDs, settings, triggers and board connections intact. Finish work already assigned in a source factory before merging. A layout conflict stops the whole proposal.
+
+Chat can add counters, KPIs, charts and goals to the canvas. Linked widgets tell the selected agent what to report on future runs. A widget stays empty until a measurement arrives or you record one. Creating a widget does not run an agent or backfill values. These proposals use the same Chat send, preview and apply flow in Studio, the CLI, MCP and the SDK.

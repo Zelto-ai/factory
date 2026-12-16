@@ -29,7 +29,7 @@ For linked measurements return `{"summary":"102 clicks last week.","metrics":{"o
 
 Use **Clone agent** in the inspector or SDK `client.workspace(id).cloneAgent(factoryId, agentId, {id, name, x, y})`. To move an existing agent, drag it from the sidebar or update its position.
 
-For CLI or MCP, edit the definition through `state`, `validate` and `save`. Deep-copy the settings into a new agent in the same factory with a fresh workspace-wide ID and name. Set `enabled: false`, `watches: []` and `outputs: []`. Give each copied trigger a new ID unique across all workspace agents and boards and disable it. Copy the appearance under `layout.agentAvatars[newId]` if present and set `layout.positions["agent:" + newId]`. Preserve unrelated layout keys. Leave history and grants behind. Connect boards and activate only when requested.
+Prefer `factory_design` or `factory design -w WORKSPACE` for scoped edits. Pass just the workspace to discover operations. Preview an edits array such as `[{"op":"clone_agent","id":"writer","newId":"writer-en","name":"English writer"}]`. Review the preview, then send the identical edits with the returned revision when authorized. A clone is disabled with fresh paused triggers and no connections. Use `set_agent_avatar` per agent for different icons, `configure_agent` for settings and `set_metric_group` for a compact card. Use the workspace’s configured providers. Never invent a provider to stand in for a workflow. Use dedicated task and metric tools for live work.
 
 ## Build and verify
 

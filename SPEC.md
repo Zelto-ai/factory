@@ -109,6 +109,8 @@ See [cloning from the CLI, MCP and SDK](docs/agents.md#clone-an-agent).
 
 ## Canvas metrics
 
+A metric can carry an optional `groupId` of 1–96 lowercase ASCII letters, digits, underscores or hyphens. Within a factory, widgets with the same group ID share one canvas card. Annotation order determines the anchor and the first three readings. The inspector exposes every member. Grouping preserves distinct measurement IDs, history, instructions and agent links. Moving the card translates members by the same delta. Ungrouping restores separate cards. Older layouts require no migration and older clients can still render the individual widgets.
+
 A metric widget is an optional entry in `factory.layout.annotations`. Its `type` is `metric`. Give it a distinct annotation `id`, canvas coordinates `x` and `y`, a display `label`, a workspace metric ID in `metric` and a `display` of `counter`, `kpi`, `chart` or `goal`. Goals require a positive numeric `target`. No migration is needed. Values and timestamps stay in the project’s local SQLite storage and do not travel with the definition. Initialize metrics when importing a definition on a new host.
 
 Members can read workspace measurements. Editors and owners can record absolute values or increments using a stable observation key. Replaying an identical write has no effect. The API returns the latest 100 samples per metric. Removing a widget preserves the data. Factory Chat receives current workspace values as context.

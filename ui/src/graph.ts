@@ -303,6 +303,29 @@ export function unlinkMetric(item: MetricWidget) {
   delete item.guidance
 }
 
+// Only boards losing their last wire on this canvas can be detached.
+export function detachableBoards(factory: Factory, agent: Agent) {
+  const remaining = { ...factory, agents: factory.agents.filter((a) => a.id !== agent.id) }
+  return [...new Set([...agent.watches, ...agent.outputs])].filter((id) => !connected(remaining, id))
+}
+
+export function removeAgent(
+  factory: Factory,
+  agent: Agent,
+  detach: boolean,
+  graph: ReturnType<typeof stations>,
+) {
+  const unused = detachableBoards(factory, agent)
+  removeStation(factory, agentKey(agent.id))
+  for (const id of unused) {
+    const key = boardKey(id)
+    // Auto-positioned boards need a saved position once the last wire is gone.
+    if (detach) {
+      if (factory.layout?.positions) delete factory.layout.positions[key]
+    } else if (!point(factory.layout?.positions?.[key])) position(factory, key, graph.locations[key])
+  }
+}
+
 export function removeStation(factory: Factory, key: string) {
   if (key.startsWith('agent:')) {
     factory.agents = factory.agents.filter((a) => agentKey(a.id) !== key)

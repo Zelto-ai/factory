@@ -303,6 +303,10 @@ await studio.setImage("support", "flow", {
 await studio.setImage("support", "flow", null);
 ```
 
+### Remove an agent
+
+Use `await studio.removeAgent("support", "writer")` to remove the agent and its triggers. Pass `{ detachBoards: true }` as the third argument to also detach its channels when no other agent on this canvas uses them. The result includes the removed agent ID in `removed` and a list of detached board IDs in `detached`. Workspace channels, messages and task history remain available.
+
 ### Agent appearance
 
 `createAgent` saves a preset alongside the new agent. It uses the same deterministic choice as chat and avoids existing combinations in the factory until all 56 have been used. Pass a third argument to choose the appearance yourself.

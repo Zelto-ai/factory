@@ -69,7 +69,7 @@ function Turn({
   showDiagram,
   verified,
   rechecked,
-  merging,
+  expandReview,
   previewError,
 }: {
   turn: ChatTurn
@@ -80,7 +80,7 @@ function Turn({
   showDiagram?: () => void
   verified: boolean
   rechecked?: boolean
-  merging?: boolean
+  expandReview?: boolean
   previewError?: string
 }) {
   const applied = turn.status === 'applied'
@@ -143,7 +143,7 @@ function Turn({
               )}
             </h3>
             {turn.details && (
-              <details open={merging || undefined}>
+              <details open={expandReview || undefined}>
                 <summary>
                   {turn.changes.length} {turn.changes.length === 1 ? 'change' : 'changes'} · Review details
                 </summary>
@@ -252,6 +252,12 @@ function OwnerChat({
   const removed = proposedWorkspace
     ? workspace.factories.filter((f) => !proposedWorkspace.factories.some((next) => next.id === f.id))
     : []
+  const removingAgents =
+    proposedWorkspace &&
+    workspace.factories.some((f) => {
+      const next = proposedWorkspace.factories.find((updated) => updated.id === f.id)
+      return next && f.agents.some((a) => !next.agents.some((kept) => kept.id === a.id))
+    })
   const showDiagram =
     !canvas && lastBuild && drawing && (visible?.id === lastBuild.id ? visible.open : !small)
   useEffect(() => {
@@ -577,7 +583,7 @@ function OwnerChat({
                       apply={() => void action('apply', t)}
                       verified={!!reviewed?.state?.revision}
                       previewError={t === proposal ? reviewed?.error : undefined}
-                      merging={t === proposal && removed.length > 0}
+                      expandReview={t === proposal && (removed.length > 0 || removingAgents)}
                       rechecked={t === proposal && reviewed?.state?.updated}
                       showDiagram={
                         !canvas && t === lastBuild && drawing && !showDiagram
@@ -784,7 +790,7 @@ function OwnerChat({
                   : permission === 'auto_accept_edits'
                     ? 'Only display names save automatically. A mixed proposal needs your approval in full.'
                     : permission === 'auto_apply'
-                      ? 'Merging factories, linking metrics to agents, live actions and removing review gates still need approval.'
+                      ? 'Removing agents, merging factories, linking metrics to agents, live actions and removing review gates still need approval.'
                       : thread
                         ? 'Start a new chat to switch providers. Follow-ups include recent messages and workspace context.'
                         : 'Your model receives your message and workspace context. History stays on this host.'}

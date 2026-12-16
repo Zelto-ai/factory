@@ -601,6 +601,7 @@ export type Command =
   | { action: "connection" }
   | { action: "schema" }
   | { action: "validate"; config: ConfigInput }
+  | { action: "remove_agent"; workspace: string; factory: string; agent: string; detach_boards?: boolean }
   | { action: "save"; base: Config; config: ConfigInput }
   | { action: "preview"; cron: string; timezone: string }
   | { action: "simulate"; workspace: string; agent: string; input: string }
@@ -644,6 +645,7 @@ interface Results {
   connection: { mcpServers: Record<string, { command: string; args: string[] }> };
   schema: Record<string, unknown>;
   validate: { valid: true };
+  remove_agent: { removed: string; detached: string[] };
   save: { config: Config };
   preview: { times: string[] };
   simulate: { output: string };

@@ -15,6 +15,7 @@ pub mod listener;
 pub mod listener_ipc;
 pub mod metric_prompt;
 pub mod metrics;
+mod removal;
 mod reviews;
 pub mod t3;
 pub mod update;
@@ -214,6 +215,13 @@ pub enum Action {
     Validate {
         config: Config,
     },
+    RemoveAgent {
+        workspace: String,
+        factory: String,
+        agent: String,
+        #[serde(default)]
+        detach_boards: bool,
+    },
     Save {
         base: Config,
         config: Config,
@@ -392,11 +400,25 @@ impl Service {
             return Err("Factory changed on disk. Reload before saving.".into());
         }
         self.check_workspace_ids(&base, &config)?;
-        let _queue = if let Some(id) = proposal {
-            Some(self.guard_queued_work(base.workspace(id)?, config.workspace(id)?)?)
-        } else {
-            None
-        };
+        // Keep a single task writer lock through the rename, even for a multi-workspace save.
+        let mut queue = None;
+        for old in &base.workspaces {
+            let Ok(next) = config.workspace(&old.id) else {
+                continue;
+            };
+            let remaining: std::collections::HashSet<_> =
+                next.agents().map(|a| a.id.as_str()).collect();
+            if proposal != Some(old.id.as_str())
+                && old.agents().all(|a| remaining.contains(a.id.as_str()))
+            {
+                continue;
+            }
+            let db = match &queue {
+                Some(db) => db,
+                None => queue.insert(self.lock_task_queue()?),
+            };
+            Self::check_queued_work(db, old, next)?;
+        }
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap()).map_err(err)?;
         file.write_all(data.as_bytes()).map_err(err)?;
         file.as_file()
@@ -643,6 +665,12 @@ impl Service {
                 config.validate()?;
                 Ok(json!({"valid":true}))
             }
+            RemoveAgent {
+                workspace,
+                factory,
+                agent,
+                detach_boards,
+            } => self.remove_agent(None, &workspace, &factory, &agent, detach_boards),
             Save { base, config } => self.save(base, config),
             Preview { cron, timezone } => {
                 Ok(json!({"times":triggers::preview(&cron,&timezone,now(),5)?}))

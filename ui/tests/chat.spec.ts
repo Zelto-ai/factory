@@ -52,6 +52,10 @@ const test = base.extend<{
         {op:'merge_factories',target:'engineering',sources:['support']},
         {op:'add_metric',factory:'engineering',id:'drafts',label:'Specs written',display:'goal',target:20,agent:'writer',operation:'increment',guidance:'Count only new specs.'}
       ]
+      if(request.startsWith('Remove the spec writer and its linked channels') && prompt.includes('"op":"remove_agent"')){
+        reply.answer='Remove the writer and detach its channels on this canvas.'
+        reply.changes=[{op:'remove_agent',factory:'support',id:'writer',detach_boards:true}]
+      }
       if(request==='Remove gate')reply.changes=[{op:'set_board_review',id:'specs',review:false}]
       if(request==='Mixed')reply.changes.push({op:'rename',kind:'agent',id:'writer',name:'Mixed rename'})
       console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(reply)}}))
@@ -527,6 +531,36 @@ test('Ask first rechecks independent additions, and the preview revision protect
   await button(p, 'Approve').click()
   await expect(button(p, 'Open canvas')).toBeVisible()
   expect(readFileSync(config, 'utf8')).toContain('Support renamed')
+})
+
+test('removing an agent with its channels previews a local detachment and requires approval even in Auto-apply', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const before = readFileSync(file, 'utf8')
+  await choosePermission(p, 'Auto-apply')
+  await send(p, 'Remove the spec writer and its linked channels')
+  const diagram = p.getByRole('region', { name: 'Workflow diagram' })
+  await expect(diagram.getByRole('combobox', { name: 'Preview factory' })).toContainText('Customer support')
+  await expect(diagram.getByTestId('rf__node-agent:writer')).toHaveCount(0)
+  await expect(diagram.getByTestId('rf__node-board:specs')).toHaveCount(0)
+  await expect(diagram.getByTestId('rf__node-board:inbox')).toHaveCount(0)
+  const change = p.locator('.chat-review li').first()
+  await expect(change).toBeVisible()
+  await expect(change).toContainText('Spec writer')
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  await button(p, 'Approve').click()
+  await button(p, 'Open canvas').click()
+  await expect(p).toHaveURL(/factory=support/)
+  await expect(p.getByTestId('rf__node-agent:writer')).toHaveCount(0)
+  await expect(p.getByTestId('rf__node-board:specs')).toHaveCount(0)
+  const after = readFileSync(file, 'utf8')
+  expect(after).not.toContain('id: writer')
+  expect(after).toContain('id: specs')
+  expect(after).toContain('id: inbox')
+  await p.goto(new URL(p.url()).origin + '/#workspace=studio&factory=engineering')
+  await expect(p.getByTestId('rf__node-board:specs')).toBeVisible()
+  await expect(p.getByTestId('rf__node-agent:developer')).toBeVisible()
 })
 
 test('a merge previews the moved agents and a real, unreported metric before approval', async ({

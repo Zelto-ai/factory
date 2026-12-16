@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { defaultAvatar, saveAvatar } from './avatars'
 import { request, requestState, type Config, type Snapshot, type Work } from './api'
 
 export function fingerprint(config: unknown) {
@@ -133,7 +134,21 @@ export function useFactory() {
 
   function history(direction: 'undo' | 'redo') {
     const config = (direction === 'undo' ? past : future).current.at(-1)
-    if (config) return save(config, direction)
+    if (!config || !snapshot) return
+    // Restoring an agent with no explicit avatar looks like creation to the server.
+    // Keep its original fallback instead of assigning a new random appearance.
+    const restored = structuredClone(config)
+    for (const ws of restored.workspaces) {
+      const current = snapshot.config.workspaces.find((w) => w.id === ws.id)
+      const existing = new Set(current?.factories.flatMap((f) => f.agents.map((a) => a.id)))
+      for (const factory of ws.factories) {
+        for (const { id } of factory.agents) {
+          if (!existing.has(id) && !factory.layout?.agentAvatars?.[id])
+            saveAvatar(factory, id, defaultAvatar, { create: true })
+        }
+      }
+    }
+    return save(restored, direction)
   }
 
   return {

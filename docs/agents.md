@@ -190,3 +190,14 @@ factory run -w studio writer "Updated request" --replace TASK_ID --version VERSI
 ```
 
 MCP `factory_enqueue` and `factory_run` accept `"source": {"id": "TASK_ID", "version": 3}` alongside the usual arguments. Use the current version from `factory_state`. Factory acknowledges the original and creates the replacement together. The replacement's `replaces` field points back to the failed task. Retry an interrupted submission with the same input, destination, source and key. If you omit the key, Factory derives one from the source revision.
+
+## Remove an agent
+
+In the inspector choose **Remove agent** or ask Factory Chat to “Remove the spec writer and its linked channels.” Review the proposed removal before applying it, even in Auto-apply mode.
+
+- CLI — `factory remove-agent -w studio support writer --detach-boards`
+- MCP — call `factory_remove_agent` with `{"workspace":"studio","factory":"support","agent":"writer","detach_boards":true}`.
+- HTTP — POST the same fields and `"action":"remove_agent"` to `/api/v1/command`.
+- SDK — `await client.workspace("studio").removeAgent("support", "writer", { detachBoards: true })`.
+
+By default linked channels remain on the canvas. Detaching removes a channel from this canvas only if no other agent here uses it. Workspace channels, other factories, task history and recorded measurements survive. The agent's triggers are removed and its widgets stop requesting measurements. Finish assigned work and clear queued or pending review items on affected input boards before removal.

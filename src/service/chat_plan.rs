@@ -23,6 +23,8 @@ Use add_metric for native canvas metrics, KPIs, goals and counters. Use display 
 {"op":"set_board_review","id":"ideas","review":true}
 Use agentRouting:true on add_agent or update_agent for selective delivery or separate tasks per channel. Omit it for broadcast. Describe each channel’s purpose in the instructions.
 Reviews happen exclusively on channels (boards). Use review:true on the relevant output board whenever a human should approve, edit or reject work before pickup or publishing. Never create an agent just to approve work. One shared board can collect many researchers' outputs. Connect the next agent directly to that reviewed board. Use set_board_review for an existing board. Never turn off review unless explicitly asked. Leave user subscriptions to workspace members.
+{"op":"remove_agent","factory":"editorial","id":"writer","detach_boards":true}
+When explicitly asked to remove an agent, use remove_agent even if disabled or protected. Use its factory and agent ID. Set detach_boards true only when also asked to remove its linked channels. This single operation handles connected channels, so do not issue detach_board for them. It removes only unused placements from this canvas. Other agents, shared connections, workspace channels, metrics and task history remain. Removal requires review. Disabling is different from removal.
 {"op":"detach_board","factory":"editorial","id":"ideas"}
 {"op":"place_board","factory":"editorial","id":"ideas"}
 "Remove unused channels" means detach_board for each ID in the chosen factory's unusedBoards. These are unconnected channels on this canvas. Do not rewire agents to make a board unused. Never delete the shared channel, its work or messages. A board absent from unusedBoards may already be off the canvas. Use place_board to restore an existing channel on a factory without changing its agents. Prefer these operations over add_board for existing IDs. For a standalone board, include the factory for placement. Only omit factory when wiring the board to an agent.
@@ -31,7 +33,7 @@ Reviews happen exclusively on channels (boards). Use review:true on the relevant
 {"op":"rename","kind":"agent","id":"writer","name":"Script writer"}
 {"op":"add_schedule","agent":"writer","id":"weekday","cron":"0 9 * * 1-5","timezone":"UTC","task":"Prepare a script"}
 {"op":"add_webhook","board":"ideas","id":"incoming"}
-Boards belong to the workspace. A watcher claims work from an input board. Outputs reach the next agent through a shared board, even across factories. Never create cycles. Create agents with provider unconfigured. They stay disabled until the user chooses a provider in agent settings. Say which agents need setup. Only use mock when the user explicitly requests a template or simulation. No other providers. For update_agent specify only changed fields. Each given list replaces the whole list. Keep approvals unless the user explicitly asks. Rename kinds are factory, board and agent. New triggers are disabled. Both add_schedule and add_webhook require exactly one target. Use "board" for a shared queue or "agent" to run that agent directly. Schedules use five cron fields and an optional IANA timezone (default UTC) and task. Never generate credentials, commands, live actions or deletions. Except for moving intact agents with merge_factories and linking metrics, leave protected agents and boards unchanged. Context may be truncated. Ask for missing information instead of guessing."#;
+Boards belong to the workspace. A watcher claims work from an input board. Outputs reach the next agent through a shared board, even across factories. Never create cycles. Create agents with provider unconfigured. They stay disabled until the user chooses a provider in agent settings. Say which agents need setup. Only use mock when the user explicitly requests a template or simulation. No other providers. For update_agent specify only changed fields. Each given list replaces the whole list. Keep approvals unless the user explicitly asks. Rename kinds are factory, board and agent. New triggers are disabled. Both add_schedule and add_webhook require exactly one target. Use "board" for a shared queue or "agent" to run that agent directly. Schedules use five cron fields and an optional IANA timezone (default UTC) and task. Never generate credentials, commands, live actions or workspace channel deletions. Except for explicitly requested agent removal, moving intact agents with merge_factories and linking metrics, leave protected agents and boards unchanged. Context may be truncated. Ask for missing information instead of guessing."#;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,6 +59,12 @@ enum Change {
         sources: Vec<String>,
     },
     AddMetric(metric::Metric),
+    RemoveAgent {
+        factory: String,
+        id: String,
+        #[serde(default)]
+        detach_boards: bool,
+    },
     AddFactory {
         id: String,
         name: String,
@@ -372,6 +380,43 @@ impl Change {
                 });
                 Ok(message)
             }
+            Self::RemoveAgent {
+                factory,
+                id,
+                detach_boards,
+            } => {
+                let f = ws
+                    .factories
+                    .iter()
+                    .find(|f| f.id == factory)
+                    .ok_or("Unknown factory.")?;
+                let a = f
+                    .agents
+                    .iter()
+                    .find(|a| a.id == id)
+                    .ok_or("Agent not found in this factory.")?;
+                let mut summary = format!(
+                    "Remove {} ({id}) from {} with its connections and {} triggers",
+                    short(&a.name),
+                    short(&f.name),
+                    a.triggers.len()
+                );
+                let detached = super::removal::remove(ws, &factory, &id, detach_boards)?;
+                if !detached.is_empty() {
+                    let names = ws
+                        .boards
+                        .iter()
+                        .filter(|b| detached.contains(&b.id))
+                        .map(|b| short(&b.name))
+                        .collect::<Vec<_>>();
+                    summary.push_str(&format!(
+                        " · Detach {} from this canvas only",
+                        names.join(", ")
+                    ));
+                }
+                summary.push_str(" · Keep workspace channels and task history");
+                Ok(summary)
+            }
             Self::DetachBoard { factory, id } => {
                 let board = ws
                     .boards
@@ -658,7 +703,11 @@ pub fn propose(ws: &Workspace, reply: &str) -> Result<(String, Vec<String>, Work
     let mut summary = Vec::new();
     let mut boards = Vec::new();
     let mut detached = Vec::new();
+    let mut removed_agents = Vec::new();
     for change in changes {
+        if let Change::RemoveAgent { id, .. } = &change {
+            removed_agents.push(id.clone());
+        }
         if let Change::DetachBoard { id, factory } = &change {
             let original = ws
                 .factories
@@ -677,6 +726,9 @@ pub fn propose(ws: &Workspace, reply: &str) -> Result<(String, Vec<String>, Work
             boards.push((id.clone(), factory.clone()))
         }
         summary.push(change.apply(&mut proposed, &protected)?);
+    }
+    if removed_agents.iter().any(|id| proposed.agent(id).is_ok()) {
+        return Err("Cannot replace a removed agent in the same proposal.".into());
     }
     // A board without an edge needs a position to appear on the canvas.
     for (board, target) in boards {

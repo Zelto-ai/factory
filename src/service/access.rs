@@ -58,7 +58,7 @@ fn hooks(ws: &Workspace) -> BTreeMap<&str, Value> {
         .collect()
 }
 
-fn check_edit(user: &User, old: &Workspace, new: &Workspace) -> Result<(), String> {
+pub(super) fn check_edit(user: &User, old: &Workspace, new: &Workspace) -> Result<(), String> {
     if old.id != new.id {
         return Err(FORBIDDEN.into());
     }
@@ -301,6 +301,15 @@ impl Service {
             | InstallCli { .. }
             | InstallAgent { .. } => {
                 return Err(FORBIDDEN.into());
+            }
+            RemoveAgent {
+                workspace,
+                factory,
+                agent,
+                detach_boards,
+            } => {
+                require(user, &workspace, Access::Editor)?;
+                return self.remove_agent(Some(user), &workspace, &factory, &agent, detach_boards);
             }
             Save { base, config } => return self.save_visible(user, base, config),
             Schema | Template { .. } | Validate { .. } | Preview { .. } => {}

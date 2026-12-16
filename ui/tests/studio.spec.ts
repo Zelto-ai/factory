@@ -1330,6 +1330,41 @@ test('sidebar drops existing stations at the pointer across zoom levels without 
   expect(await currentWorkspace(p)).toEqual(before)
 })
 
+test('agent removal can keep boards or detach them on this canvas and supports undo', async ({
+  studio: p,
+}) => {
+  const before = await currentWorkspace(p)
+  const writer = p.getByTestId('rf__node-agent:writer')
+  const dialog = p.getByRole('dialog', { name: 'Remove agent?' })
+  const detach = dialog.getByRole('switch', { name: /Also remove unused boards/ })
+  for (const removeBoards of [false, true]) {
+    await writer.getByRole('button', { name: 'Spec writer', exact: true }).click()
+    await button(p, 'Remove agent').click()
+    await expect(detach).not.toBeChecked()
+    await expect(dialog).toContainText('Support inbox')
+    await expect(dialog).toContainText('Approved specs')
+    await p.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(writer).toBeVisible()
+    await button(p, 'Remove agent').click()
+    if (removeBoards) await detach.check()
+    await dialog.getByRole('button', { name: 'Remove agent' }).click()
+    await expect(writer).toHaveCount(0)
+    for (const board of ['inbox', 'specs']) {
+      await expect(p.getByTestId('rf__node-board:' + board)).toHaveCount(removeBoards ? 0 : 1)
+    }
+    const after = await currentWorkspace(p)
+    expect(after.boards).toEqual(before.boards)
+    expect(after.factories[1]).toEqual(before.factories[1])
+    await button(p, 'Undo').click()
+    await expect(writer).toBeVisible()
+    const restored = await currentWorkspace(p)
+    expect(restored.factories[0].layout.agentAvatars.writer).toEqual({ icon: 'gable', color: '#86f8cf' })
+    delete restored.factories[0].layout.agentAvatars
+    expect(restored).toEqual(before)
+  }
+})
+
 test('new agent opens over the canvas and restores keyboard focus on cancel', async ({ studio: p }) => {
   const tool = button(p, 'Add agent (A)')
   const dialog = p.getByRole('dialog', { name: 'New agent' })

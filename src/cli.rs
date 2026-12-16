@@ -46,6 +46,16 @@ enum Command {
         #[arg(long)]
         remove: bool,
     },
+    /// Remove one agent and its triggers. Keep workspace channels and task history
+    RemoveAgent {
+        /// Factory ID from factory plan
+        factory: String,
+        /// Agent ID in that factory
+        agent: String,
+        /// Also detach linked channels that no other agent on this canvas uses
+        #[arg(long)]
+        detach_boards: bool,
+    },
     /// Review local model grants on this host
     AgentGrants,
     /// Authorize future tasks for the reviewed local agent
@@ -1002,6 +1012,16 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         text: d.text.clone(),
     };
     let action = match &cli.command {
+        RemoveAgent {
+            factory,
+            agent,
+            detach_boards,
+        } => Action::RemoveAgent {
+            workspace,
+            factory: factory.clone(),
+            agent: agent.clone(),
+            detach_boards: *detach_boards,
+        },
         Enqueue {
             board,
             input,
@@ -1143,6 +1163,18 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
     let value = app.execute(action)?;
     let plain = if cli.json {
         String::new()
+    } else if let RemoveAgent { factory, agent, .. } = &cli.command {
+        let detached: Vec<String> =
+            serde_json::from_value(value["detached"].clone()).map_err(|e| e.to_string())?;
+        let mut message =
+            format!("Removed {agent} from {factory}. Workspace channels and task history kept.");
+        if !detached.is_empty() {
+            message.push_str(&format!(
+                " Detached from this canvas: {}.",
+                detached.join(", ")
+            ));
+        }
+        message
     } else if matches!(cli.command, Messages { .. } | Discussion { .. }) {
         discussion_summary(&value)
     } else if let Metrics { request } = &cli.command {

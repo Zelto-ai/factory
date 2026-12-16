@@ -171,6 +171,7 @@ def check(exe, cwd, env, read_only):
                 assert all(t["name"] != "factory_profile" for t in tools)
                 names = {tool["name"] for tool in tools}
                 assert {"factory_reviews", "factory_channels", "factory_messages"} <= names
+                assert "factory_remove_agent" not in names
                 assert "factory_acknowledge" not in names
                 assert "factory_send_back" not in names
                 assert "factory_discussion" not in names
@@ -191,7 +192,7 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  14 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 47
+            assert len(tools) == 48
             metric = {"operation": "record", "id": "clicks", "value": 102, "key": "clicks-week-1"}
             assert call("metrics", workspace="studio", request=metric)["metrics"][0]["value"] == 102
             command = [exe, "-w", "studio", "metrics", "increment", "clicks", "-2", "--key", "correction"]
@@ -212,6 +213,7 @@ def check(exe, cwd, env, read_only):
             assert json.loads(status) == agent
             assert "factory_send_back" in {tool["name"] for tool in tools}
             schemas = {t["name"]: t["inputSchema"] for t in tools}
+            assert set(schemas["factory_remove_agent"]["required"]) == {"workspace", "factory", "agent"}
             assert {"workspace", "task", "version"} <= set(schemas["factory_acknowledge"]["required"])
             for name in ("factory_enqueue", "factory_run"):
                 assert "source" in schemas[name]["properties"] and "source" not in schemas[name]["required"]
@@ -395,6 +397,29 @@ def check(exe, cwd, env, read_only):
             assert cleared["acknowledged"] and cleared["status"] == "failed"
             assert cli("tasks", second["id"]) == cleared
             print("Failures       →  Replaced once, acknowledged and retained in history", flush=True)
+
+            base = call("state")["config"]
+            config = copy.deepcopy(base)
+            qa = config["workspaces"][-1]
+            qa["boards"].append({"id": "reports", "name": "Reports"})
+            qa["factories"][0]["agents"].append({
+                "id": "analyst", "name": "Analyst", "instructions": "Review {{input}}",
+                "watches": ["issues"], "outputs": ["reports"],
+            })
+            # Exercise the same request against the same initial state over both transports.
+            for transport in ("cli", "mcp"):
+                call("save", config=config, base=call("state")["config"])
+                if transport == "cli":
+                    result = cli("remove-agent", "triage", "analyst", "--detach-boards")
+                else:
+                    result = call("remove_agent", workspace="qa", factory="triage",
+                                  agent="analyst", detach_boards=True)
+                assert result == {"removed": "analyst", "detached": ["reports"]}
+                saved = call("state")["config"]["workspaces"][-1]
+                assert [b["id"] for b in saved["boards"]] == ["issues", "findings", "reports"]
+                assert saved["factories"][0]["agents"] == base["workspaces"][-1]["factories"][0]["agents"]
+                assert cli("tasks", second["id"]) == cleared
+            print("Agent removal  →  CLI and MCP preserved shared channels and task history", flush=True)
         finally:
             proc.stdin.close()
             proc.wait(timeout=5)

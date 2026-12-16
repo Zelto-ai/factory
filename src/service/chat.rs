@@ -44,6 +44,7 @@ impl Permission {
             Self::AutoApply => changes.as_array().is_some_and(|ops| {
                 ops.iter().all(|op| {
                     op["op"] != "merge_factories"
+                        && op["op"] != "remove_agent"
                         && !(op["op"] == "add_metric" && op["agent"].is_string())
                 })
             }),
@@ -437,13 +438,22 @@ impl Job {
 impl Service {
     // Called inside the project edit lock. Hold the task writer lock until
     // the rename finishes so a new board submission cannot race this check.
-    pub(super) fn guard_queued_work(
-        &self,
-        old: &Workspace,
-        next: &Workspace,
-    ) -> Result<Connection, String> {
+    #[cfg(test)]
+    fn guard_queued_work(&self, old: &Workspace, next: &Workspace) -> Result<(), String> {
+        Self::check_queued_work(&self.lock_task_queue()?, old, next)
+    }
+
+    pub(super) fn lock_task_queue(&self) -> Result<Connection, String> {
         let queue = Connection::open(self.directory.join("tasks.sqlite3")).map_err(err)?;
         queue.execute_batch("BEGIN IMMEDIATE").map_err(err)?;
+        Ok(queue)
+    }
+
+    pub(super) fn check_queued_work(
+        queue: &Connection,
+        old: &Workspace,
+        next: &Workspace,
+    ) -> Result<(), String> {
         let watchers = |ws: &Workspace, board: &str| {
             ws.agents()
                 .filter(|a| a.watches.iter().any(|b| b == board))
@@ -501,7 +511,23 @@ impl Service {
                 ));
             }
         }
-        Ok(queue)
+        for a in old.agents().filter(|a| next.agent(&a.id).is_err()) {
+            let busy: bool = queue
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM factory_tasks WHERE workspace=?1 AND agent=?2
+                 AND status IN ('queued','running','answer','review'))",
+                    params![old.id, a.id],
+                    |row| row.get(0),
+                )
+                .map_err(err)?;
+            if busy {
+                return Err(format!(
+                    "Finish assigned work for {} before removing this agent.",
+                    a.name
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn chat(
@@ -787,6 +813,7 @@ mod tests {
         next.factories[0].agents[0].name = "Different agent name".into();
         for op in [
             json!({"op":"merge_factories"}),
+            json!({"op":"remove_agent"}),
             json!({"op":"add_metric","agent":"writer"}),
         ] {
             assert!(!Permission::AutoApply.allows(&json!([op]), &ws, &next));

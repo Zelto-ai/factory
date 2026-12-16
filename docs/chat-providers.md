@@ -150,13 +150,13 @@ Choose **Edit permissions** beside the model in Chat or on the canvas. The selec
 | Plan only | Get an answer. Factory discards any proposed operations and leaves existing drafts alone. | `plan-only` | `plan_only` |
 | Ask first (default) | Preview and approve every proposal before saving. | `ask-first` | `ask_first` |
 | Auto-accept edits | Save display name changes to factories, boards and agents. If any other edit is included, review the entire proposal. | `auto-accept-edits` | `auto_accept_edits` |
-| Auto-apply | Save eligible, validated proposals. Merges, agent-linked metrics and changes that remove or bypass a review gate require approval. | `auto-apply` | `auto_apply` |
+| Auto-apply | Save eligible, validated proposals. Agent removals, merges, agent-linked metrics and changes that remove or bypass a review gate require approval. | `auto-apply` | `auto_apply` |
 
 For example, **Auto-accept edits** can rename a writer to “Story editor”. If the same proposal changes the writer’s instructions or sends work to a new channel, Factory waits for approval before saving either edit. No mode grants shell access, authorizes a provider or enables a trigger.
 
 When a change needs approval, Chat opens a read-only preview of the Factory canvas. Zoom, inspect a node, expand the diagram or switch factories. On a phone use **Show diagram**. Expand **Review details** for the exact operations and press **Approve** to save.
 
-A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and disabled agents awaiting provider setup or local mock agents for simulations, configure [channel reviews](channels.md), rename elements, change connections and add disabled webhooks or schedules. It cannot add a live provider, run work or delete existing elements. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
+A follow-up can revise the draft. New proposals supersede earlier ones in the conversation. The builder can create factories, boards and disabled agents awaiting provider setup or local mock agents for simulations, configure [channel reviews](channels.md), rename elements, change connections and add disabled webhooks or schedules. It can [remove an agent and detach unused channels](agents.md#remove-an-agent) after review. It cannot add a live provider, run work or delete workspace channels. If the workspace changed, Factory can recheck a wholly separate new factory against the latest version. Other stale edits need a new proposal. Review pending tasks before changing which agents consume a board.
 
 To run a new agent with a model after applying a proposal, [choose its provider and review host access](local-agents.md). Chat sign-in alone cannot run it.
 

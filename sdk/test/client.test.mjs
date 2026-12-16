@@ -24,6 +24,17 @@ function fixture(respond) {
   return { client, calls };
 }
 
+test("removal scopes both IDs and only detaches channels when requested", async () => {
+  const result = { removed: "writer", detached: [] };
+  const { client, calls } = fixture(() => result);
+  const studio = client.workspace("studio");
+  assert.deepEqual(await studio.removeAgent("support", "writer"), result);
+  await studio.removeAgent("support", "writer", { detachBoards: true });
+  assert.deepEqual(calls.map(({ body }) => body), [false, true].map((detach_boards) => ({
+    action: "remove_agent", workspace: "studio", factory: "support", agent: "writer", detach_boards,
+  })));
+});
+
 test("uses scoped endpoints, sends stable delivery keys and never resubmits on read", async () => {
   const { client, calls } = fixture((command) =>
     command ? draft : { tasks: [draft] },

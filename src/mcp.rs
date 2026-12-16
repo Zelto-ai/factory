@@ -99,6 +99,9 @@ fn description(name: &str) -> &'static str {
         "grant_agent" => {
             "Authorize a local model for new work. Requires the current agent fingerprint and explicit owner confirmation of permissions including automated triggers."
         }
+        "remove_agent" => {
+            "Remove an agent and its triggers from a specific factory. Set detach_boards to true only when asked to also detach linked channels that no remaining agent in this factory uses. Workspace channels, messages and task history are preserved."
+        }
         "revoke_agent" => "Revoke future local model access for the named workspace agent.",
         "connection" => {
             "Read the local read-only MCP client profile. It contains private host paths."
@@ -263,7 +266,13 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 47);
+    assert_eq!(all.len(), 48);
+    assert!(all.iter().any(|tool| tool.name == "factory_remove_agent"));
+    assert!(
+        !tools(true)
+            .iter()
+            .any(|tool| tool.name == "factory_remove_agent")
+    );
     assert!(all.iter().any(|tool| tool.name == "factory_install_cli"));
     assert!(
         !tools(true)

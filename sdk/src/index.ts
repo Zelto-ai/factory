@@ -1056,6 +1056,21 @@ export class WorkspaceClient {
     return find(factory.agents, agent.id, "agent");
   }
 
+  /** Remove an agent and its triggers. Detaching unused channels keeps their workspace history. */
+  removeAgent(
+    factoryId: string,
+    agentId: string,
+    { detachBoards = false }: { detachBoards?: boolean } = {},
+  ) {
+    return this.#client.command({
+      action: "remove_agent",
+      workspace: this.id,
+      factory: factoryId,
+      agent: agentId,
+      detach_boards: detachBoards,
+    });
+  }
+
   async tasks(board?: string): Promise<Task[]> {
     const { tasks, config } = await this.#client.state();
     find(config.workspaces, this.id, "workspace");

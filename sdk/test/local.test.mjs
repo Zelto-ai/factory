@@ -40,6 +40,31 @@ async function server(t, authenticated = false) {
   return authenticated ? url : new Factory({ baseUrl: url });
 }
 
+test("removing an agent detaches only unused channels from that canvas", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  await ws.createBoard({ id: "shared", name: "Shared" });
+  await ws.createBoard({ id: "reports", name: "Reports" });
+  await ws.createFactory({ id: "sales", name: "Sales" });
+  for (const id of ["analyst", "writer"]) {
+    await ws.createAgent("sales", {
+      id, name: id, provider: "mock", instructions: "Review {{input}}",
+      watches: ["shared"], outputs: id === "analyst" ? ["reports"] : [],
+    });
+  }
+  await assert.rejects(ws.removeAgent("other", "analyst"));
+  assert.deepEqual(await ws.removeAgent("sales", "analyst", { detachBoards: true }), {
+    removed: "analyst", detached: ["reports"],
+  });
+  const { config } = await client.state();
+  const [workspace] = config.workspaces;
+  assert.deepEqual(workspace.boards.map((b) => b.id), ["shared", "reports"]);
+  const [sales] = workspace.factories;
+  assert.deepEqual(sales.agents.map((a) => a.id), ["writer"]);
+  assert.deepEqual(sales.agents[0].watches, ["shared"]);
+  assert.equal(sales.layout?.agentAvatars?.analyst, undefined);
+});
+
 test(
   "compiled SDK operates real Rust workers on an isolated configuration",
   { timeout: 25_000 },

@@ -9,6 +9,7 @@ import {
   position,
   readLayout,
   removeStation,
+  removeAgent,
   stations,
   uniqueId,
   unplaceBoard,
@@ -64,6 +65,21 @@ describe('Factory layout', () => {
     expect(support.agents[0].outputs).toEqual([])
     expect(workspace.boards).toHaveLength(3)
     expect(stations(workspace, other).nodes.has('board:specs')).toBe(true)
+  })
+  test('agent removal keeps auto-placed boards unless requested and preserves other local wires', () => {
+    for (const detach of [true, false]) {
+      const { support, workspace } = scenario()
+      const scribe = support.agents[0]
+      const reviewer = { ...scribe, id: 'reviewer', watches: ['specs'], outputs: [] }
+      support.agents.push(reviewer)
+      const graph = stations(workspace, support)
+      removeAgent(support, scribe, detach, graph)
+      const after = stations(workspace, support)
+      expect(after.nodes.has('board:reports')).toBe(!detach)
+      if (!detach) expect(after.locations['board:reports']).toEqual(graph.locations['board:reports'])
+      expect(after.nodes.has('board:specs')).toBe(true)
+      expect(after.wires).toEqual([{ from: 'board:specs', to: 'agent:reviewer' }])
+    }
   })
   test('placing one shared board freezes auto positions without copying the queue or wires', () => {
     const { support, other, workspace } = scenario()

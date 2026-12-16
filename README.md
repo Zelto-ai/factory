@@ -84,7 +84,7 @@ Open [127.0.0.1:4141](http://127.0.0.1:4141). Create the local owner account and
 
 Drag boards and agents from the sidebar to [place them on the canvas](SPEC.md#canvas-placement). The **+** beside a board adds it to this factory. The **−** removes an unused board from this canvas while keeping its workspace history.
 
-When you create an agent in the editor, Factory suggests a random icon and color. Change either under **Appearance** during creation or later in **Settings**. The lower-right badge on the canvas shows the configured provider, even while the agent is running or paused. [Agent appearance](SPEC.md#agent-appearance) travels with your factory definition.
+New agents open in a modal. The editor, CLI, MCP and SDK choose a random icon and color when you leave the design unspecified. Factory favors less-used characters and avoids repeating a combination until all 56 presets are in use. Change either under **Appearance** during creation or later in **Settings**. The lower-right badge on the canvas shows the configured provider, even while the agent is running or paused. [Agent appearance](SPEC.md#agent-appearance) travels with your factory definition.
 
 Press **⌘K** or **Ctrl+K** for commands. Use **B** for boards, **A** for agents, **N** for notes, **P** for freehand drawing and **F** to fit. Drag a connection from a board to an agent to watch it. Connect an agent to more than one board for independent outputs.
 
@@ -101,6 +101,12 @@ Open **New workspace** to choose a logo and a starter, then create private invit
 ## Start a content factory
 
 Choose **Content** when creating a workspace, or run `factory init --template content` in an empty directory. [Turn notes into a short video script](examples/content/README.md) with separate reviews for the brief and script. Both agents use mock templates until you [authorize a model for an agent](docs/local-agents.md).
+
+## Track numbers on the canvas
+
+Press **M** and click the canvas to place a metric. Choose a counter, KPI, chart or goal. For example, create an “Organic clicks” chart with ID `organic-clicks` and record the latest weekly total. Drag a line between an agent and the metric, or open the widget and select a **Linked agent**. Click the widget or the dashed line to edit the metric in the right sidebar or remove its link. New links default to setting the latest value. Choose **Set the latest value** for a weekly total or **Add to the current value** for new events. Describe what counts, such as “Organic clicks for the last complete week in Search Console.” Save the widget. Factory asks the agent to measure it on future runs and saves reported numbers with the result. An unavailable value shows as **Not reported** in the task and leaves the previous measurement intact. [Learn how to report metrics](docs/agents.md#track-a-workspace-metric).
+
+Use **Insert metric** in agent instructions, a task or a scheduled brief. For example, “Compare this week’s Search Console data with our previous total of {{metrics.organic-clicks}} clicks.” The worker reads the current number at execution time. Removing the widget leaves the metric available for other factories in the workspace.
 
 ## Run headlessly
 
@@ -123,6 +129,8 @@ factory tasks -w studio
 The built-in [starter](examples/support/factory.yaml) keeps both agents on the mock provider and disables incoming triggers. Editing the project at the repository root does not change what `factory init` installs.
 
 Inspect a draft with `factory tasks -w studio TASK_ID`. Approve the revision you saw with `factory approve -w studio TASK_ID --version VERSION`. Run `factory work -w studio` again to process the handoff. Add `--json` to automate the same commands. Use `factory serve` for continuous workers and schedules.
+
+On a failed task, choose **Acknowledge** to clear it from active work. If you choose **Create new task**, submitting the replacement clears the original automatically. Both remain in the task history. From the CLI, use `factory acknowledge -w studio TASK_ID --version VERSION` or [submit a replacement](docs/agents.md#handle-a-failed-task).
 
 Open **Activity** to search workspace tasks and review a handoff. Use **Doctor** to [diagnose a stalled workflow](docs/runtime.md#check-a-workspace). Owners and workspace admins can open **Settings** on the left to update the workspace name and logo or manage members.
 

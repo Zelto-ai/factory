@@ -1,3 +1,4 @@
+import { MetricCard } from './CanvasMetrics'
 import { Artifacts, taskArtifacts, reportTitle } from './Artifacts'
 import { agentProviderIcon, isLocal, localProviders } from './providers'
 import { readAvatar } from './avatars'
@@ -6,7 +7,7 @@ import { ImageNode } from './CanvasImage'
 import { useViewer } from './Auth'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { ArrowUpRight, Clock3, Hash, Inbox, Pause, Play, Plus, ShieldCheck, Webhook } from 'lucide-react'
-import type { Agent, Board, Task, Trigger } from './api'
+import type { Agent, Board, Task, Trigger, Workspace } from './api'
 import { displayStatus, statusText } from './api'
 import { useEditor, type TriggerOwner } from './editor'
 import { peers, type Annotation, type Station } from './graph'
@@ -17,6 +18,7 @@ export const sides = [Position.Top, Position.Right, Position.Bottom, Position.Le
 export function stationName(station: Station) {
   if (station.type === 'agent') return station.agent.name
   if (station.type === 'board') return station.board.name
+  if (station.annotation.type === 'metric') return station.annotation.label
   if (station.annotation.type === 'image') return station.annotation.alt || 'Image'
   if (station.annotation.type === 'pen') return 'Drawing'
   return station.annotation.text
@@ -34,19 +36,21 @@ export function taskTitle(task: Task) {
   return prefix ? prefix.trimEnd() + '…' : title
 }
 export function needsAttention(task: Task) {
-  return task.status === 'review' || task.status === 'answer' || task.status === 'failed'
+  return (
+    task.status === 'review' || task.status === 'answer' || (task.status === 'failed' && !task.acknowledged)
+  )
+}
+
+export function isActiveTask(task: Task, workspace: Workspace) {
+  return needsAttention(task) || task.status === 'running' || displayStatus(task, workspace) === 'queued'
 }
 
 function BoardCard({ board }: { board: Board }) {
   const { workspace, factory, tasks, panel, open, switchFactory } = useEditor()
   const viewer = useViewer(workspace.id)
   const shared = peers(workspace, board.id, factory.id)
-  const queue = tasks.filter((t) => t.board === board.id)
-  const active = queue.filter(
-    (t) => !['completed', 'rejected', 'delivered'].includes(displayStatus(t, workspace)),
-  )
-  const reviews = active.filter(needsAttention)
-  const preview = reviews[0] || active[0] || queue[0]
+  const active = tasks.filter((t) => t.board === board.id && isActiveTask(t, workspace))
+  const preview = active.find(needsAttention) ?? active[0]
   const title = preview && taskTitle(preview)
   const status = preview && displayStatus(preview, workspace)
   return (
@@ -81,7 +85,7 @@ function BoardCard({ board }: { board: Board }) {
           <div className="queue-stats">
             <span className={'status ' + status}>{statusText[status]}</span>
             <Artifacts items={taskArtifacts(preview)} compact />
-            {status !== 'delivered' && <span>{active.length} active</span>}
+            <span>{active.length} active</span>
           </div>
           <button
             type="button"
@@ -98,7 +102,7 @@ function BoardCard({ board }: { board: Board }) {
         </>
       ) : (
         <div className="quiet">
-          <Inbox /> No tasks yet
+          <Inbox /> No active tasks
         </div>
       )}
       {shared.length > 0 && (
@@ -200,7 +204,7 @@ function AgentDisc({ agent }: { agent: Agent }) {
       : isLocal(agent.provider)
         ? localProviders[agent.provider]
         : agent.provider
-  const work = tasks.filter((t) => t.agent === agent.id)
+  const work = tasks.filter((t) => t.agent === agent.id && !t.acknowledged)
   // An older failure stays in Runs after a later attempt succeeds.
   const attention =
     work.find((t) => t.status === 'answer' || t.status === 'review') ??
@@ -281,6 +285,13 @@ function AgentDisc({ agent }: { agent: Agent }) {
 }
 
 function AnnotationNode({ item }: { item: Annotation }) {
+  if (item.type === 'metric')
+    return (
+      <>
+        <Handles />
+        <MetricCard item={item} />
+      </>
+    )
   if (item.type === 'image') return <ImageNode item={item} />
   if (item.type === 'pen') {
     const width = Math.max(...item.points.map((p) => p[0])) + 6

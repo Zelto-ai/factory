@@ -84,6 +84,44 @@ export interface CanvasCommentPosition {
 export type CanvasCommentInput = Pick<CanvasComment, "text"> &
   Partial<Pick<CanvasComment, "id" | "x" | "y" | "target" | "author">>;
 
+export interface Metric {
+  id: string;
+  value: number;
+  /** Unix seconds of the latest measurement. */
+  updated: number;
+  previous?: number;
+  /** Up to 100 measurements, oldest first. */
+  history: { value: number; at: number }[];
+}
+
+/** A key identifies one observation across all metrics in this workspace. */
+export type MetricRequest =
+  | { operation: "list" }
+  | { operation: "record"; id: string; value: number; key: string; createOnly?: boolean }
+  | { operation: "increment"; id: string; value?: number; key: string };
+
+export type CanvasMetricInput = {
+  metric: string;
+  label: string;
+  x: number;
+  y: number;
+} & (
+  | { agentId?: never; operation?: never; guidance?: never }
+  | {
+      /** Agent from the same factory that should report this measurement. */
+      agentId: string;
+      /** Defaults to record, which sets the absolute value. */
+      operation?: "record" | "increment";
+      /** What to measure, up to 500 characters. */
+      guidance?: string;
+    }
+) & (
+  | { display: "counter" | "kpi" | "chart" }
+  | { display: "goal"; target: number }
+);
+
+export type CanvasMetric = CanvasMetricInput & { type: "metric"; id: string };
+
 export interface CanvasImage {
   id: string;
   src: `data:image/${"png" | "jpeg" | "webp"};base64,${string}`;
@@ -163,14 +201,22 @@ export interface Artifact {
 export type ArtifactInput = Pick<Artifact, "url"> & Partial<Omit<Artifact, "url">>;
 export interface AgentReport {
   summary: string;
-  artifacts: ArtifactInput[];
-}
-export interface RoutedReport {
-  summary: string;
   artifacts?: ArtifactInput[];
+  /** Only measured values for linked metric IDs. Omit missing observations. */
+  metrics?: Record<string, number>;
+}
+export interface RoutedReport extends AgentReport {
   tasks: { board: string; text: string; artifacts?: ArtifactInput[] }[];
 }
 export interface Task {
+  /** Failed task removed from active work, retained in history. */
+  acknowledged?: boolean;
+  /** Failed task this new submission replaced in the same workspace. */
+  replaces?: string;
+  /** Recording instructions captured for the run, keyed by workspace metric ID. */
+  metric_links?: Record<string, { operation: "record" | "increment"; guidance: string }>;
+  /** Reported absolute values or increments, keyed by workspace metric ID. */
+  measurements?: Record<string, number>;
   artifacts?: Artifact[];
   input_artifacts?: Artifact[];
   /** Workspace user ID handling this pending channel task. */
@@ -538,6 +584,7 @@ export type Command =
   | {action:"board_sync";request:BoardRequest}
   | { action: "update"; request: UpdateRequest }
   | ({ action: "messages"; workspace: string; board: string } & MessageQuery)
+  | { action: "metrics"; workspace: string; request: MetricRequest }
   | { action: "discussion"; workspace: string; request: DiscussionRequest }
   | { action: "channels"; workspace: string }
   | { action: "reviews"; workspace: string; user?: string }
@@ -564,6 +611,7 @@ export type Command =
       board: string;
       input: string;
       key?: string;
+      source?: Pick<Revision, "id" | "version">;
     }
   | {
       action: "run";
@@ -571,11 +619,12 @@ export type Command =
       agent: string;
       input: string;
       key?: string;
+      source?: Pick<Revision, "id" | "version">;
     }
   | ({ workspace: string; task: string; version: number } & (
       | { action: "pick" | "release" }
       | { action: "assign"; user: string }
-      | { action: "approve" | "reject" | "retry"; text?: string }
+      | { action: "approve" | "reject" | "retry" | "acknowledge"; text?: string }
       | { action: "changes" | "answer" | "send_back"; text: string }
     ));
 
@@ -603,6 +652,7 @@ interface Results {
   doctor: WorkspaceReport;
   template: { workspace: Workspace };
   messages: MessagePage;
+  metrics: { metrics: Metric[] };
   discussion: DiscussionResult;
   channels: Channels;
   reviews: ReviewInbox;

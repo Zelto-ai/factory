@@ -112,7 +112,7 @@ export function useFactory() {
   ) {
     if (!base) return
     return execute(async () => {
-      await request({ action: 'save', base, config })
+      const saved = await request<{ config: Config }>({ action: 'save', base, config })
       if (operation === 'undo') {
         future.current.push(base)
         past.current.pop()
@@ -121,7 +121,7 @@ export function useFactory() {
         if (operation === 'redo') future.current.pop()
         else future.current = []
       }
-      expected.current = fingerprint(config)
+      expected.current = fingerprint(saved.config)
       return true
     })
   }

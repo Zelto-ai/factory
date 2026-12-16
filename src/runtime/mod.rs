@@ -2,7 +2,9 @@
 //! claim, never a database lock, while it waits for an external process.
 pub(crate) mod artifacts;
 pub use artifacts::Artifact;
+mod measurements;
 mod routing;
+pub use measurements::MetricLink;
 mod sqlite;
 pub use routing::Delivery;
 
@@ -11,11 +13,19 @@ use crate::{
     model::{Agent, Config, Workspace},
 };
 use serde::{Deserialize, Serialize};
+
 use std::{collections::BTreeSet, path::Path, sync::Arc, time::SystemTime};
 
 pub use crate::model::render as simulate;
 pub use sqlite::SqliteBoard;
 type Result<T> = std::result::Result<T, String>;
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskSource {
+    pub id: String,
+    pub version: u64,
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,6 +61,10 @@ pub struct Task {
     /// Explicitly submitted revision, separate from automatic board handoffs.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub revision_of: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub replaces: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acknowledged: bool,
     pub input: String,
     pub output: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -61,6 +75,10 @@ pub struct Task {
     pub deliveries: Vec<Delivery>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub destinations: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub metric_links: std::collections::BTreeMap<String, MetricLink>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub measurements: std::collections::BTreeMap<String, f64>,
     pub feedback: String,
     pub error: String,
     pub status: Status,
@@ -101,7 +119,7 @@ pub trait BoardProvider: Send + Sync {
             match task.status {
                 Status::Review => summary.review += 1,
                 Status::Answer => summary.answer += 1,
-                Status::Failed => summary.failed += 1,
+                Status::Failed if !task.acknowledged => summary.failed += 1,
                 _ => {}
             }
         }
@@ -109,6 +127,10 @@ pub trait BoardProvider: Send + Sync {
     }
 
     fn submit(&self, task: Task, key: Option<&str>) -> Result<Task>;
+    /// Atomically acknowledge a failed source and submit its replacement.
+    fn replace(&self, _source: &TaskSource, _task: Task, _key: Option<&str>) -> Result<Task> {
+        Err("This board provider does not support atomic task replacement.".into())
+    }
     fn tasks(&self) -> Result<Vec<Task>>;
     fn task(&self, workspace: &str, id: &str) -> Result<Task>;
     fn paused(&self) -> Result<Vec<String>>;
@@ -180,6 +202,12 @@ impl Task {
         self.agent = agent.id.clone();
         self.factory = factory.into();
         self.snapshot = Some(agent.clone());
+        self.metric_links = ws
+            .factories
+            .iter()
+            .find(|f| f.id == factory)
+            .map(|f| f.metric_links(&agent.id))
+            .unwrap_or_default();
         if agent.agent_routing {
             self.destinations = ws
                 .boards
@@ -244,6 +272,7 @@ impl Task {
         } else {
             Status::Completed
         };
+        let (output, measurements) = self.split_measurements(output)?;
         if self.worker()?.agent_routing {
             let plan = routing::parse(&output, self.worker()?)?;
             self.output = plan.summary;
@@ -252,6 +281,7 @@ impl Task {
         } else {
             (self.output, self.artifacts) = artifacts::broadcast(output)?;
         }
+        self.measurements = measurements;
         self.transition(status, self.output.clone());
         Ok(())
     }
@@ -293,7 +323,12 @@ impl Task {
                 self.feedback = text.into();
                 self.transition(Status::Queued, text);
             }
+            (Status::Failed, "acknowledge") if !self.acknowledged => {
+                self.acknowledged = true;
+                self.transition(Status::Failed, "Failure acknowledged");
+            }
             (Status::Failed, "retry") => {
+                self.acknowledged = false;
                 self.error.clear();
                 self.transition(Status::Queued, "Retry requested");
             }
@@ -400,15 +435,48 @@ impl Runtime {
         input: &str,
         key: Option<&str>,
     ) -> Result<Task> {
+        self.enqueue_from(ws, board, input, key, None)
+    }
+
+    pub fn enqueue_from(
+        &self,
+        ws: &Workspace,
+        board: &str,
+        input: &str,
+        key: Option<&str>,
+        source: Option<&TaskSource>,
+    ) -> Result<Task> {
         check_text(input)?;
         let destination = ws.board(board)?;
         let task = Task::new(&ws.id, input).arrive(board, destination.review, "Board submission");
-        self.boards.submit(task, key)
+        self.submit_from(task, key, source)
+    }
+
+    fn submit_from(
+        &self,
+        task: Task,
+        key: Option<&str>,
+        source: Option<&TaskSource>,
+    ) -> Result<Task> {
+        match source {
+            Some(source) => self.boards.replace(source, task, key),
+            None => self.boards.submit(task, key),
+        }
     }
 
     pub fn run(&self, ws: &Workspace, agent: &str, input: &str, key: Option<&str>) -> Result<Task> {
-        self.boards
-            .submit(Self::direct(ws, agent, input, "Direct run")?, key)
+        self.run_from(ws, agent, input, key, None)
+    }
+
+    pub fn run_from(
+        &self,
+        ws: &Workspace,
+        agent: &str,
+        input: &str,
+        key: Option<&str>,
+        source: Option<&TaskSource>,
+    ) -> Result<Task> {
+        self.submit_from(Self::direct(ws, agent, input, "Direct run")?, key, source)
     }
 
     /// The caller verifies the signed delivery or computes the due schedule
@@ -636,7 +704,9 @@ async fn execute(
     previous: Option<&Task>,
 ) -> Result<String> {
     let worker = task.worker()?;
-    let mut input = task.input.clone();
+    let (resolved, original_input) =
+        crate::service::metric_prompt::resolve(project, &task.workspace, worker, &task.input)?;
+    let mut input = original_input.clone();
     if !task.input_artifacts.is_empty() {
         let extra: Vec<_> = task
             .input_artifacts
@@ -657,12 +727,25 @@ async fn execute(
         input.push_str(&task.feedback);
     }
     if worker.provider == "mock" {
-        return simulate(worker, &input);
+        return simulate(&resolved, &input);
     }
     if worker.provider == "t3-connect" {
         let path = project.ok_or("Open a Factory project to use T3.")?;
-        return crate::service::t3::execute(path, task, worker, &input, previous).await;
+        return crate::service::t3::execute(
+            path,
+            task,
+            worker,
+            &resolved.instructions,
+            if previous.is_some() {
+                &original_input
+            } else {
+                &input
+            },
+            previous,
+        )
+        .await;
     }
+    let worker = &resolved;
     if crate::service::grants::is_local(&worker.provider) {
         let instructions = format!("{}{}", worker.instructions, task.routing_prompt());
         let path = project

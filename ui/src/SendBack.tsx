@@ -8,7 +8,7 @@ import { useEditor } from './editor'
 import { isLocal } from './providers'
 import { LocalModel } from './LocalModel'
 import { runtimeModes, useT3Agent } from './T3Agent'
-import { statusText, type Agent } from './api'
+import { displayStatus, statusText, type Agent } from './api'
 
 function Target({ agent }: { agent: Agent }) {
   const { target } = useT3Agent(agent, true)
@@ -69,7 +69,7 @@ export function SendBack({ run, failed }: { run: Task; failed?: Task }) {
       {revisions.map((t) => (
         <button key={t.id} className="handoff" onClick={() => show(t)}>
           <span>
-            Revision · {statusText[t.status]}
+            Revision · {statusText[displayStatus(t, workspace)]}
             <small>{t.feedback}</small>
           </span>
           <ArrowUpRight />

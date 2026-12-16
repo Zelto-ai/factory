@@ -68,3 +68,17 @@
 .room-card.delivered {
   border-left-color: var(--mint);
 }
+.artifact-link .open-pr {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.report-reference {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.report-reference:hover {
+  color: var(--ink);
+}

@@ -13,8 +13,22 @@ export type CanvasComment = Point & {
   resolved: boolean
 }
 
+export type MetricWidget = Point & {
+  type: 'metric'
+  id: string
+  metric: string
+  label: string
+  display: 'counter' | 'kpi' | 'chart' | 'goal'
+  target?: number
+  agentId?: string
+  operation?: 'record' | 'increment'
+  guidance?: string
+}
 export type Annotation = Point & { id: string } & (
-    CanvasImage | { type: 'pen'; points: [number, number][] } | { type: 'note' | 'text'; text: string }
+    | CanvasImage
+    | MetricWidget
+    | { type: 'pen'; points: [number, number][] }
+    | { type: 'note' | 'text'; text: string }
   )
 export type Layout = {
   agentAvatars?: Record<string, unknown>
@@ -98,6 +112,23 @@ export function readComments(factory: Factory) {
 
 function annotation(a: unknown): a is Annotation {
   if (!point(a) || !('id' in a) || typeof a.id !== 'string' || !('type' in a)) return false
+  if (a.type === 'metric') {
+    const item = a as Partial<MetricWidget>
+    return (
+      !!a.id &&
+      typeof item.metric === 'string' &&
+      /^[a-z0-9_-]{1,96}$/.test(item.metric) &&
+      typeof item.label === 'string' &&
+      !!item.label.trim() &&
+      (item.agentId === undefined ||
+        (typeof item.agentId === 'string' && /^[a-z0-9_-]{1,96}$/.test(item.agentId))) &&
+      (item.operation === undefined || item.operation === 'record' || item.operation === 'increment') &&
+      (item.guidance === undefined || typeof item.guidance === 'string') &&
+      typeof item.display === 'string' &&
+      ['counter', 'kpi', 'chart', 'goal'].includes(item.display) &&
+      (item.display !== 'goal' || (Number.isFinite(item.target) && item.target! > 0))
+    )
+  }
   if (a.type === 'image') return validImage(a)
   if (a.type === 'pen')
     return (
@@ -140,6 +171,8 @@ export function stations(workspace: Workspace, factory: Factory) {
   for (const key of nodes.keys()) locations[key] = positions[key] ?? auto[key]
   for (const a of annotations) {
     const key = annotationKey(a.id)
+    if (a.type === 'metric' && a.agentId && nodes.has(agentKey(a.agentId)))
+      wires.push({ from: agentKey(a.agentId), to: key })
     nodes.set(key, { type: 'annotation', annotation: a })
     locations[key] = { x: a.x, y: a.y }
   }
@@ -236,6 +269,23 @@ export function unplaceBoard(factory: Factory, id: string, graph: ReturnType<typ
 }
 
 export function editWire(factory: Factory, { from, to }: Wire, connect: boolean) {
+  if (from.startsWith('annotation:') || to.startsWith('annotation:')) {
+    const [source, target] = from.startsWith('annotation:') ? [to, from] : [from, to]
+    const agent = factory.agents.find((a) => agentKey(a.id) === source)
+    const { annotations } = readLayout(factory)
+    const item = annotations.find((a) => annotationKey(a.id) === target)
+    if (!agent || item?.type !== 'metric') return
+    if (!connect) {
+      if (item.agentId === agent.id) unlinkMetric(item)
+      return
+    }
+    if (item.agentId) throw Error('Open this metric to change its linked agent.')
+    if (annotations.some((a) => a.type === 'metric' && a.metric === item.metric && a.agentId === agent.id))
+      throw Error('This agent already reports that metric on another widget.')
+    item.agentId = agent.id
+    item.operation = 'record'
+    return
+  }
   const watching = from.startsWith('board:')
   const agent = factory.agents.find((a) => agentKey(a.id) === (watching ? to : from))
   const field = watching ? 'watches' : 'outputs'
@@ -247,9 +297,19 @@ export function editWire(factory: Factory, { from, to }: Wire, connect: boolean)
   agent[field] = [...next]
 }
 
+export function unlinkMetric(item: MetricWidget) {
+  delete item.agentId
+  delete item.operation
+  delete item.guidance
+}
+
 export function removeStation(factory: Factory, key: string) {
   if (key.startsWith('agent:')) {
     factory.agents = factory.agents.filter((a) => agentKey(a.id) !== key)
+    // Prevent a future agent with the same ID from inheriting measurement duties.
+    for (const item of readLayout(factory).annotations) {
+      if (item.type === 'metric' && item.agentId && agentKey(item.agentId) === key) unlinkMetric(item)
+    }
     const avatars = factory.layout?.agentAvatars
     if (avatars && typeof avatars === 'object' && !Array.isArray(avatars))
       delete avatars[key.slice('agent:'.length)]

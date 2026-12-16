@@ -1,0 +1,66 @@
+.metric-input {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.metric-input .metric-insert {
+  justify-self: start;
+  padding: 3px 0;
+  font-size: 12px;
+  gap: 5px;
+}
+.metric-options {
+  display: grid;
+  padding: 8px;
+  gap: 3px;
+  max-height: 190px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.metric-options small {
+  padding: 4px;
+}
+.metric-options button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 7px 5px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.metric-options button:hover {
+  background: #ffffff10;
+}
+.metric-options strong {
+  font-variant-numeric: tabular-nums;
+  color: #80edcd;
+}
+.run-measurements {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.run-measurements > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.run-measurements strong {
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+}
+.run-measurements > div > small {
+  flex-shrink: 0;
+}
+.run-measurements span small {
+  display: block;
+  margin-top: 4px;
+}

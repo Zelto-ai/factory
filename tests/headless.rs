@@ -29,6 +29,65 @@ fn save_rejects_lost_updates_and_preserves_layout() {
     assert_eq!(app.state().unwrap()["config"], next);
 }
 
+#[test]
+fn save_assigns_new_agents_distinct_avatars_once() {
+    let (_dir, app) = sandbox();
+    let base = app.state().unwrap()["config"].clone();
+    let mut next = base.clone();
+    let factory = &mut next["workspaces"][0]["factories"][0];
+    let agents = factory["agents"].as_array_mut().unwrap();
+    for n in 0..56 {
+        agents.push(json!({"id":format!("new-{n}"), "name":"New agent"}));
+    }
+    agents.push(json!({"id":"custom", "name":"Custom"}));
+    let custom = json!({"icon":"scout", "color":"#FFA6D8", "extra":true});
+    factory["layout"]["agentAvatars"] = json!({"custom":custom,"new-0":{"future":123}});
+    let saved =
+        dispatch(&app, json!({"action":"save","base":base,"config":next})).unwrap()["config"]
+            .clone();
+    let map = &saved["workspaces"][0]["factories"][0]["layout"]["agentAvatars"];
+    assert!(map.get("writer").is_none());
+    assert_eq!(map["custom"], custom);
+    assert_eq!(map["new-0"]["future"], 123);
+    let mut faces = std::collections::HashSet::from(["gable", "scout"]);
+    let mut designs = std::collections::HashSet::from([("gable", "#86f8cf"), ("scout", "#ffa6d8")]);
+    for n in 0..56 {
+        let item = &map[format!("new-{n}")];
+        let icon = item["icon"].as_str().unwrap();
+        if n < 6 {
+            assert!(faces.insert(icon));
+        }
+        assert_eq!(
+            designs.insert((icon, item["color"].as_str().unwrap())),
+            n < 54
+        );
+    }
+    assert_eq!(app.state().unwrap()["config"], saved);
+    assert_eq!(
+        dispatch(&app, json!({"action":"save","base":saved,"config":saved})).unwrap()["config"],
+        saved
+    );
+}
+
+#[test]
+fn new_avatars_are_scoped_to_the_workspace_and_preserve_opaque_layouts() {
+    let (_dir, app) = sandbox();
+    let base = app.state().unwrap()["config"].clone();
+    let mut next = base.clone();
+    let mut workspace = base["workspaces"][0].clone();
+    workspace["id"] = json!("new");
+    workspace["factories"][0]["layout"] = Value::Null;
+    let opaque = json!({"agentAvatars":["future"]});
+    workspace["factories"][1]["layout"] = opaque.clone();
+    next["workspaces"].as_array_mut().unwrap().push(workspace);
+    let saved = dispatch(&app, json!({"action":"save","base":base,"config":next})).unwrap();
+    let rows = &saved["config"]["workspaces"];
+    assert_eq!(rows[0], base["workspaces"][0]);
+    let created = rows.as_array().unwrap().last().unwrap();
+    assert!(created["factories"][0]["layout"]["agentAvatars"]["writer"]["icon"].is_string());
+    assert_eq!(created["factories"][1]["layout"], opaque);
+}
+
 #[tokio::test]
 async fn approval_across_restarts_and_stale_decisions() {
     let (dir, app) = sandbox();

@@ -265,8 +265,18 @@ header {
 .workspace > button,
 .factory-title {
   padding: 0 6px;
-  max-width: 220px;
   font-size: 13px;
+}
+.factory-title {
+  min-width: 0;
+  justify-content: flex-start;
+}
+.factory-title-input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  font-size: 13px;
+  padding-inline: 6px;
 }
 .workspace > button {
   max-width: min(210px, 20vw);
@@ -820,6 +830,9 @@ button.search {
 .status.delivered,
 .live {
   color: var(--mint);
+}
+.status.acknowledged {
+  color: var(--soft);
 }
 .status.failed,
 .status.rejected {
@@ -1776,6 +1789,9 @@ pre {
   .workspace .initial {
     display: grid;
   }
+  header:has(.factory-title-input) > :is(.workspace, .brand, .header-end, .icon) {
+    display: none;
+  }
   .factory-title {
     font-size: 12px;
     flex: 1;
@@ -1950,7 +1966,7 @@ pre {
 .connect-agent .panel-body details[open] > * + * {
   margin-top: 10px;
 }
-.connect-agent {
+:is(.connect-agent, .new-agent-dialog) {
   margin: auto;
   padding: 0;
   width: min(610px, 94vw);
@@ -1962,19 +1978,26 @@ pre {
   box-shadow: var(--shadow);
   overflow: hidden;
 }
-.connect-agent[open] {
+:is(.connect-agent, .new-agent-dialog)[open] {
   display: flex;
   flex-direction: column;
 }
-.connect-agent::backdrop {
+:is(.connect-agent, .new-agent-dialog)::backdrop {
   background: #040f24ad;
   backdrop-filter: blur(4px);
 }
-.connect-agent .inspector-head {
+:is(.connect-agent, .new-agent-dialog) .inspector-head {
   padding: 16px 22px;
 }
-.connect-agent .inspector-head h2 {
+:is(.connect-agent, .new-agent-dialog) .inspector-head h2 {
   font-size: 17px;
+}
+.new-agent-dialog {
+  width: min(452px, 94vw);
+}
+.new-agent-dialog .inspector-head .agent-icon {
+  width: 26px;
+  height: 26px;
 }
 .agent-clients {
   display: grid;

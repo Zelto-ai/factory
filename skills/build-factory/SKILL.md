@@ -15,6 +15,16 @@ Read the current definition and inspect `factory plan --json` and `factory schem
 4. If disconnected, show the owner **Settings → T3 Code** in that workspace. Keep agents disabled until connected. Never copy credentials across workspaces. If another provider is requested, inspect `factory -w WORKSPACE chat providers --json` and the host configuration.
 5. Inventory schedules, quotas, tool restrictions, idempotency, review gates and side effects. Keep deterministic checks in the existing project code. Explain any missing capability and obtain agreement before introducing a custom session, changing host startup or replacing those controls. Test the new path in isolation before cutting over. Avoid duplicate schedulers.
 
+## Track metrics
+
+Use `factory_metrics` with `{"workspace":"studio","request":{"operation":"list"}}` or `factory -w studio metrics list --json`, replacing studio with the intended workspace. Insert `{{metrics.organic-clicks}}` in instructions or task input for the current value. Verify the ID exists before running. A missing metric stops the run.
+
+With write access, use `record` for absolute readings and `increment` for deltas. An example request is `{"operation":"record","id":"organic-clicks","value":102,"key":"search-console:organic-clicks:2026-W50"}`. Use a unique key per observation and reuse it across retries. Record real measurements only. For a canvas widget, append `{"type":"metric","id":"traffic","metric":"organic-clicks","label":"Organic clicks","display":"chart","x":250,"y":-180}` to the chosen factory’s `layout.annotations` and preserve other entries. Use counter, kpi, chart, or goal with a positive target.
+
+When an agent should report a measurement on each run, link the widget with `"agentId":"analyst","operation":"record","guidance":"Report Search Console clicks for the last complete week."`. Pick an actual agent in the same factory and use at most one link per agent and metric. Choose `record` for totals or `increment` for deltas. Keep guidance within 500 characters. Validate and save against the original config. Unlink by removing all three fields.
+
+For linked measurements return `{"summary":"102 clicks last week.","metrics":{"organic-clicks":102}}` with the normal `tasks` array if using selective routing. Return only linked metric IDs. Report numeric zero for a true zero and omit unavailable readings. Factory applies the result, so skip duplicate direct writes for that observation.
+
 ## Clone an agent
 
 Use **Clone agent** in the inspector or SDK `client.workspace(id).cloneAgent(factoryId, agentId, {id, name, x, y})`. To move an existing agent, drag it from the sidebar or update its position.

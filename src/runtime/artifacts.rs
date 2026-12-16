@@ -89,6 +89,10 @@ pub(super) fn collect(mut items: Vec<Artifact>, text: &str) -> Result<Vec<Artifa
             return Err("Use a single-line artifact title up to 240 bytes.".into());
         }
         let detected = identify(&url);
+        // Providers sometimes attach PRs as generic documents. Trust the verified URL.
+        if detected == Some("pull_request") && matches!(item.kind.as_str(), "document" | "link") {
+            item.kind = "pull_request".into();
+        }
         if item.kind.is_empty() {
             item.kind = detected.unwrap_or("link").into()
         }

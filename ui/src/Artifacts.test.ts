@@ -60,3 +60,15 @@ test('link shortening matches full URLs and never processes a title as another l
   const body = [pr.url, next.url, item.url].join(', ') + '.'
   expect(reportTitle(body, [item, pr, next])).toBe('team/web.app#33, team/web.app#334, ' + pr.url + '.')
 })
+
+test('a GitHub PR sent as a document keeps its real destination on older tasks', () => {
+  const doc: Artifact = {
+    kind: 'document',
+    title: 'PR #34: approved SEO proposals',
+    url: 'https://github.com/acme/example.com/pull/34',
+  }
+  expect(artifactViews([doc])).toMatchObject([{ kind: 'pull_request', short: '#34', url: doc.url }])
+  expect(artifactViews([{ ...doc, url: 'https://github.com.example.com/acme/docs/pull/34' }])[0].kind).toBe(
+    'document',
+  )
+})

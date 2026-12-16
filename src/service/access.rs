@@ -182,8 +182,9 @@ impl Service {
         }
         // save compares the complete snapshot again inside the file lock,
         // including hidden workspaces that may have changed since this read.
-        self.save(current, merged)?;
-        Ok(json!({"config":config}))
+        let mut saved = self.save(current, merged)?;
+        Self::filter_state(user, &mut saved);
+        Ok(saved)
     }
 
     pub(super) fn decide(
@@ -247,6 +248,7 @@ impl Service {
             Reject(d) => return self.decide(Some(user), "reject", d),
             Changes(d) => return self.decide(Some(user), "changes", d),
             Answer(d) => return self.decide(Some(user), "answer", d),
+            Acknowledge(d) => return self.decide(Some(user), "acknowledge", d),
             Retry(d) => return self.decide(Some(user), "retry", d),
             Reviews {
                 workspace,
@@ -302,6 +304,17 @@ impl Service {
             }
             Save { base, config } => return self.save_visible(user, base, config),
             Schema | Template { .. } | Validate { .. } | Preview { .. } => {}
+            Metrics {
+                ref workspace,
+                ref request,
+            } => {
+                let access = if matches!(request, super::metrics::MetricRequest::List) {
+                    Access::Viewer
+                } else {
+                    Access::Editor
+                };
+                require(user, workspace, access)?
+            }
             Doctor { ref workspace } | Simulate { ref workspace, .. } => {
                 require(user, workspace, Access::Viewer)?
             }

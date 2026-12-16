@@ -2,6 +2,7 @@
 mod access;
 pub mod agent_connection;
 pub mod agent_install;
+mod avatars;
 pub mod board_sync;
 pub mod chat;
 mod chat_plan;
@@ -12,12 +13,15 @@ mod doctor;
 pub mod grants;
 pub mod listener;
 pub mod listener_ipc;
+pub mod metric_prompt;
+pub mod metrics;
 mod reviews;
 pub mod t3;
 pub mod update;
+pub use crate::runtime::TaskSource;
 use crate::{
     engine::Sessions,
-    model::{Config, MAX_BYTES, Workspace, render},
+    model::{Config, MAX_BYTES, Workspace},
     runtime::Runtime,
     session, triggers,
 };
@@ -79,6 +83,10 @@ pub enum Action {
         picture: Option<String>,
         /// Fail if the authenticated account changed since opening the editor.
         expected_account: Option<String>,
+    },
+    Metrics {
+        workspace: String,
+        request: metrics::MetricRequest,
     },
     Channels {
         workspace: String,
@@ -215,12 +223,14 @@ pub enum Action {
         board: String,
         input: String,
         key: Option<String>,
+        source: Option<TaskSource>,
     },
     Run {
         workspace: String,
         agent: String,
         input: String,
         key: Option<String>,
+        source: Option<TaskSource>,
     },
     Simulate {
         workspace: String,
@@ -240,6 +250,7 @@ pub enum Action {
     Approve(Decision),
     Reject(Decision),
     Retry(Decision),
+    Acknowledge(Decision),
     SendBack(Decision),
     Changes(Decision),
     Answer(Decision),
@@ -366,10 +377,11 @@ impl Service {
     fn save_checked(
         &self,
         base: Config,
-        config: Config,
+        mut config: Config,
         proposal: Option<&str>,
     ) -> Result<Value, String> {
         config.validate()?;
+        avatars::assign_new(&base, &mut config);
         let data = serde_yaml_ng::to_string(&config).map_err(err)?;
         if data.len() > MAX_BYTES {
             return Err("Factory definition exceeds 4 MiB.".into());
@@ -526,6 +538,10 @@ impl Service {
                 auth.profile(&id, picture.as_deref(), expected_account.as_deref())
             }
             Messages { .. } | Discussion { .. } => self.discussion(None, action),
+            Metrics { workspace, request } => {
+                self.config()?.workspace(&workspace)?;
+                metrics::execute(&self.path, &workspace, request)
+            }
             Channels { workspace } => self.channels(None, &workspace),
             Pick { .. } | Release { .. } | Assign { .. } => self.assign_channel(None, action),
             Reviews {
@@ -636,21 +652,23 @@ impl Service {
                 agent,
                 input,
             } => Ok(
-                json!({"output":render(self.config()?.workspace(&workspace)?.agent(&agent)?,&input)?}),
+                json!({"output":metric_prompt::simulate(&self.path, &workspace, self.config()?.workspace(&workspace)?.agent(&agent)?,&input)?}),
             ),
             Enqueue {
                 workspace,
                 board,
                 input,
                 key,
+                source,
             } => {
                 let cfg = self.config()?;
                 let key = request_key("board", &board, key)?;
-                Ok(json!(self.runtime.enqueue(
+                Ok(json!(self.runtime.enqueue_from(
                     cfg.workspace(&workspace)?,
                     &board,
                     &input,
-                    key.as_deref()
+                    key.as_deref(),
+                    source.as_ref()
                 )?))
             }
             Run {
@@ -658,14 +676,16 @@ impl Service {
                 agent,
                 input,
                 key,
+                source,
             } => {
                 let cfg = self.config()?;
                 let key = request_key("agent", &agent, key)?;
-                Ok(json!(self.runtime.run(
+                Ok(json!(self.runtime.run_from(
                     cfg.workspace(&workspace)?,
                     &agent,
                     &input,
-                    key.as_deref()
+                    key.as_deref(),
+                    source.as_ref()
                 )?))
             }
             Pause { workspace } => self.pause(&workspace, true),
@@ -680,6 +700,7 @@ impl Service {
                 d.version,
                 &d.text
             )?)),
+            Acknowledge(d) => self.decide(None, "acknowledge", d),
             Retry(d) => self.decide(None, "retry", d),
         }
     }

@@ -1,5 +1,6 @@
 //! Compile an assistant reply into a reviewable, workspace-local proposal.
 //! The reply never supplies a complete definition or an executable action.
+use super::avatars::assign_avatar;
 use crate::model::{Agent, Board, Config, Destination, Factory, Trigger, Workspace};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -338,64 +339,6 @@ fn attach_trigger(
     }
     triggers.push(trigger);
     Ok(summary)
-}
-
-// Same order as the editor and SDK. Hash only stable IDs so reconstructing
-// the same proposal always yields the exact layout that was previewed.
-const FACES: [&str; 8] = [
-    "gable", "shift", "ridge", "pip", "forge", "bud", "scout", "tuck",
-];
-const COLORS: [&str; 7] = [
-    "#86f8cf", "#8ccaff", "#c0acff", "#ffa6d8", "#ff9c88", "#ffd378", "#c4ee85",
-];
-
-fn assign_avatar(workspace: &str, factory: &mut Factory, agent: &str) -> Result<(), String> {
-    const INVALID: &str = "Expected an object for agent appearance. Check the factory layout.";
-    if factory.layout.is_null() {
-        factory.layout = json!({});
-    }
-    let avatars = factory
-        .layout
-        .as_object_mut()
-        .ok_or(INVALID)?
-        .entry("agentAvatars")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or(INVALID)?;
-    let mut available = [true; FACES.len() * COLORS.len()];
-    for existing in &factory.agents {
-        let entry = avatars.get(&existing.id).unwrap_or(&Value::Null);
-        let face = FACES.iter().position(|f| entry["icon"] == *f).unwrap_or(0);
-        let color = entry["color"].as_str().unwrap_or_default();
-        if let Some(index) = COLORS.iter().position(|c| color.eq_ignore_ascii_case(c)) {
-            available[face * COLORS.len() + index] = false;
-        } else if color.len() != 7
-            || !color.starts_with('#')
-            || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-        {
-            // A valid custom color consumes no preset. Malformed colors render mint.
-            available[face * COLORS.len()] = false;
-        }
-    }
-    let hash = format!("{workspace}\0{}\0{agent}", factory.id)
-        .bytes()
-        .fold(0x811c9dc5_u32, |h, b| {
-            (h ^ u32::from(b)).wrapping_mul(0x01000193)
-        });
-    let choices: Vec<_> = (0..available.len()).filter(|&i| available[i]).collect();
-    let i = if choices.is_empty() {
-        hash as usize % available.len()
-    } else {
-        choices[hash as usize % choices.len()]
-    };
-    let entry = avatars
-        .entry(agent)
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or(INVALID)?;
-    entry.insert("icon".into(), json!(FACES[i / COLORS.len()]));
-    entry.insert("color".into(), json!(COLORS[i % COLORS.len()]));
-    Ok(())
 }
 
 impl Change {

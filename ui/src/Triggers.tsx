@@ -1,3 +1,4 @@
+import { MetricInput } from './MetricInput'
 import { useReloadDraft } from './drafts'
 import { useEffect, useState } from 'react'
 import { ChevronDown, Clock3, Hash, Plus, Trash2, Webhook } from 'lucide-react'
@@ -108,14 +109,12 @@ function Schedule({ value, update }: FieldProps) {
           ))}
         </details>
       )}
-      <label>
-        Task brief
-        <textarea
-          placeholder="Optional"
-          value={value.task}
-          onChange={(e) => update({ task: e.target.value })}
-        />
-      </label>
+      <MetricInput
+        label="Task brief"
+        placeholder="Optional"
+        value={value.task}
+        update={(task) => update({ task })}
+      />
     </>
   )
 }

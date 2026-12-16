@@ -1,3 +1,4 @@
+import { useReloadDraft } from './drafts'
 import { usePlacement } from './placement'
 import { readAvatar } from './avatars'
 import { AgentIcon, Shift } from './AgentIcon'
@@ -33,7 +34,7 @@ import { Icon } from './controls'
 import { WorkspaceLogo } from './WorkspaceLogo'
 import { shortcut, useEditor } from './editor'
 import { agentKey, boardKey, connected } from './graph'
-import { needsAttention, taskTitle } from './Stations'
+import { isActiveTask, needsAttention, taskTitle } from './Stations'
 
 function WorkspaceMenu() {
   const {
@@ -120,6 +121,80 @@ function WorkspaceMenu() {
   )
 }
 
+function FactoryTitle() {
+  const { factory, change, busy, notify } = useEditor()
+  const [draft, edit] = useState<string>()
+  const original = useRef(factory.name)
+  const saving = useRef(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const editing = draft !== undefined
+  useReloadDraft(['factory-title', factory.id], draft ?? factory.name, edit, factory.name)
+  useEffect(() => {
+    if (editing) input.current?.select()
+  }, [editing])
+
+  function finish(restoreFocus: boolean) {
+    edit(undefined)
+    if (restoreFocus) requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
+  }
+
+  async function save(restoreFocus: boolean) {
+    if (saving.current) return
+    const name = draft?.trim()
+    if (!name || name === original.current || name === factory.name) return finish(restoreFocus)
+    if (factory.name !== original.current) {
+      notify('The factory was renamed elsewhere. Press Escape to see the latest name.', true)
+      return
+    }
+    saving.current = true
+    const ok = await change((f) => {
+      f.name = name
+    })
+    saving.current = false
+    if (ok) finish(restoreFocus)
+  }
+
+  if (!editing)
+    return (
+      <button
+        ref={trigger}
+        className="factory-title"
+        title="Rename factory"
+        disabled={busy}
+        onClick={() => {
+          original.current = factory.name
+          edit(factory.name)
+        }}
+      >
+        <span>{factory.name}</span>
+        <Pencil />
+      </button>
+    )
+  return (
+    <input
+      ref={input}
+      className="factory-title-input"
+      aria-label="Factory name"
+      value={draft}
+      readOnly={busy}
+      autoComplete="off"
+      spellCheck={false}
+      onChange={(e) => edit(e.target.value)}
+      onBlur={() => void save(false)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return
+        if (e.key !== 'Escape' && e.key !== 'Enter') return
+        e.preventDefault()
+        e.stopPropagation()
+        if (saving.current) return
+        if (e.key === 'Escape') finish(true)
+        else void save(true)
+      }}
+    />
+  )
+}
+
 export function Header({ toggle, expanded }: { toggle: () => void; expanded: boolean }) {
   const {
     workspace,
@@ -181,14 +256,7 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
                 <span>{factory.name}</span>
               </span>
             ) : (
-              <button
-                className="factory-title"
-                onClick={() => open({ kind: 'rename', item: 'factory', id: factory.id })}
-                title="Rename factory"
-              >
-                <span>{factory.name}</span>
-                <Pencil />
-              </button>
+              <FactoryTitle key={JSON.stringify([workspace.id, factory.id])} />
             )}
           </>
         )
@@ -388,9 +456,7 @@ export function Sidebar({ hide }: { hide: () => void }) {
           </p>
         )}
         {workspace.boards.map((b) => {
-          const count = tasks.filter(
-            (t) => t.board === b.id && !['completed', 'rejected'].includes(t.status),
-          ).length
+          const count = tasks.filter((t) => t.board === b.id && isActiveTask(t, workspace)).length
           const onCanvas = graph.nodes.has(boardKey(b.id))
           const item = { kind: 'board' as const, id: b.id, label: b.name }
           return (

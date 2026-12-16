@@ -160,6 +160,8 @@ Legacy YAML with agent `approval: true` loads with review enabled on each output
 - `client.waitFor(task)` polls until a human needs to act or the task completes, fails or is rejected. Check `status` and `error` explicitly. Set `until`, `timeoutMs`, `intervalMs` or `signal` as needed. The default deadline is 30 seconds. Cancelling a wait leaves execution unchanged.
 - `pilot.tasks("specs")` lists tasks on the destination board. Match `parent` to the original task ID. A board without a watcher keeps tasks queued.
 - `client.answer(task, text)` can complete an outstanding pre-upgrade answer. Check for external effects before calling `client.retry(failedTask)`.
+- `client.acknowledge(failedTask)` clears the failure from active work and returns the updated task. History retains `status: "failed"` with `acknowledged: true`.
+- To replace a failure, pass `{ source: failedTask }` to `pilot.enqueue(failedTask.board, input, { source: failedTask })` for a board task or `pilot.run(failedTask.agent, input, { source: failedTask })` for a direct run. Use the current failed revision in the same workspace. A successful submission marks the original acknowledged and returns a new task with `replaces: failedTask.id`. Keep the same input and key when retrying a submission.
 - `pilot.pause()` and `pilot.resume()` control new claims. Existing workers can finish.
 - `client.state()`, `client.schema()`, `client.validate(config)`, `client.save(base, draft)` and `client.preview(cron, timezone)` expose configuration and scheduling. `client.command(...)` accepts any typed v1 action.
 - HTTP errors throw `FactoryError` with the server's message and HTTP status. Local lookup errors use status zero. Transport errors and aborts retain the native fetch error.
@@ -244,6 +246,48 @@ await client.updates({ operation: "mode", mode: "notify" })
 ```
 
 See [automatic updates](../docs/updates.md) for modes, rollback and builds that cannot update.
+
+## Track metrics on the canvas
+
+Use `metrics()` for workspace data and `setMetricWidget()` for a reusable view of that data. Each measurement needs a stable event key. Repeating the same request with the same key is safe. `record` sets the value and optionally accepts `createOnly: true`. `increment` adds a delta, defaulting to one.
+
+```ts
+const studio = client.workspace("studio");
+await studio.metrics({
+  operation: "record", id: "organic-clicks", value: 102,
+  key: "search-console:organic-clicks:2026-W50",
+});
+await studio.metrics({
+  operation: "increment", id: "pages-published", key: "publish:pricing:v1",
+});
+const { metrics } = await studio.metrics();
+console.log(metrics.find(m => m.id === "organic-clicks")?.history);
+await studio.setMetricWidget("support", "traffic", {
+  metric: "organic-clicks", label: "Organic clicks",
+  display: "goal", target: 200, x: 250, y: -180,
+});
+```
+
+Use `{{metrics.organic-clicks}}` in agent instructions or task input. To remove just this widget, call `await studio.setMetricWidget("support", "traffic", null)`. The measurement stays available to other agents and factories in the workspace.
+
+### Have an agent report a value
+
+For a factory named `seo` with an `analyst` agent, set the widget's `agentId` and describe the measurement. Each agent can have one link per metric in its own factory. Guidance is optional and limited to 500 characters.
+
+```ts
+const traffic = {
+  metric: "organic-clicks", label: "Organic clicks",
+  display: "chart", x: 250, y: -180,
+} as const;
+await studio.setMetricWidget("seo", "traffic-chart", {
+  ...traffic, agentId: "analyst", operation: "record",
+  guidance: "Report Search Console clicks for the last complete week for this property.",
+});
+```
+
+The worker returns `{"summary":"102 clicks last week.","metrics":{"organic-clicks":102}}`. Return a `tasks` array too if the agent uses selective routing. The default `record` operation sets the total. Choose `increment` for a change such as pages newly published by this run. Return only linked IDs. Use numeric zero for a measured zero and omit unknown readings. Factory applies the numbers, so the worker should skip a separate `metrics()` write for that observation.
+
+Inspect `task.metric_links` for the captured recording instructions and `task.measurements` for reported values. To unlink, call `await studio.setMetricWidget("seo", "traffic-chart", traffic)`. The widget and existing history remain available.
 
 ## Add a reference image
 

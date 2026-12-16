@@ -33,13 +33,16 @@ function describe(item: Artifact) {
   if (url.protocol !== 'https:' || url.username || url.password) return
   const { host, pathname } = url
   const [, org, repo, path, number] = pathname.split('/')
+  // Older reports stored GitHub PRs as documents. Never infer the destination from a title.
+  const github = host === 'github.com' && org && repo && path === 'pull' && /^[1-9]\d*$/.test(number)
+  if (github && (item.kind === 'document' || item.kind === 'link')) item = { ...item, kind: 'pull_request' }
   const kind = kinds[item.kind]
   let detail = host
   let short = kind
   let key = url.href
   let title = item.title?.trim()
   if (item.kind === 'pull_request') {
-    if (host !== 'github.com' || !org || !repo || path !== 'pull' || !/^[1-9]\d*$/.test(number)) return
+    if (!github) return
     short = '#' + number
     detail = org + '/' + repo + short
     key = 'github:' + detail.toLowerCase()
@@ -84,24 +87,64 @@ export function artifactViews(items: Artifact[]) {
   })
 }
 
-export function reportTitle(text: string, items?: Artifact[]) {
-  if (!items?.length) return text
+function reportParts(text: string, items: Artifact[] = []) {
+  const parts: { text: string; href?: string }[] = []
+  if (!items.length) return [{ text, href: undefined }]
   const names = new Map<string, string>()
+  const prs = new Map<string, string | undefined>()
   for (const item of items) {
     const view = describe(item)
-    if (view) names.set(item.url, view.reference)
+    if (!view) continue
+    names.set(item.url, view.reference)
+    if (view.kind === 'pull_request') {
+      const key = view.short
+      // A bare number is ambiguous if two repositories have the same PR number.
+      prs.set(key, prs.has(key) && prs.get(key) !== item.url ? undefined : item.url)
+    }
   }
-  // Visit each link once. Replacing a short URL inside a longer one or
-  // interpreting an attachment title as a second link can corrupt the report.
-  return text.replace(
-    /\[([^\[\]\n]*)\]\((https:\/\/[^\s)]+)\)|https:\/\/[^\s<>"'`\])}]+/g,
-    (match, label: string | undefined, target: string | undefined) => {
-      const url = target ?? match.replace(/[.,;:!?]+$/, '')
-      const reference = names.get(url)
-      if (!reference) return match
-      if (target) return !label || /^#?\d+$/.test(label) ? reference : label
-      return reference + match.slice(url.length)
-    },
+  const pattern = /\[([^\[\]\n]*)\]\((https:\/\/[^\s)]+)\)|https:\/\/[^\s<>"'\x60\])}]+|\bPR (#[1-9]\d*)\b/g
+  let offset = 0
+  for (const match of text.matchAll(pattern)) {
+    const [raw, label, target, number] = match
+    const url = number ? prs.get(number) : (target ?? raw.replace(/[.,;:!?]+$/, ''))
+    const reference = url && names.get(url)
+    if (!reference) continue
+    parts.push({ text: text.slice(offset, match.index) })
+    parts.push({
+      text: number ? raw : target && label && !/^#?\d+$/.test(label) ? label : reference,
+      href: url,
+    })
+    offset = match.index + (target || number ? raw.length : url.length)
+  }
+  parts.push({ text: text.slice(offset) })
+  return parts
+}
+
+export function reportTitle(text: string, items?: Artifact[]) {
+  return reportParts(text, items)
+    .map((part) => part.text)
+    .join('')
+}
+
+export function ReportText({ text, items }: { text: string; items?: Artifact[] }) {
+  return (
+    <pre>
+      {reportParts(text, items).map((part, i) =>
+        part.href ? (
+          <a
+            key={i}
+            className="report-reference"
+            href={part.href}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {part.text}
+          </a>
+        ) : (
+          part.text
+        ),
+      )}
+    </pre>
   )
 }
 
@@ -132,6 +175,7 @@ export function Artifacts({ items = [], compact = false }: { items?: Artifact[];
                 <small>{view.subtitle}</small>
               </span>
             )}
+            {!compact && view.kind === 'pull_request' && <b className="open-pr">Open PR</b>}
             <ArrowUpRight size={compact ? 12 : 16} aria-hidden />
           </a>
         )

@@ -20,3 +20,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS running_agents
     ON factory_tasks(workspace, agent) WHERE status = 'running';
 
 CREATE TABLE IF NOT EXISTS paused_workspaces (workspace TEXT NOT NULL PRIMARY KEY);
+
+CREATE TABLE IF NOT EXISTS factory_task_migrations (name TEXT PRIMARY KEY);

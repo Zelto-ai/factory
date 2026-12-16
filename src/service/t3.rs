@@ -363,6 +363,7 @@ pub async fn execute(
     project: &Path,
     task: &Task,
     agent: &Agent,
+    instructions: &str,
     input: &str,
     previous: Option<&Task>,
 ) -> Result<String, String> {
@@ -387,7 +388,7 @@ pub async fn execute(
     } else {
         connection_key(project, &task.workspace, agent)
     };
-    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":task.reconnecting_to_t3(),"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":agent.instructions,"routing":task.routing_prompt(),"input":if previous.is_some(){&task.input}else{input},"review":review_context(previous.unwrap_or(task)),"revision":previous.map(|source|json!({"previousOutput":source.result_context(),"feedback":task.feedback})),"created":task.created});
+    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":task.reconnecting_to_t3(),"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":instructions,"routing":task.routing_prompt(),"input":input,"review":review_context(previous.unwrap_or(task)),"revision":previous.map(|source|json!({"previousOutput":source.result_context(),"feedback":task.feedback})),"created":task.created});
     let value = invoke_worker(payload).await?;
     let answer = value["answer"].as_str().ok_or("T3 returned no answer.")?;
     crate::engine::check_text(answer)?;

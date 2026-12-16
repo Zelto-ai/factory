@@ -305,7 +305,7 @@
   border-radius: 13px;
   border: 1px solid #48668897;
   background: #102543;
-  padding: 16px 18px;
+  padding: 0;
 }
 .chat-review h3 {
   font-size: 14px;
@@ -344,8 +344,8 @@
   border-radius: 50%;
   background: #56eab421;
 }
-.chat-applied > h3,
-.chat-applied .chat-receipt {
+.chat-review > h3,
+.chat-review .chat-receipt {
   display: flex;
   width: 100%;
   min-height: 46px;
@@ -356,7 +356,7 @@
   margin: 0;
   color: var(--ink);
 }
-.chat-applied > details {
+.chat-review > details {
   border-radius: inherit;
 }
 .chat-receipt::-webkit-details-marker {
@@ -386,7 +386,8 @@
   flex: none;
   color: var(--muted);
 }
-.chat-applied > details[open] > .chat-receipt > svg {
+.chat-review > details[open] > .chat-receipt > svg,
+.chat-operations[open] > summary > svg:last-child {
   transform: rotate(180deg);
 }
 .chat-applied > details > ul {
@@ -696,4 +697,120 @@
 }
 .t3-approval .chat-mode span {
   display: inline;
+}
+
+.chat-approval {
+  border-color: #619fe580;
+  background: #0d213c;
+  border-radius: 11px;
+  box-shadow: 0 3px 10px #020d201c;
+}
+.chat-approval .chat-receipt {
+  background: #162f51;
+}
+.chat-approval:has(> details[open], .chat-review-actions) .chat-receipt {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.chat-approval .chat-receipt:hover {
+  background: #1b385e;
+}
+.chat-review-mark,
+.chat-edit-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: #9ccbff;
+  background: #559dfa24;
+}
+.chat-review-mark {
+  background: transparent;
+}
+.chat-review-mark svg {
+  color: #acd4ff;
+  width: 18px;
+  height: 18px;
+}
+.chat-approval ul {
+  list-style: none;
+  padding: 0 14px;
+  margin: 0;
+  max-height: min(34dvh, 320px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.chat-approval li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  line-height: 20px;
+  padding: 10px 0;
+  color: #e1edfc;
+  overflow-wrap: anywhere;
+}
+.chat-approval li + li {
+  border-top: 1px solid #89b4ef1a;
+}
+.chat-edit-mark.add {
+  background: #57e4bb19;
+  color: var(--mint);
+}
+.chat-edit-mark.remove {
+  background: #ff937525;
+  color: #ffac95;
+}
+.chat-approval .chat-operations {
+  padding: 0 14px 6px;
+}
+.chat-operations summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.chat-operations summary::-webkit-details-marker {
+  display: none;
+}
+.chat-operations summary:hover {
+  color: var(--ink);
+}
+.chat-approval > p {
+  padding: 8px 14px;
+  font-size: 13px;
+}
+.chat-approval .chat-review-actions {
+  border-top: 1px solid #89b4ef29;
+  background: #102745;
+  border-radius: 0 0 11px 11px;
+  margin: 0;
+  padding: 10px 13px;
+  gap: 8px;
+}
+.chat-approval .chat-review-actions button {
+  min-height: 34px;
+  width: auto;
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 12px;
+}
+.chat-approval .chat-review-actions .secondary {
+  margin-right: auto;
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  padding: 0 4px;
+}
+.chat-approval .chat-review-actions .primary {
+  background: #3575dc;
+  color: white;
+  box-shadow: inset 0 0 0 1px #b3d7ff33;
+  min-width: 102px;
+}
+.chat-approval .chat-review-actions .primary:hover:not(:disabled) {
+  background: #4182ed;
+  color: white;
 }

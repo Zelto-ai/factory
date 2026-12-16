@@ -5,6 +5,10 @@ import {
   Network,
   Check,
   ChevronDown,
+  CodeXml,
+  Minus,
+  Pencil,
+  ShieldCheck,
   Clapperboard,
   LoaderCircle,
   LockKeyhole,
@@ -116,7 +120,6 @@ function Turn({
   showDiagram,
   verified,
   rechecked,
-  expandReview,
   previewError,
 }: {
   turn: ChatTurn
@@ -127,11 +130,11 @@ function Turn({
   showDiagram?: () => void
   verified: boolean
   rechecked?: boolean
-  expandReview?: boolean
   previewError?: string
 }) {
   const applied = turn.status === 'applied'
-  const command = turn.details && JSON.parse(turn.details).changes?.[0]?.op === 'command'
+  const operations = turn.details ? JSON.parse(turn.details).changes : undefined
+  const command = operations?.[0]?.op === 'command'
   const count = turn.changes.length
   const status = applied ? (
     <h3>
@@ -141,7 +144,12 @@ function Turn({
       {command ? 'Action completed' : 'Changes applied'}
     </h3>
   ) : (
-    <h3>{command ? 'Review action' : 'Review changes'}</h3>
+    <h3>
+      <span className="chat-review-mark">
+        <ShieldCheck size={15} aria-hidden="true" />
+      </span>
+      {command ? 'Review action' : 'Review changes'}
+    </h3>
   )
   const pending = turn.status === 'pending'
   return (
@@ -191,32 +199,45 @@ function Turn({
         )}
         {turn.status === 'superseded' && <small>Replaced by a newer proposal</small>}
         {(turn.status === 'proposed' || applied) && (
-          <div className={applied ? 'chat-review chat-applied' : 'chat-review'}>
-            {(!applied || !turn.details) && status}
+          <div className={applied ? 'chat-review chat-applied' : 'chat-review chat-approval'}>
+            {!turn.details && status}
             {turn.details && (
-              <details key={turn.status} open={expandReview || undefined}>
-                {applied ? (
-                  <summary className="chat-receipt">
-                    {status}
-                    {!command && (
-                      <span className="chat-change-count">
-                        {count} {count === 1 ? 'change' : 'changes'}
-                      </span>
-                    )}
-                    <ChevronDown size={16} aria-hidden="true" />
-                  </summary>
-                ) : (
-                  <summary>
-                    {count} {count === 1 ? 'change' : 'changes'} · Review details
-                  </summary>
-                )}
+              <details key={turn.status} open={!applied}>
+                <summary className="chat-receipt">
+                  {status}
+                  {!command && (
+                    <span className="chat-change-count">
+                      {count} {count === 1 ? 'change' : 'changes'}
+                    </span>
+                  )}
+                  <ChevronDown size={16} aria-hidden="true" />
+                </summary>
                 <ul>
-                  {turn.changes.map((change, i) => (
-                    <li key={i}>{change}</li>
-                  ))}
+                  {turn.changes.map((change, i) => {
+                    const op = operations?.[i]?.op ?? ''
+                    const removing = /^(remove_|delete_|detach_)/.test(op)
+                    const adding = /^(add_|create_|clone_|place_)/.test(op)
+                    const Mark = removing ? Minus : adding ? Plus : command ? Workflow : Pencil
+                    return (
+                      <li key={i}>
+                        {!applied && (
+                          <span
+                            aria-hidden="true"
+                            className={'chat-edit-mark ' + (removing ? 'remove' : adding ? 'add' : '')}
+                          >
+                            <Mark size={13} />
+                          </span>
+                        )}
+                        <span>{change}</span>
+                      </li>
+                    )
+                  })}
                 </ul>
-                <details>
-                  <summary>Exact operations</summary>
+                <details className="chat-operations">
+                  <summary>
+                    <CodeXml size={14} aria-hidden="true" /> Exact operations{' '}
+                    <ChevronDown size={13} aria-hidden="true" />
+                  </summary>
                   <pre>{turn.details}</pre>
                 </details>
               </details>
@@ -315,12 +336,6 @@ function OwnerChat({
   const removed = proposedWorkspace
     ? workspace.factories.filter((f) => !proposedWorkspace.factories.some((next) => next.id === f.id))
     : []
-  const removingAgents =
-    proposedWorkspace &&
-    workspace.factories.some((f) => {
-      const next = proposedWorkspace.factories.find((updated) => updated.id === f.id)
-      return next && f.agents.some((a) => !next.agents.some((kept) => kept.id === a.id))
-    })
   const showDiagram =
     !canvas && lastBuild && drawing && (visible?.id === lastBuild.id ? visible.open : !small)
   useEffect(() => {
@@ -647,10 +662,6 @@ function OwnerChat({
                       apply={() => void action('apply', t)}
                       verified={!!reviewed?.state?.revision}
                       previewError={t === proposal ? reviewed?.error : undefined}
-                      expandReview={
-                        t === proposal &&
-                        (!!reviewed?.state?.command || removed.length > 0 || removingAgents)
-                      }
                       rechecked={t === proposal && reviewed?.state?.updated}
                       showDiagram={
                         !canvas && t === lastBuild && drawing && !showDiagram

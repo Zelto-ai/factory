@@ -432,10 +432,12 @@ function OwnerChat({
     message.length <= 8000,
   )
 
-  useEffect(() => {
-    dirty(Boolean(draft || feedback.length))
+  const hasDraft = Boolean(draft || feedback.length)
+  // The canvas uses this flag to checkpoint the open composer on pagehide.
+  useLayoutEffect(() => {
+    dirty(hasDraft)
     return () => dirty(false)
-  }, [draft, dirty, feedback.length])
+  }, [dirty, hasDraft])
   function remember(provider: string, model: string, effort?: string) {
     if (thread) {
       setThreadChoice({ id: thread, model, effort })

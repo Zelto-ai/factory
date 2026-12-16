@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import { ArrowLeft, Check, Copy, LoaderCircle, X } from 'lucide-react'
-import { useEditor, type Panel } from './editor'
 
 export function Icon({
   label,
@@ -14,8 +13,15 @@ export function Icon({
     </button>
   )
 }
-export function Submit({ children, disabled = false }: { children: ReactNode; disabled?: boolean }) {
-  const { busy } = useEditor()
+export function Submit({
+  children,
+  disabled = false,
+  busy,
+}: {
+  children: ReactNode
+  disabled?: boolean
+  busy: boolean
+}) {
   return (
     <button type="submit" className="primary" disabled={disabled || busy}>
       {busy && <LoaderCircle className="spin" />}
@@ -24,8 +30,15 @@ export function Submit({ children, disabled = false }: { children: ReactNode; di
   )
 }
 
-export function CopyText({ value, label = 'Copy' }: { value: string; label?: string }) {
-  const { notify } = useEditor()
+export function CopyText({
+  value,
+  label = 'Copy',
+  notify,
+}: {
+  value: string
+  label?: string
+  notify: (message: string, error?: boolean) => void
+}) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(value)
@@ -75,18 +88,19 @@ export function Inspector({
   title,
   titleEditor,
   icon,
-  back,
+  onBack,
+  onClose,
   children,
   actions,
 }: {
   title: string
   titleEditor?: ReactNode
   icon: ReactNode
-  back?: Panel
+  onBack?: () => void
+  onClose: () => void
   children: ReactNode
   actions?: ReactNode
 }) {
-  const { open } = useEditor()
   const head = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (!head.current?.closest('aside')?.contains(document.activeElement))
@@ -95,8 +109,8 @@ export function Inspector({
   return (
     <aside className="inspector" aria-label={title}>
       <div className="inspector-head">
-        {back ? (
-          <Icon label="Go back" onClick={() => open(back)}>
+        {onBack ? (
+          <Icon label="Go back" onClick={onBack}>
             <ArrowLeft />
           </Icon>
         ) : (
@@ -106,7 +120,7 @@ export function Inspector({
           {titleEditor ?? title}
         </h2>
         {actions}
-        <Icon label="Close panel" onClick={() => open()}>
+        <Icon label="Close panel" onClick={onClose}>
           <X />
         </Icon>
       </div>

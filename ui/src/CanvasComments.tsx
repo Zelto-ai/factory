@@ -6,6 +6,7 @@ import { useMentions } from './Mentions'
 import { useAuth } from './Auth'
 import { useEditor } from './editor'
 import { Icon } from './controls'
+import { Modal } from './Modal'
 import { stationName } from './Stations'
 import { isCanvasComment, type CanvasComment, type Point } from './graph'
 import './canvas-comments.css'
@@ -80,10 +81,7 @@ function Composer({
   const valid = length > 0 && length <= 4000
   const stale = base !== snapshot.config
   useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    el.querySelector('textarea')?.focus()
-    return () => el.close()
+    input.current?.focus()
   }, [])
   useLayoutEffect(() => {
     const el = dialog.current!
@@ -128,20 +126,16 @@ function Composer({
     if (ok) close(true)
   }
   return (
-    <dialog
-      ref={dialog}
+    <Modal
+      dialogRef={dialog}
       data-anchored={!!at}
       aria-label={editing ? 'Edit comment' : 'Add comment'}
       className="canvas-comment-form panel"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !busy && !text.trim()) close(false)
-      }}
-      onCancel={(e) => {
-        e.preventDefault()
+      dismissOnBackdrop={!busy && !text.trim()}
+      onDismiss={() => {
         if (!busy) close(false)
       }}
       onKeyDown={(e) => {
-        e.stopPropagation()
         if (
           !e.shiftKey &&
           !e.nativeEvent.isComposing &&
@@ -188,7 +182,7 @@ function Composer({
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   )
 }
 

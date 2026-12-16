@@ -1,7 +1,9 @@
 import { useReloadDraft } from './drafts'
 import { useState } from 'react'
 import { Artifacts, taskArtifacts, reportTitle } from './Artifacts'
-import { taskTitle } from './Stations'
+import { displayStatus } from './api'
+import { TaskStatus } from './TaskStatus'
+import { taskTitle } from './task-presentation'
 import { Portrait } from './Portrait'
 import {
   Bookmark,
@@ -175,7 +177,8 @@ export function ChannelMessage({
         {task && (
           <button className="linked-task" onClick={() => open({ kind: 'task', id: task.id })}>
             <ClipboardCheck />
-            {taskTitle(task)} · {task.status}
+            <span className="linked-task-title">{taskTitle(task)}</span>
+            <TaskStatus status={displayStatus(task, workspace)} />
           </button>
         )}
         {!msg.deleted && (

@@ -136,7 +136,10 @@ export function SendBack({ run, failed }: { run: Task; failed?: Task }) {
               >
                 Cancel
               </button>
-              <Submit disabled={!text.trim() || !agent?.enabled || (needsAccess && !authorized)}>
+              <Submit
+                busy={busy}
+                disabled={!text.trim() || !agent?.enabled || (needsAccess && !authorized)}
+              >
                 Send back
               </Submit>
             </div>

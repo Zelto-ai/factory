@@ -638,7 +638,7 @@ export function MetricEditor({
   )
   if (item)
     return (
-      <Inspector icon={<ChartNoAxesCombined />} title={item.label}>
+      <Inspector icon={<ChartNoAxesCombined />} title={item.label} onClose={close}>
         <div className="metric-dialog metric-inspector">{fields}</div>
         {adding && (
           <MetricEditor

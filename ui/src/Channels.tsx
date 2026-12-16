@@ -15,7 +15,8 @@ import { useAuth, useViewer } from './Auth'
 import type { Task } from './api'
 import { useEditor } from './editor'
 import { InboxContext } from './Reviews'
-import { taskTitle } from './Stations'
+import { SegmentedControl } from './SegmentedControl'
+import { taskTitle } from './task-presentation'
 import './channels.css'
 
 export const actionable = (task: Task) =>
@@ -191,18 +192,25 @@ export function ChannelsPage({
             />
           </div>
         </div>
-        <div className="channel-tabs">
-          {filters.map((label, i) => {
+        <SegmentedControl
+          className="channel-tabs"
+          label="Task assignments"
+          selected={filters[tab]}
+          segments={filters.map((label, i) => {
             const Icon = [Inbox, UserRound, UsersRound][i]
-            return (
-              <button key={label} aria-pressed={tab === i} onClick={() => select(i)}>
-                <Icon />
-                {label}
-                <span>{groups[i].length}</span>
-              </button>
-            )
+            return {
+              id: label,
+              content: (
+                <>
+                  <Icon />
+                  {label}
+                  <span>{groups[i].length}</span>
+                </>
+              ),
+              select: () => select(i),
+            }
           })}
-        </div>
+        />
         {error && (
           <p role="alert">
             {error} <button onClick={refresh}>Try again</button>

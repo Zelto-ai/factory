@@ -83,7 +83,7 @@ function DefinitionEditor({ reload }: { reload: () => void }) {
         <div className="definition-bar row">
           <strong>Workspace JSON</strong>
           <span>{edited ? 'Unsaved changes' : viewer ? 'Read only' : ''}</span>
-          <CopyText label="Copy workspace JSON" value={text} />
+          <CopyText label="Copy workspace JSON" value={text} notify={notify} />
         </div>
         <textarea
           className="definition"
@@ -129,7 +129,9 @@ function DefinitionEditor({ reload }: { reload: () => void }) {
             >
               Validate
             </button>
-            <Submit disabled={snapshot.config !== base || !edited || checking}>Save definition</Submit>
+            <Submit busy={busy} disabled={snapshot.config !== base || !edited || checking}>
+              Save definition
+            </Submit>
           </div>
         )}
         {!viewer && (

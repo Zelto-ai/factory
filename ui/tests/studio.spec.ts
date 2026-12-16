@@ -141,7 +141,13 @@ test('channel review, edits and cross-factory handoff', async ({ studio: p }) =>
 })
 
 test('command palette, custom schedule, webhook, pause and persistence', async ({ studio: p }) => {
-  await button(p, /^Commands/).click()
+  const commands = button(p, /^Commands/)
+  await commands.click()
+  await expect(p.getByRole('combobox', { name: 'Search commands' })).toBeFocused()
+  await p.keyboard.press('Escape')
+  await expect(p.getByRole('dialog', { name: 'Commands' })).toHaveCount(0)
+  await expect(commands).toBeFocused()
+  await commands.click()
   await p.getByRole('combobox', { name: 'Search commands' }).fill('Edit Spec writer')
   await p.keyboard.press('Enter')
   await button(p, /Triggers/).click()
@@ -2193,9 +2199,27 @@ test('agent routing sends only the chosen task and leaves unselected channels al
   await p
     .getByLabel('Message #Resolved')
     .fill('See [the issue](https://linear.app/acme/issue/WEB-31/redirect-loop)')
+  await button(p, 'Link task').click()
+  await p.locator('.room-pop').getByRole('button', { name: 'Only the report', exact: true }).click()
   await button(p, 'Send message').click()
   await expect(p.getByRole('link', { name: 'Open WEB-31 on Linear' })).toBeVisible()
   await expect(p.locator('.room-message .msg-text')).toContainText('See the issue')
+  const linkedTask = button(p, /Only the report.*Delivered/)
+  await expect(linkedTask.getByText('Delivered', { exact: true })).toBeVisible()
+  await linkedTask.click()
+  await expect(inspector(p).getByText('Delivered', { exact: true })).toBeVisible()
+  await button(p, 'Close panel').click()
+
+  const views = p.getByRole('group', { name: 'Channel views' })
+  await views.getByRole('button', { name: 'Messages' }).focus()
+  await p.keyboard.press('ArrowRight')
+  const tasksView = views.getByRole('button', { name: /^Tasks/ })
+  await expect(tasksView).toBeFocused()
+  await p.keyboard.press('Enter')
+  await expect(tasksView).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    p.locator('.room-tasks').getByRole('button', { name: /Delivered.*Only the report/ }),
+  ).toBeVisible()
 })
 
 test('rename an agent from its header and cancel with Escape', async ({ studio: p }) => {

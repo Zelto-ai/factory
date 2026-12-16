@@ -4,6 +4,7 @@ import { ReactFlowProvider } from '@xyflow/react'
 import { ArrowUpRight, Network, X, Maximize, Minimize } from 'lucide-react'
 import { ReadOnlyPreview } from './Auth'
 import { Canvas } from './Canvas'
+import { Modal } from './Modal'
 import { Panels } from './Panels'
 import { Select } from './Select'
 import { EditorContext, useEditor, type Panel } from './editor'
@@ -135,16 +136,9 @@ export function WorkflowDiagram({ workspace, factory, onOpen, onClose, draft }: 
     </section>
   )
   return expanded ? (
-    <dialog
-      className="workflow-fullscreen"
-      ref={(el) => {
-        if (el && !el.open) el.showModal()
-      }}
-      onCancel={() => expand(false)}
-      aria-label="Expanded factory"
-    >
+    <Modal className="workflow-fullscreen" onDismiss={() => expand(false)} aria-label="Expanded factory">
       {content}
-    </dialog>
+    </Modal>
   ) : (
     content
   )

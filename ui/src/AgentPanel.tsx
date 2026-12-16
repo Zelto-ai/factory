@@ -15,10 +15,11 @@ import { LocalModel } from './LocalModel'
 import type { Agent } from './api'
 import './board-picker.css'
 import { Icon, Inspector, Submit, Toggle } from './controls'
+import { SegmentedControl } from './SegmentedControl'
 import { useEditor } from './editor'
 import { detachableBoards, removeAgent, readLayout, type MetricWidget } from './graph'
 import { Triggers } from './Triggers'
-import { needsAttention, taskTitle } from './Stations'
+import { needsAttention, taskTitle } from './task-presentation'
 
 const tabs = ['Settings', 'Boards', 'Triggers', 'Runs'] as const
 
@@ -138,6 +139,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   }
   return (
     <Inspector
+      onClose={() => open()}
       title={value.name || agent.name}
       titleEditor={
         <input
@@ -192,14 +194,21 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
           void save()
         }}
       >
-        <div className="tabs agent-tabs">
-          {tabs.map((t) => (
-            <button type="button" key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
-              {t}
-              {t === 'Triggers' && value.triggers.length > 0 && <span>{value.triggers.length}</span>}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          className="tabs agent-tabs"
+          label="Agent inspector views"
+          selected={tab}
+          segments={tabs.map((t) => ({
+            id: t,
+            content: (
+              <>
+                {t}
+                {t === 'Triggers' && value.triggers.length > 0 && <span>{value.triggers.length}</span>}
+              </>
+            ),
+            select: () => setTab(t),
+          }))}
+        />
         {tab === 'Runs' && <AgentRuns agent={agent} />}
         {stale && (
           <p className="error" role="alert">
@@ -440,7 +449,9 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
         {(tab !== 'Runs' || changed) && (
           <footer>
             <span className="meta">{agent.id}</span>
-            <Submit disabled={cannotSave}>Save agent</Submit>
+            <Submit busy={busy} disabled={cannotSave}>
+              Save agent
+            </Submit>
           </footer>
         )}
       </form>

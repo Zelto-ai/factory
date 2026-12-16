@@ -181,7 +181,7 @@ export function ImageNode({ item }: { item: ImageItem }) {
 }
 
 export function ImagePanel({ item }: { item: ImageItem }) {
-  const { change, snapshot, open, dirty, workspace } = useEditor()
+  const { change, snapshot, open, dirty, workspace, busy } = useEditor()
   const viewer = useViewer(workspace.id)
   const [base] = useState(snapshot.config)
   const [alt, setAlt] = useState(item.alt)
@@ -208,7 +208,7 @@ export function ImagePanel({ item }: { item: ImageItem }) {
   }
 
   return (
-    <Inspector title="Image" icon={<Image />}>
+    <Inspector title="Image" icon={<Image />} onClose={() => open()}>
       <section>
         <img className="image-preview" src={item.src} alt={item.alt} />
         {viewer ? (
@@ -244,7 +244,9 @@ export function ImagePanel({ item }: { item: ImageItem }) {
             <small>
               {dimensions.width} × {dimensions.height} · Aspect ratio locked
             </small>
-            <Submit disabled={!edited}>Save image</Submit>
+            <Submit busy={busy} disabled={!edited}>
+              Save image
+            </Submit>
             <button type="button" className="danger subtle" onClick={() => save(true)}>
               <Trash2 />
               Delete image

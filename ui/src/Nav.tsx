@@ -31,10 +31,11 @@ import {
 } from 'lucide-react'
 import { AccountMenu, useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
+import { Modal } from './Modal'
 import { WorkspaceLogo } from './WorkspaceLogo'
 import { shortcut, useEditor } from './editor'
 import { agentKey, boardKey, connected } from './graph'
-import { isActiveTask, needsAttention, taskTitle } from './Stations'
+import { isActiveTask, needsAttention, taskTitle } from './task-presentation'
 
 function WorkspaceMenu() {
   const {
@@ -584,11 +585,6 @@ export function Palette({ close }: { close: () => void }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   useEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
-  useEffect(() => {
     dialog.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
   }, [active, query])
   type Item = [string, React.ComponentType, () => void]
@@ -674,15 +670,7 @@ export function Palette({ close }: { close: () => void }) {
     filtered[i][2]()
   }
   return (
-    <dialog
-      ref={dialog}
-      className="palette"
-      aria-label="Commands"
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close()
-      }}
-    >
+    <Modal dialogRef={dialog} className="palette" aria-label="Commands" onDismiss={close} dismissOnBackdrop>
       <div>
         <div className="prompt">
           <Search />
@@ -736,6 +724,6 @@ export function Palette({ close }: { close: () => void }) {
           {!filtered.length && <p>No matches</p>}
         </div>
       </div>
-    </dialog>
+    </Modal>
   )
 }

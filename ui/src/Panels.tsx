@@ -29,6 +29,7 @@ import { AgentPanel } from './AgentPanel'
 import { BoardTriggers } from './BoardTriggers'
 import type { Board, Factory, Named } from './api'
 import { Icon, Inspector, Submit } from './controls'
+import { SegmentedControl } from './SegmentedControl'
 import { shortcut, useEditor, type Panel } from './editor'
 import {
   agentKey,
@@ -214,7 +215,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
         )}
         {creatingAgent && <AvatarPicker value={avatar} onChange={setAvatar} />}
         {!creatingAgent && (
-          <Submit disabled={!name.trim() || name === initial}>
+          <Submit busy={busy} disabled={!name.trim() || name === initial}>
             {panel.kind === 'create' ? 'Create ' + noun : 'Save name'}
           </Submit>
         )}
@@ -224,7 +225,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
           <button type="button" disabled={busy} onClick={() => open()}>
             Cancel
           </button>
-          <Submit disabled={!name.trim()}>Create agent</Submit>
+          <Submit busy={busy} disabled={!name.trim()}>Create agent</Submit>
         </footer>
       )}
     </form>
@@ -232,7 +233,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   if (creatingAgent) return <NewAgentDialog icon={<AgentIcon {...avatar} />}>{form}</NewAgentDialog>
 
   return (
-    <Inspector title={title} icon={<Symbol />}>
+    <Inspector title={title} icon={<Symbol />} onClose={() => open()}>
       {form}
       {!channels && panel.kind === 'create' && panel.item === 'board' && available.length > 0 && (
         <section>
@@ -285,15 +286,20 @@ function AgentSummary({ agent, trigger }: { agent: Agent; trigger?: string }) {
   const [runs, showRuns] = useState(false)
   const { factory, workspace, open } = useEditor()
   return (
-    <Inspector title={agent.name} icon={<AgentIcon {...readAvatar(factory, agent.id)} />}>
-      <div className="tabs">
-        <button aria-pressed={!runs} onClick={() => showRuns(false)}>
-          Overview
-        </button>
-        <button aria-pressed={runs} onClick={() => showRuns(true)}>
-          Runs
-        </button>
-      </div>
+    <Inspector
+      title={agent.name}
+      icon={<AgentIcon {...readAvatar(factory, agent.id)} />}
+      onClose={() => open()}
+    >
+      <SegmentedControl
+        className="tabs"
+        label="Agent inspector views"
+        selected={runs ? 'runs' : 'overview'}
+        segments={[
+          { id: 'overview', content: 'Overview', select: () => showRuns(false) },
+          { id: 'runs', content: 'Runs', select: () => showRuns(true) },
+        ]}
+      />
       {runs ? (
         <AgentRuns agent={agent} />
       ) : (
@@ -382,6 +388,7 @@ function BoardPanel({
     <Inspector
       title={board.name}
       icon={<Hash />}
+      onClose={() => open()}
       actions={
         !viewer && (
           <Icon label="Rename board" onClick={() => open({ kind: 'rename', item: 'board', id: board.id })}>
@@ -390,36 +397,46 @@ function BoardPanel({
         )
       }
     >
-      <div className="tabs">
-        <button
-          type="button"
-          aria-pressed={!reviews && !sync && trigger === undefined}
-          onClick={() => open({ kind: 'board', id: board.id })}
-        >
-          Tasks
-        </button>
-        {(owner || user.roles[workspace.id]) && (
-          <button
-            aria-pressed={!!reviews}
-            onClick={() => open({ kind: 'board', id: board.id, reviews: true })}
-          >
-            Reviews
-          </button>
-        )}
-        <button
-          type="button"
-          aria-pressed={trigger !== undefined}
-          onClick={() => open({ kind: 'board', id: board.id, trigger: trigger ?? '' })}
-        >
-          Triggers
-          {!!board.triggers?.length && <span>{board.triggers.length}</span>}
-        </button>
-        {owner && (
-          <button aria-pressed={!!sync} onClick={() => open({ kind: 'board', id: board.id, sync: true })}>
-            Sync
-          </button>
-        )}
-      </div>
+      <SegmentedControl
+        className="tabs"
+        label="Channel inspector views"
+        selected={reviews ? 'reviews' : sync ? 'sync' : trigger !== undefined ? 'triggers' : 'tasks'}
+        segments={[
+          {
+            id: 'tasks',
+            content: 'Tasks',
+            select: () => open({ kind: 'board', id: board.id }),
+          },
+          ...(owner || user.roles[workspace.id]
+            ? [
+                {
+                  id: 'reviews',
+                  content: 'Reviews',
+                  select: () => open({ kind: 'board', id: board.id, reviews: true }),
+                },
+              ]
+            : []),
+          {
+            id: 'triggers',
+            content: (
+              <>
+                Triggers
+                {!!board.triggers?.length && <span>{board.triggers.length}</span>}
+              </>
+            ),
+            select: () => open({ kind: 'board', id: board.id, trigger: trigger ?? '' }),
+          },
+          ...(owner
+            ? [
+                {
+                  id: 'sync',
+                  content: 'Sync',
+                  select: () => open({ kind: 'board', id: board.id, sync: true }),
+                },
+              ]
+            : []),
+        ]}
+      />
       {reviews ? (
         <ChannelReviews board={board} />
       ) : sync && owner ? (
@@ -479,7 +496,7 @@ function BoardPanel({
 }
 
 function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation' }> }) {
-  const { graph, snapshot, change, open, dirty, workspace, factory } = useEditor()
+  const { graph, snapshot, change, open, dirty, workspace, factory, busy } = useEditor()
   const viewer = useViewer(workspace.id)
   const [base] = useState(snapshot.config)
   const station = graph.nodes.get(annotationKey(panel.id ?? ''))
@@ -498,6 +515,7 @@ function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation'
       <Inspector
         title={type === 'pen' ? 'Drawing' : type === 'text' ? 'Text' : 'Sticky note'}
         icon={<StickyNote />}
+        onClose={() => open()}
       >
         <section>{type === 'pen' ? <p>Freehand drawing on the canvas.</p> : <pre>{initial}</pre>}</section>
       </Inspector>
@@ -523,6 +541,7 @@ function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation'
     <Inspector
       icon={<StickyNote />}
       title={type === 'pen' ? 'Drawing' : type === 'text' ? 'Text' : 'Sticky note'}
+      onClose={() => open()}
     >
       <form
         onSubmit={(e) => {
@@ -543,7 +562,9 @@ function AnnotationPanel({ panel }: { panel: Extract<Panel, { kind: 'annotation'
                 onChange={(e) => setText(e.target.value)}
                 placeholder="Write on the canvas…"
               />
-              <Submit disabled={!text.trim()}>Save {type}</Submit>
+              <Submit busy={busy} disabled={!text.trim()}>
+                Save {type}
+              </Submit>
             </>
           )}
           {current && (
@@ -575,7 +596,7 @@ function WirePanel({ wire }: { wire: Wire }) {
       open()
   }
   return (
-    <Inspector title="Connection" icon={<PenLine />}>
+    <Inspector title="Connection" icon={<PenLine />} onClose={() => open()}>
       <section>
         <h3>
           {stationName(from)} <ChevronRight /> {stationName(to)}
@@ -720,7 +741,7 @@ export function Panels({ panel }: { panel: Panel }) {
     }
   }
   return (
-    <Inspector title="Unavailable" icon={<CircleHelp />}>
+    <Inspector title="Unavailable" icon={<CircleHelp />} onClose={() => open()}>
       <section>This item is no longer available.</section>
     </Inspector>
   )

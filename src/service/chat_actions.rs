@@ -814,11 +814,12 @@ mod tests {
     fn channel_operations_preserve_assignments_and_omit_member_credentials() {
         let (_dir, svc, ws) = fixture();
         let auth = svc.auth().unwrap();
-        let password = "isolated long fixture password";
-        auth.setup("Owner", "owner@example.org", password).unwrap();
+        let password = || hex::encode(rand::random::<[u8; 24]>());
+        auth.setup("Owner", "owner@example.org", &password())
+            .unwrap();
         let token = auth.invite(&ws.id, "other@example.org", "editor").unwrap();
         let session = auth
-            .accept(&token, "Editor", "other@example.org", password)
+            .accept(&token, "Editor", "other@example.org", &password())
             .unwrap();
         let member = auth.user(&session).unwrap().unwrap();
         let apply = |arg| execute(&svc, &ws, &proposal(arg), "test");

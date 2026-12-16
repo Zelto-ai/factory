@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import tempfile
 import urllib.request
@@ -36,6 +37,11 @@ def listener_contract(exe, cwd, call):
     """Control the same isolated listener over stdio and CLI, using only fixture tools."""
     with tempfile.TemporaryDirectory() as home:
         root = Path(home)
+        # The signed app always uses its own Node and Board SDK. Run only
+        # this mock listener host outside the bundle so it uses the fixtures
+        # below. The MCP client continues to run in the original location.
+        if exe.parts[-3:] == ("Contents", "Helpers", "factory"):
+            exe = Path(shutil.copy2(exe, root / "factory"))
         env = {"HOME": home, "PATH": home, "FACTORY_PASSWORD": "do-not-forward"}
 
         def fake(name, program):

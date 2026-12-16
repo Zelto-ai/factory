@@ -6,6 +6,8 @@ For a first test, use the Support starter, an existing Vercel board and a privat
 
 ## Check the host
 
+Factory for Mac includes Node and the Board SDK. You can skip the setup commands and connect your team account. For a standalone server, run these commands in your project.
+
 ```sh
 factory board status
 factory board setup

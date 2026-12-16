@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { useEffect, useState } from 'react'
 import { request, type Agent } from './api'
 import { useCliInstall } from './CliInstall'
@@ -134,31 +135,23 @@ export function LocalModel({
           ) : (
             <label>
               {field}
-              <select
-                aria-label={field}
-                required
+              <Select
+                label={field}
                 value={agent.model}
-                onChange={(e) => update({ model: e.target.value })}
-              >
-                {!host?.models.includes(agent.model) && (
-                  <option value={agent.model}>
-                    {agent.model || (orca ? 'Select an agent' : 'Select a model')}
-                  </option>
-                )}
-                {host?.models.map((m) => (
-                  <option key={m} value={m}>
-                    {m === 'default' ? name + ' default' : m}
-                  </option>
-                ))}
-              </select>
+                onChange={(model) => update({ model })}
+                placeholder={agent.model || (orca ? 'Select an agent' : 'Select a model')}
+                options={(host?.models ?? []).map((value) => ({
+                  value,
+                  label: value === 'default' ? name + ' default' : value,
+                }))}
+              />
             </label>
           )}
           {host?.available && !host.models.includes(agent.model) && agent.model && (
             <small>This selection is unavailable. Choose a listed {field.toLowerCase()}.</small>
           )}
-          {(orca || agent.provider === 'factory-openrouter') && host?.available && (
-            <small>{host.detail}</small>
-          )}
+          {(orca || agent.provider === 'factory-openrouter' || agent.provider === 'factory-pi') &&
+            host?.available && <small>{host.detail}</small>}
           {!(connection && host === null) && !host?.available && (
             <small>{host?.detail ?? 'Checking this host…'}</small>
           )}
@@ -198,13 +191,17 @@ export function LocalModel({
               {agent.watches.length
                 ? ' from ' + agent.watches.join(', ') + ' or direct runs'
                 : ' from direct runs'}{' '}
-              {agent.provider === 'factory-ollama'
-                ? 'run on this host with Ollama'
-                : agent.provider === 'factory-codex'
-                  ? 'send input to Codex and use this host’s ChatGPT allowance'
-                  : agent.provider === 'factory-openrouter'
-                    ? 'send input to OpenRouter and the selected model provider and may spend API credits before review'
-                    : 'send input to ' + name + ' and may use paid credits or tools before review'}
+              {agent.provider === 'factory-pi'
+                ? agent.model.startsWith('ollama/')
+                  ? 'run in Factory with Pi and local Ollama'
+                  : 'run in Factory with Pi and send input to OpenRouter and its providers, which may use paid credits'
+                : agent.provider === 'factory-ollama'
+                  ? 'run on this host with Ollama'
+                  : agent.provider === 'factory-codex'
+                    ? 'send input to Codex and use this host’s ChatGPT allowance'
+                    : agent.provider === 'factory-openrouter'
+                      ? 'send input to OpenRouter and the selected model provider and may spend API credits before review'
+                      : 'send input to ' + name + ' and may use paid credits or tools before review'}
               . Results go to your review channels.
             </small>
             {active.length > 0 && (

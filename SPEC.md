@@ -23,6 +23,10 @@ A schedule has an ID, `kind: schedule`, a five-field `cron`, IANA `timezone` (UT
 
 Automatic cycles, duplicate wires, missing boards and unknown fields are errors. Each reviewed channel accepts an edited approval or a rejection. Multiple output boards create independent tasks. A board without a watcher holds work until a consumer is available.
 
+## Pi agents
+
+`provider: factory-pi` selects the embedded Pi harness. Use the exact connection model ID, such as `ollama/llama3:latest` or `openrouter/openrouter/auto`. The prefix identifies the service. IDs are checked against the current workspace connection before authorization and execution. Every output requires review. A connection, its credentials and execution grants belong to the host. Existing definitions need no schema migration. If a custom session previously used the name `factory-pi`, rename that alias and its references before upgrading.
+
 ## Selective delivery
 
 Open the agent’s **Boards** tab, connect its allowed outputs and enable **Let the agent choose outputs**. Describe when to use each channel in the instructions. For example, send completed changes to the report channel and send a focused question to the help channel only when a decision is needed. A run may do both. Existing agents continue copying results to all connected outputs. No migration is required. Already bound runs keep their original settings.

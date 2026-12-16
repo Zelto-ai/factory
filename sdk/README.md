@@ -339,6 +339,8 @@ if (status.available && !status.connected) {
 const choices = await studio.agentConnection("cursor", "refresh")
 ```
 
+For the embedded Pi harness, use `await studio.connectPi()` with Ollama or pass an OpenRouter API key from your secret store to `studio.connectPi(apiKey)`. Read available choices with `await studio.agentConnection("pi")`. In a design batch use `add_agent`, then `configure_agent` with `provider: "factory-pi"`, a returned model ID and reviewed outputs. After applying, check `client.agentGrants(studio.id)` and authorize the reviewed fingerprint with `client.grantAgent(studio.id, agentId, fingerprint, true)`. Submit new work with `studio.run(agentId, input)`.
+
 Use `"orca"` or `"hermes"` for the other integrations. Each canvas agent still requires its own grant. Calling `await studio.agentConnection("cursor", "disconnect")` invalidates those grants and keeps existing chats.
 
 ## T3 Connect

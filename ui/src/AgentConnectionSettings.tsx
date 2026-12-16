@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { useEffect, useState } from 'react'
 import { request } from './api'
 import type { ChatProvider } from './chat-api'
@@ -14,8 +15,12 @@ const instructions = {
 }
 
 export function AgentConnectionSettings({ provider }: { provider: ConnectionId }) {
-  const { workspace } = useEditor()
+  const { workspace, refresh } = useEditor()
   const name = connectionNames[provider]
+  const pi = provider === 'pi'
+  const [backend, setBackend] = useState('openrouter')
+  const [apiKey, setApiKey] = useState('')
+  const cloud = pi && backend === 'openrouter'
   const [status, setStatus] = useState<ChatProvider>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(true)
@@ -35,10 +40,20 @@ export function AgentConnectionSettings({ provider }: { provider: ConnectionId }
     setError('')
     try {
       const result = await request<ChatProvider>(
-        { action: 'agent_connection', workspace: workspace.id, provider, operation },
+        {
+          action: 'agent_connection',
+          workspace: workspace.id,
+          provider,
+          operation,
+          ...(operation === 'connect' && cloud ? { api_key: apiKey.trim() } : {}),
+        },
         signal,
       )
-      if (!signal?.aborted) setStatus(result)
+      if (!signal?.aborted) {
+        setStatus(result)
+        if (operation === 'connect') setApiKey('')
+        if (operation === 'connect' || operation === 'disconnect') await refresh()
+      }
     } catch (e) {
       if (!signal?.aborted) setError(describe(e))
     } finally {
@@ -66,17 +81,63 @@ export function AgentConnectionSettings({ provider }: { provider: ConnectionId }
         {name}
       </h1>
       <p>
-        Connect {workspace.name} to {name} on this host. Choose{' '}
-        {provider === 'orca' ? 'an installed agent' : 'a model'} in Chat or on the canvas. Each canvas agent
-        needs separate authorization.
+        {pi ? (
+          <>
+            Factory runs Pi agents directly. Choose a model in Chat or on the canvas. Save each agent with a
+            reviewed output channel, then authorize it for new tasks.
+          </>
+        ) : (
+          <>
+            Connect {workspace.name} to {name} on this host. Choose{' '}
+            {provider === 'orca' ? 'an installed agent' : 'a model'} in Chat or on the canvas. Each canvas
+            agent needs separate authorization.
+          </>
+        )}
       </p>
       <section className="t3-connection" aria-label={name + ' connection'}>
         <div className="t3-heading">
           <h2>{workspace.name}</h2>
           <span data-ready={!!status?.connected && status.available}>{state}</span>
         </div>
-        {status && <small>{status.detail}</small>}
-        {!!status?.models.length && (
+        {pi && !status?.connected && (
+          <>
+            <label>
+              Model service
+              <Select
+                disabled={pending}
+                label="Model service"
+                value={backend}
+                onChange={(value) => {
+                  setBackend(value)
+                  setApiKey('')
+                }}
+                options={[
+                  { value: 'openrouter', label: 'OpenRouter' },
+                  { value: 'ollama', label: 'Ollama · Local' },
+                ]}
+              />
+            </label>
+            {cloud && (
+              <>
+                <label>
+                  OpenRouter API key
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                  />
+                </label>
+                <small>
+                  Stored privately for this workspace on the Factory host. OpenRouter and its providers
+                  receive input and may charge for requests. The key is checked on first use.
+                </small>
+              </>
+            )}
+          </>
+        )}
+        {status && (!cloud || status.connected) && <small>{status.detail}</small>}
+        {(!cloud || status?.connected) && !!status?.models.length && (
           <details className="t3-env">
             <summary>
               {provider === 'orca' ? 'Installed agents' : 'Available models'} ({status.models.length})
@@ -102,7 +163,7 @@ export function AgentConnectionSettings({ provider }: { provider: ConnectionId }
           ) : (
             <button
               className="primary"
-              disabled={pending || !status?.available}
+              disabled={pending || (cloud ? !apiKey.trim() : !status?.available)}
               onClick={() => void send('connect')}
             >
               Connect {name}
@@ -110,14 +171,16 @@ export function AgentConnectionSettings({ provider }: { provider: ConnectionId }
           )}
         </div>
       </section>
-      <details open={!!status && !status.available && !status.connected}>
-        <summary>Host setup</summary>
-        <p>{instructions[provider]} Restart Factory after changing its environment, then refresh here.</p>
-        <small>
-          Messages and task inputs may leave this host or use paid credits. Connecting checks the CLI
-          without sending a message.
-        </small>
-      </details>
+      {provider !== 'pi' && (
+        <details open={!!status && !status.available && !status.connected}>
+          <summary>Host setup</summary>
+          <p>{instructions[provider]} Restart Factory after changing its environment, then refresh here.</p>
+          <small>
+            Messages and task inputs may leave this host or use paid credits. Connecting checks the CLI
+            without sending a message.
+          </small>
+        </details>
+      )}
     </div>
   )
 }

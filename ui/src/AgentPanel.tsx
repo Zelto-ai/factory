@@ -245,7 +245,9 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                     ? {
                         model:
                           isLocal(provider) &&
-                          !['factory-ollama', 'factory-orca', 'factory-openrouter'].includes(provider)
+                          !['factory-ollama', 'factory-orca', 'factory-pi', 'factory-openrouter'].includes(
+                            provider,
+                          )
                             ? 'default'
                             : '',
                       }

@@ -109,7 +109,7 @@ pub enum Request {
         text: String,
         #[arg(long)]
         thread: Option<String>,
-        /// Chat provider ID from chat providers (codex, claude, ollama, orca, antigravity, cursor, hermes, grok, openrouter or t3-connect)
+        /// Chat provider ID from chat providers (codex, claude, pi, ollama, orca, antigravity, cursor, hermes, grok, openrouter or t3-connect)
         #[arg(long, default_value = "codex")]
         provider: String,
         #[arg(long, default_value = "default")]
@@ -311,6 +311,16 @@ impl Job {
                         &self.ws.id,
                         &self.turn,
                         &self.model,
+                        &self.prompt,
+                        &stop,
+                    );
+                }
+                if self.provider == "pi" {
+                    let key = chat_provider::pi::connection(&self.project, &self.ws.id)?;
+                    return chat_provider::pi::answer(
+                        key,
+                        &self.model,
+                        "You are Factory Chat. Follow the workspace instructions and return the requested JSON.",
                         &self.prompt,
                         &stop,
                     );
@@ -553,7 +563,7 @@ impl Service {
         let base = self.config()?;
         let ws = base.workspace(workspace)?;
         if matches!(request, Providers {}) {
-            let mut providers = chat_provider::providers(&self.connected_agents(workspace))?;
+            let mut providers = self.model_providers(workspace)?;
             let models = super::t3::chat_models(&self.path, workspace).unwrap_or_default();
             if !models.is_empty() {
                 providers.as_array_mut().ok_or("Invalid provider list.")?.push(json!({"id":"t3-connect","name":"T3 Code","models":models,"available":true,"detail":"Uses the T3 project and model selected in this workspace."}));
@@ -577,6 +587,8 @@ impl Service {
                 {
                     return Err("Choose a connected T3 project and model in this workspace.".into());
                 }
+            } else if provider == "pi" {
+                chat_provider::pi::check(&self.path, workspace, model, effort.as_deref())?;
             } else {
                 super::agent_connection::require(&self.path, workspace, provider)?;
                 chat_provider::validate_selection(provider, model, effort.as_deref())?;
@@ -584,6 +596,17 @@ impl Service {
             mode
         } else {
             Permission::default()
+        };
+        let pi_models = if let Send { text, provider, .. } = &request
+            && (provider == "pi"
+                || text
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|s| s.eq_ignore_ascii_case("pi") || s.eq_ignore_ascii_case("pimono")))
+            && let Ok(key) = super::agent_connection::pi_key(&self.path, workspace)
+        {
+            chat_provider::pi::probe(key.is_some())["models"].clone()
+        } else {
+            json!([])
         };
         let path = self.directory.join("chat.sqlite3");
         let mut db = open(&path)?;
@@ -771,7 +794,7 @@ impl Service {
                             super::chat_control::GUIDE
                         )
                     },
-                    json!({"unixTime":current,"operations":chat_actions::context(self,ws,text)?,"t3Catalog":super::t3::chat_catalog(&self.path,workspace,text),"design":super::design::context(ws),"configuredProviders":self.workspace_providers(&base).as_array().unwrap().iter().filter(|p|p["workspace"]==workspace && p["connected"]==true).map(|p|&p["provider"]).collect::<Vec<_>>(),"workspace":chat_plan::context(ws),"agentEvidence":super::chat_context::evidence(&self.directory.join("tasks.sqlite3"),ws,text,&history)?,"metrics":super::metrics::values(&self.path,workspace)?,"history":history,"request":text})
+                    json!({"unixTime":current,"piModels":pi_models,"operations":chat_actions::context(self,ws,text)?,"t3Catalog":super::t3::chat_catalog(&self.path,workspace,text),"design":super::design::context(ws),"configuredProviders":self.workspace_providers(&base).as_array().unwrap().iter().filter(|p|p["workspace"]==workspace && p["connected"]==true).map(|p|&p["provider"]).collect::<Vec<_>>(),"workspace":chat_plan::context(ws),"agentEvidence":super::chat_context::evidence(&self.directory.join("tasks.sqlite3"),ws,text,&history)?,"metrics":super::metrics::values(&self.path,workspace)?,"history":history,"request":text})
                 );
                 let turn = id();
                 tx.execute(

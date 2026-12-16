@@ -27,7 +27,7 @@ type Result<T> = std::result::Result<T, String>;
 pub fn is_local(provider: &str) -> bool {
     matches!(
         provider,
-        "factory-codex" | "factory-ollama" | "factory-openrouter"
+        "factory-codex" | "factory-ollama" | "factory-openrouter" | "factory-pi"
     ) || provider
         .strip_prefix("factory-")
         .and_then(agents::agent_cli)
@@ -58,6 +58,10 @@ fn validate(ws: &Workspace, agent: &Agent) -> Result<()> {
         // execution verify membership in the installed CLI's actual catalog.
         if !super::chat_provider::valid_codex_id(&agent.model) {
             return Err("Choose a supported Codex model or default.".into());
+        }
+    } else if agent.provider == "factory-pi" {
+        if !super::chat_provider::pi::valid(&agent.model) {
+            return Err("Choose a listed Pi model.".into());
         }
     } else if agent.provider != "factory-ollama" {
         if !agents::valid_model(&agent.model) {
@@ -464,7 +468,7 @@ impl Service {
         // Probe outside the edit lock. Revalidate the exact saved profile inside it.
         let local = is_local(&self.config()?.workspace(workspace)?.agent(agent)?.provider);
         let providers = if local {
-            super::chat_provider::providers(&self.connected_agents(workspace))?
+            self.model_providers(workspace)?
         } else {
             Value::Null
         };
@@ -588,7 +592,7 @@ mod tests {
         let ws = &mut cfg.workspaces[0];
         ws.factories[1].agents[0].provider = "factory-cursor".into();
         let cursor = Provider::Cursor;
-        cursor.connect(&store, &ws.id).unwrap();
+        cursor.connect(&store, &ws.id, None).unwrap();
         assert!(cursor.generation(&store, "other").unwrap().is_none());
         assert!(
             Provider::Hermes
@@ -599,14 +603,14 @@ mod tests {
         let writer = ws.agent("writer").unwrap();
         let fp = store.profile(ws, writer).0;
         store.grant(ws, "writer", &fp, true).unwrap();
-        cursor.connect(&store, &ws.id).unwrap();
-        cursor.connect(&store, "other").unwrap();
+        cursor.connect(&store, &ws.id, None).unwrap();
+        cursor.connect(&store, "other", None).unwrap();
         assert_eq!(store.list(ws).unwrap()["agents"][0]["granted"], true);
         cursor.disconnect(&store, &ws.id).unwrap();
         cursor.disconnect(&store, &ws.id).unwrap();
         assert_eq!(store.list(ws).unwrap()["agents"][0]["granted"], false);
         assert!(cursor.generation(&store, "other").unwrap().is_some());
-        cursor.connect(&store, &ws.id).unwrap();
+        cursor.connect(&store, &ws.id, None).unwrap();
         assert_eq!(store.list(ws).unwrap()["agents"][0]["granted"], false);
         assert!(store.grant(ws, "writer", &fp, true).is_err());
         store

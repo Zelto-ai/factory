@@ -520,7 +520,7 @@ export type ChatTurn = {artifacts?:Artifact[];id:string;text:string;answer:strin
 export type ChatState = {command?:string;preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;installCli?:"codex"|"claude";connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;runtimeMode?:T3RuntimeMode;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
-export type AgentConnectionProvider = "cursor" | "orca" | "hermes";
+export type AgentConnectionProvider = "pi" | "cursor" | "orca" | "hermes";
 export type AgentConnectionOperation = "status" | "connect" | "refresh" | "disconnect";
 export type AgentConnectionStatus = {
   id: AgentConnectionProvider;
@@ -582,6 +582,7 @@ export type DesignResult =
 
 export type Command =
   | { action: "design"; workspace: string; edits?: import("./design.js").DesignEdit[]; revision?: string }
+  | { action: "agent_connection"; workspace: string; provider: "pi"; operation: "connect"; api_key: string }
   | { action: "agent_connection"; workspace: string; provider: AgentConnectionProvider; operation: AgentConnectionOperation }
   | ({ action: "t3"; workspace: string } & T3Request)
   | { action: "profile"; picture?: string; expected_account?: string }

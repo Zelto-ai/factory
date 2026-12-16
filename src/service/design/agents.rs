@@ -391,6 +391,9 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
             if let Some(v) = agent_routing {
                 a.agent_routing = v;
             }
+            if a.provider == "factory-pi" && !crate::service::chat_provider::pi::valid(&a.model) {
+                return Err("Choose a listed Pi model from the workspace connection.".into());
+            }
             let after = json!(a);
             let fields = [
                 "name",
@@ -422,6 +425,9 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
             }
             if fields.contains(&"provider") {
                 summary.push_str(&format!(" · provider {}", a.provider));
+            }
+            if a.provider == "factory-pi" && fields.contains(&"model") {
+                summary.push_str(&format!(" · model {}", a.model));
             }
             if fields.contains(&"runtimeMode") {
                 summary.push_str(&format!(" · permissions {}", json!(a.runtime_mode)));
@@ -721,6 +727,8 @@ mod tests {
             json!({"op":"configure_agent","id":"writer","runtimeMode":"full-access"}),
             json!({"op":"configure_agent","id":"writer","provider":"run a command"}),
             json!({"op":"configure_agent","id":"writer","command":"bad"}),
+            json!({"op":"configure_agent","id":"writer","provider":"factory-pi","model":"https://elsewhere.example/chat"}),
+            json!({"op":"configure_agent","id":"writer","provider":"factory-pi","model":"ollama/remote-cloud"}),
             json!({"op":"configure_agent","id":"writer","outputs":["missing"]}),
             json!({"op":"configure_agent","id":"writer","watches":["resolved"]}),
             json!({"op":"create_trigger","id":"slack","kind":"slack","agent":"writer","channel":"C111"}),

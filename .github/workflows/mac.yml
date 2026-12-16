@@ -1,5 +1,6 @@
 name: Mac
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths: &paths
@@ -7,11 +8,14 @@ on:
       - mac/**
       - src/**
       - Cargo.*
-      # Looks the app repeats or bundles.
-      - ui/src/style.css
-      - ui/src/avatars.ts
-      - ui/src/graph.ts
-      - ui/public/assets/**
+      - build.rs
+      - examples/**
+      - integrations/pi/**
+      - integrations/t3/**
+      - integrations/vercel-board/**
+      - ui/**
+      - scripts/install.sh
+      - scripts/notices.sh
   pull_request:
     paths: *paths
 permissions:
@@ -19,10 +23,27 @@ permissions:
 jobs:
   app:
     runs-on: macos-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: rustup toolchain install stable --profile minimal
-      - run: cargo +stable build --locked
-      - name: Test the client against a live server over SSH
-        run: FACTORY_BIN="$PWD/target/debug/factory" ./mac/build.sh test
       - run: ./mac/build.sh
+      - name: Verify the extracted app, local project and SSH connection
+        run: |
+          ditto -x -k mac/build/Factory-*.zip "$RUNNER_TEMP/Factory test"
+          export FACTORY_APP="$RUNNER_TEMP/Factory test/Factory.app"
+          codesign --verify --deep --strict "$FACTORY_APP"
+          FACTORY_BIN="$FACTORY_APP/Contents/Helpers/factory" ./mac/build.sh test
+      - name: Run the extracted Pi harness without host tools
+        run: |
+          npm --prefix sdk ci && npm --prefix sdk run build
+          FACTORY_BIN="$RUNNER_TEMP/Factory test/Factory.app/Contents/Helpers/factory" node --test integrations/pi/test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Factory-Mac-test-build
+          path: mac/build/Factory-*.zip
+          if-no-files-found: error

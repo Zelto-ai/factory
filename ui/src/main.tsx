@@ -44,6 +44,7 @@ const captions: Partial<Record<NonNullable<Selection['page']>, string>> = {
   updates: 'Settings',
   cursor: 'Settings',
   orca: 'Settings',
+  pi: 'Settings',
   hermes: 'Settings',
 }
 const shortcuts: Record<string, Tool> = {

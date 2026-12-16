@@ -129,7 +129,14 @@ export function MetricCard({ item }: { item: MetricWidget }) {
         <Symbol size={17} />
         <span title={item.label}>{item.label}</span>
       </div>
-      {metric ? <Reading item={item} metric={metric} /> : <strong>—</strong>}
+      {metric ? (
+        <Reading item={item} metric={metric} />
+      ) : (
+        <div className="metric-value">
+          <strong>—</strong>
+          {item.display === 'goal' && <small>of {format(item.target!)}</small>}
+        </div>
+      )}
       {item.agentId && (
         <small className="metric-recorder">
           {agent ? (

@@ -48,6 +48,10 @@ const test = base.extend<{
         {op:'add_board',id:'episodes',name:'Episodes',review:true},
         {op:'add_agent',factory:'podcast',id:'producer',name:'Producer',instructions:'Outline {{input}}',outputs:['episodes']}
       ]}
+      if(request.startsWith('Combine all factories and track specs'))reply.changes=[
+        {op:'merge_factories',target:'engineering',sources:['support']},
+        {op:'add_metric',factory:'engineering',id:'drafts',label:'Specs written',display:'goal',target:20,agent:'writer',operation:'increment',guidance:'Count only new specs.'}
+      ]
       if(request==='Remove gate')reply.changes=[{op:'set_board_review',id:'specs',review:false}]
       if(request==='Mixed')reply.changes.push({op:'rename',kind:'agent',id:'writer',name:'Mixed rename'})
       console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(reply)}}))
@@ -487,6 +491,21 @@ test('Ask first rechecks independent additions, and the preview revision protect
   await expect(diagram.locator('.react-flow')).toBeVisible()
   await expect(diagram.getByTestId('rf__node-agent:producer')).toBeVisible()
   await expect(diagram.getByRole('button', { name: /Run once|New task in/ })).toHaveCount(0)
+  const picker = diagram.getByRole('combobox', { name: 'Preview factory' })
+  await expect(picker).toHaveText('Podcast')
+  await picker.click()
+  await expect(diagram.getByRole('option', { name: 'Customer support' })).toBeVisible()
+  await picker.press('Escape')
+  await expect(picker).toHaveText('Podcast')
+  await picker.click()
+  await picker.press('Home')
+  await picker.press('Enter')
+  await expect(picker).toHaveText('Customer support')
+  await expect(diagram.getByTestId('rf__node-agent:writer')).toBeVisible()
+  await picker.click()
+  await picker.press('End')
+  await picker.press('Enter')
+  await expect(picker).toHaveText('Podcast')
   await button(p, 'Expand diagram').click()
   await expect(diagram.getByTestId('rf__node-board:episodes')).toBeVisible()
   await button(p, 'Restore split view').click()
@@ -508,6 +527,48 @@ test('Ask first rechecks independent additions, and the preview revision protect
   await button(p, 'Approve').click()
   await expect(button(p, 'Open canvas')).toBeVisible()
   expect(readFileSync(config, 'utf8')).toContain('Support renamed')
+})
+
+test('a merge previews the moved agents and a real, unreported metric before approval', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const before = readFileSync(file, 'utf8')
+  await choosePermission(p, 'Auto-apply')
+  await send(p, 'Combine all factories and track specs')
+  const diagram = p.getByRole('region', { name: 'Workflow diagram' })
+  await expect(diagram.getByRole('heading', { name: 'Engineering' })).toBeVisible()
+  await expect(diagram.getByTestId('rf__node-agent:writer')).toBeVisible()
+  await expect(diagram.getByTestId('rf__node-agent:developer')).toBeVisible()
+  const metric = diagram.locator('.metric-card')
+  await expect(metric).toContainText('Specs written')
+  await expect(metric).toContainText('Spec writer')
+  await expect(metric).toContainText('No measurements yet')
+  await expect(metric.locator('.metric-value')).toContainText('—of 20')
+  await expect(p.locator('.chat-review li').first()).toContainText('support')
+  await expect(p.locator('.chat-review li').first()).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  await button(p, 'Approve').click()
+  await button(p, 'Open canvas').click()
+  await expect(p).toHaveURL(/factory=engineering/)
+  await expect(p.locator('.metric-card')).toContainText('No measurements yet')
+  await expect(p.getByTestId('rf__node-agent:writer')).toBeVisible()
+  expect(readFileSync(file, 'utf8')).not.toContain('id: support')
+})
+
+test('approving a merge from the removed canvas follows the surviving factory', async ({
+  home: { page: p },
+}) => {
+  await button(p, 'Canvas').click()
+  await expect(p).toHaveURL(/factory=support/)
+  await button(p, 'Ask agent to change this factory').click()
+  await send(p, 'Combine all factories and track specs')
+  await button(p, 'Approve').click()
+  await expect(p).toHaveURL(/factory=engineering/)
+  await expect(p.getByTestId('rf__node-agent:writer')).toBeVisible()
+  await expect(p.getByTestId('rf__node-agent:developer')).toBeVisible()
+  await p.reload()
+  await expect(p.locator('.metric-card')).toContainText('Specs written')
 })
 
 test('Auto-apply saves the approved kind of edit and displays a saved diagram', async ({

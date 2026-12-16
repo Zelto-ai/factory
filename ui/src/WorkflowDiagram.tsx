@@ -5,6 +5,7 @@ import { ArrowUpRight, Network, X, Maximize, Minimize } from 'lucide-react'
 import { ReadOnlyPreview } from './Auth'
 import { Canvas } from './Canvas'
 import { Panels } from './Panels'
+import { Select } from './Select'
 import { EditorContext, useEditor, type Panel } from './editor'
 import type { Factory, Workspace } from './api'
 import { stations } from './graph'
@@ -67,7 +68,10 @@ export function WorkflowDiagram({ workspace, factory, onOpen, onClose, draft }: 
   const [expanded, expand] = useState(false)
   const [choice, choose] = useState<{ source?: string; workspace: string; id: string }>()
   const selected = choice?.workspace === workspace.id && choice.source === factory ? choice.id : factory
-  const current = workspace.factories.find((f) => f.id === selected) ?? workspace.factories[0]
+  const current =
+    workspace.factories.find((f) => f.id === selected) ??
+    workspace.factories.find((f) => f.id === factory) ??
+    workspace.factories[0]
   const content = (
     <section
       className={'workflow-diagram' + (expanded ? ' is-expanded' : '')}
@@ -82,21 +86,16 @@ export function WorkflowDiagram({ workspace, factory, onOpen, onClose, draft }: 
       <div className="wd-heading">
         <Network aria-hidden="true" />
         {workspace.factories.length > 1 ? (
-          <select
-            aria-label="Preview factory"
+          <Select
+            label="Preview factory"
             value={current.id}
-            onChange={(e) => choose({ source: factory, workspace: workspace.id, id: e.target.value })}
-          >
-            {workspace.factories.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
+            options={workspace.factories.map((f) => ({ value: f.id, label: f.name }))}
+            onChange={(id) => choose({ source: factory, workspace: workspace.id, id })}
+          />
         ) : (
           <h2>{current?.name ?? workspace.name}</h2>
         )}
-        <span className={draft ? 'wd-draft' : ''}>{draft ? 'Proposed' : 'Saved'}</span>
+        <span className={draft ? 'wd-draft' : 'wd-saved'}>{draft ? 'Proposed' : 'Saved'}</span>
         <button
           type="button"
           className="icon wd-expand"

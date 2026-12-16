@@ -12,10 +12,12 @@ export function FactoryCanvas({
   inert,
   dirty,
   expand,
+  prepareMerge,
 }: {
   inert: boolean
   dirty: (changed: boolean) => void
   expand: (id: string) => void
+  prepareMerge: (target?: string) => void
 }) {
   const { user } = useAuth()
   const { factory, tool, panel } = useEditor()
@@ -89,6 +91,7 @@ export function FactoryCanvas({
                 openCanvas={() => show(false)}
                 canvas={{
                   expanded,
+                  prepareMerge,
                   comments,
                   clear: (id) => attach((old) => (id ? old.filter((c) => c.id !== id) : [])),
                   minimize: () => show(false),

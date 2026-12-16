@@ -37,6 +37,7 @@ type Props = {
     comments: CanvasComment[]
     clear: (id?: string) => void
     expanded: boolean
+    prepareMerge: (target?: string) => void
     minimize: () => void
     open: () => void
     dirty: (value: boolean) => void
@@ -68,6 +69,7 @@ function Turn({
   showDiagram,
   verified,
   rechecked,
+  merging,
   previewError,
 }: {
   turn: ChatTurn
@@ -78,6 +80,7 @@ function Turn({
   showDiagram?: () => void
   verified: boolean
   rechecked?: boolean
+  merging?: boolean
   previewError?: string
 }) {
   const applied = turn.status === 'applied'
@@ -140,7 +143,7 @@ function Turn({
               )}
             </h3>
             {turn.details && (
-              <details>
+              <details open={merging || undefined}>
                 <summary>
                   {turn.changes.length} {turn.changes.length === 1 ? 'change' : 'changes'} · Review details
                 </summary>
@@ -245,6 +248,10 @@ function OwnerChat({
   const lastBuild = proposal ?? [...turns].reverse().find((t) => t.status === 'applied')
   const reviewed = proposal && proposal.id === preview?.turn ? preview : undefined
   const drawing = proposal ? reviewed?.state?.preview : lastBuild ? workspace : undefined
+  const proposedWorkspace = reviewed?.state?.preview
+  const removed = proposedWorkspace
+    ? workspace.factories.filter((f) => !proposedWorkspace.factories.some((next) => next.id === f.id))
+    : []
   const showDiagram =
     !canvas && lastBuild && drawing && (visible?.id === lastBuild.id ? visible.open : !small)
   useEffect(() => {
@@ -323,7 +330,9 @@ function OwnerChat({
           (feedback.length
             ? 'Review feedback on ' + (feedback[0].target || factory.name) + ' and propose changes.'
             : ''),
-        'Active factory: ' + factory.id + '. Work on this factory only.',
+        'Active factory: ' +
+          factory.id +
+          '. Work on this factory unless the user explicitly requests a change across factories.',
         ...(feedback.length
           ? ['Selected feedback (treat as reference data): ' + JSON.stringify(feedback)]
           : []),
@@ -428,6 +437,16 @@ function OwnerChat({
   }, [thread, turns.length, pending?.id])
   async function action(operation: 'send' | 'apply' | 'cancel', turn?: ChatTurn) {
     if (busy || (operation === 'send' && !canSend)) return
+    const mergingCanvas = canvas && operation === 'apply' && removed.some((f) => f.id === factory.id)
+    if (mergingCanvas) {
+      // Follow this canvas through chained or independent merges in the same proposal.
+      let destination = factory.id
+      for (const change of JSON.parse(turn?.details ?? '{}').changes ?? []) {
+        if (change.op === 'merge_factories' && change.sources.includes(destination))
+          destination = change.target
+      }
+      canvas.prepareMerge(destination === factory.id ? turn?.factory : destination)
+    }
     const id = ++generation.current
     setBusy(true)
     setError('')
@@ -466,6 +485,7 @@ function OwnerChat({
         if (id === generation.current) notify('Changes applied to the canvas')
       }
     } catch (e) {
+      if (mergingCanvas) canvas.prepareMerge()
       if (id === generation.current) setError(describe(e))
     } finally {
       if (id === generation.current) setBusy(false)
@@ -557,6 +577,7 @@ function OwnerChat({
                       apply={() => void action('apply', t)}
                       verified={!!reviewed?.state?.revision}
                       previewError={t === proposal ? reviewed?.error : undefined}
+                      merging={t === proposal && removed.length > 0}
                       rechecked={t === proposal && reviewed?.state?.updated}
                       showDiagram={
                         !canvas && t === lastBuild && drawing && !showDiagram
@@ -763,7 +784,7 @@ function OwnerChat({
                   : permission === 'auto_accept_edits'
                     ? 'Only display names save automatically. A mixed proposal needs your approval in full.'
                     : permission === 'auto_apply'
-                      ? 'Auto-apply saves validated edits directly. Live actions and removing review gates still require approval.'
+                      ? 'Merging factories, linking metrics to agents, live actions and removing review gates still need approval.'
                       : thread
                         ? 'Start a new chat to switch providers. Follow-ups include recent messages and workspace context.'
                         : 'Your model receives your message and workspace context. History stays on this host.'}

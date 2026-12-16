@@ -69,6 +69,9 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const [selection, setSelection] = useState<Selection>(() =>
     selectionFromHash(location.hash, config, user.owner),
   )
+  // Polling can deliver the merged workspace before the approval request returns.
+  // Only follow a reviewed destination for the exact canvas that submitted it.
+  const merging = useRef<{ source: Selection; target: string } | undefined>(undefined)
   const workspace = config.workspaces.find((w) => w.id === selection.workspace) ?? unavailableWorkspace
   const chatting = selection.page === 'chat'
   const channels = selection.page === 'channels'
@@ -236,6 +239,16 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     if (hash !== location.hash) history.pushState(null, '', hash)
     visit(target, next)
   }
+  useLayoutEffect(() => {
+    const pending = merging.current
+    if (!pending) return
+    if (pending.source !== selection) {
+      merging.current = undefined
+    } else if (unavailable && workspace.factories.some((f) => f.id === pending.target)) {
+      merging.current = undefined
+      setSelection({ workspace: workspace.id, factory: pending.target })
+    }
+  }, [selection, unavailable, workspace])
   useEffect(() => {
     // Pin default selections too, so reordering the YAML never redirects a reload.
     if (!unavailable) {
@@ -578,6 +591,9 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
                 <FactoryCanvas
                   dirty={canvasDirty}
                   expand={(id) => selectChat(workspace.id, id)}
+                  prepareMerge={(target) => {
+                    merging.current = target ? { source: selection, target } : undefined
+                  }}
                   key={editorId}
                   inert={Boolean((phone && panel) || (narrow() && sidebar))}
                 />

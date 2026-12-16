@@ -678,12 +678,12 @@
     border-top: 1px solid var(--edge);
   }
 }
-.t3-approval {
+.t3-agent-mode {
   display: grid;
   gap: 6px;
   font-size: 13px;
 }
-.t3-approval .chat-mode {
+.t3-agent-mode .chat-mode {
   width: 100%;
   background: var(--field);
   border: 1px solid var(--edge);
@@ -692,10 +692,10 @@
   min-height: 38px;
   font-size: 13px;
 }
-.t3-approval .chat-mode svg:last-of-type {
+.t3-agent-mode .chat-mode svg:last-of-type {
   margin-left: auto;
 }
-.t3-approval .chat-mode span {
+.t3-agent-mode .chat-mode span {
   display: inline;
 }
 

@@ -1834,6 +1834,13 @@ test('T3 uses the saved mode without a second Factory authorization', async ({ s
   await settle.click()
   const mode = button(p, 'Approval mode')
   await expect(mode).toHaveText('Supervised')
+  const model = p.getByLabel('Model', { exact: true })
+  const horizontalBounds = (field: typeof mode) =>
+    field.evaluate((node) => {
+      const { left, right } = node.getBoundingClientRect()
+      return [left, right]
+    })
+  expect(await horizontalBounds(mode)).toEqual(await horizontalBounds(model))
   await mode.click()
   await p.getByRole('option', { name: 'Full access', exact: true }).click()
   await button(p, 'Save agent').click()

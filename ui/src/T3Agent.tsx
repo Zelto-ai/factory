@@ -167,7 +167,7 @@ export function useT3Agent(agent: Agent, owner: boolean) {
                   selected={model}
                   onChange={(id) => update({ model: JSON.stringify([providerId, id]) })}
                 />
-                <div className="t3-approval">
+                <div className="t3-agent-mode">
                   Approval mode
                   <ModePicker<T3RuntimeMode>
                     name="Approval mode"

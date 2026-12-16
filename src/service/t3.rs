@@ -431,6 +431,64 @@ fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
+// Expose selector IDs and labels only, never relay URLs, authorization state or project paths.
+pub(super) fn chat_catalog(project: &Path, workspace: &str, text: &str) -> Value {
+    let lower = text.to_lowercase();
+    if ![
+        "t3",
+        "provider",
+        "model",
+        "repository",
+        "environment",
+        "repo ",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+    {
+        return Value::Null;
+    }
+    let Ok(catalog) = file(project, workspace).and_then(|path| aggregate(&path)) else {
+        return Value::Null;
+    };
+    let label = |item: &Value| json!({"id":item["id"],"name":item["name"].as_str().or_else(||item["label"].as_str()).map(|v|super::chat_context::excerpt(v,96))});
+    let mut result = Vec::new();
+    let mut budget = 16000;
+    for env in rows(&catalog["environments"]) {
+        let mut entry = label(env);
+        entry["projects"] = json!(
+            rows(&env["projects"])
+                .iter()
+                .take(50)
+                .map(label)
+                .collect::<Vec<_>>()
+        );
+        entry["providers"] = json!(
+            rows(&env["providers"])
+                .iter()
+                .take(10)
+                .map(|p| {
+                    let mut row = label(p);
+                    row["models"] = json!(
+                        rows(&p["models"])
+                            .iter()
+                            .take(30)
+                            .map(label)
+                            .collect::<Vec<_>>()
+                    );
+                    row
+                })
+                .collect::<Vec<_>>()
+        );
+        let len = entry.to_string().len();
+        if len > budget {
+            break;
+        }
+        budget -= len;
+        result.push(entry);
+    }
+    json!(result)
+}
+
 pub(super) fn chat_models(project: &Path, workspace: &str) -> Result<Vec<String>, String> {
     let catalog = aggregate(&file(project, workspace)?)?;
     let mut models = Vec::new();

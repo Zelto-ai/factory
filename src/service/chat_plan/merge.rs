@@ -166,8 +166,44 @@ fn append_layout(dest: &mut Map<String, Value>, source: &Value) -> Result<(), St
             .collect();
         let mut local = HashSet::new();
         let mut seq = 0;
-        for original in value.as_array().ok_or(CONFLICT)? {
+        let incoming = value.as_array().ok_or(CONFLICT)?;
+        let mut groups = HashMap::new();
+        if key == "annotations" {
+            // A card ID scopes several widgets to a single canvas. Reserve the
+            // whole incoming namespace before picking a new ID for a collision.
+            let existing: HashSet<_> = items
+                .iter()
+                .filter(|it| it["type"] == "metric")
+                .filter_map(|it| it["groupId"].as_str().map(str::to_owned))
+                .collect();
+            let mut reserved = existing.clone();
+            let names = incoming
+                .iter()
+                .filter(|it| it["type"] == "metric")
+                .filter_map(|it| it["groupId"].as_str());
+            reserved.extend(names.clone().map(str::to_owned));
+            let mut n = 0;
+            for name in names {
+                if existing.contains(name) && !groups.contains_key(name) {
+                    loop {
+                        n += 1;
+                        let id = format!("merged-group-{n}");
+                        if reserved.insert(id.clone()) {
+                            groups.insert(name, id);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        for original in incoming {
             let mut item = original.clone();
+            if item["type"] == "metric"
+                && let Some(replacement) =
+                    original["groupId"].as_str().and_then(|id| groups.get(id))
+            {
+                item["groupId"] = json!(replacement);
+            }
             if let Some(id) = original["id"].as_str() {
                 if !local.insert(id) {
                     return Err(
@@ -328,6 +364,24 @@ mod tests {
         assert_ne!(layout["comments"][1]["id"], "pin");
         assert_eq!(layout["comments"][1]["target"], format!("annotation:{id}"));
         assert_eq!(layout["comments"][1]["y"], 7);
+    }
+
+    #[test]
+    fn merging_preserves_independent_metric_cards_with_matching_group_ids() {
+        let mut ws = sample();
+        for factory in &mut ws.factories {
+            factory.layout["annotations"] = json!([
+                {"id":"a","type":"metric","metric":"pages","groupId":"scorecard","x":0,"y":0},
+                {"id":"b","type":"metric","metric":"clicks","groupId":"scorecard","x":0,"y":100}
+            ]);
+        }
+        merge(&mut ws, "research", &["script".into()]).unwrap();
+        let items = &ws.factories[0].layout["annotations"];
+        assert_eq!(items[0]["groupId"], "scorecard");
+        assert_eq!(items[1]["groupId"], "scorecard");
+        assert_ne!(items[2]["groupId"], "scorecard");
+        assert_eq!(items[2]["groupId"], items[3]["groupId"]);
+        assert_eq!(items[2]["metric"], "pages");
     }
 
     #[test]

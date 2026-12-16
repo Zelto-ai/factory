@@ -7,6 +7,7 @@ import {
   type CommentChange,
 } from "./comments.js";
 import type {
+  DesignEdit,
   AgentCloneInput,
   AgentInput,
   CanvasComment,
@@ -582,6 +583,11 @@ export class WorkspaceClient {
     return this.#client.t3(this.id, request, signal);
   }
 
+  /** Discover edits with no arguments, preview a batch, or apply the exact reviewed revision. */
+  design(edits: DesignEdit[] = [], revision?: string) {
+    return this.#client.command({ action: "design", workspace: this.id, edits, revision });
+  }
+
   /** Read current values and recent history, or submit a keyed measurement. */
   metrics(request: MetricRequest = { operation: "list" }) {
     return this.#client.command({ action: "metrics", workspace: this.id, request });
@@ -920,6 +926,8 @@ export class WorkspaceClient {
         throw new FactoryError("Choose counter, kpi, chart or goal.");
       if (typeof widget.metric !== "string" || !/^[a-z0-9_-]{1,96}$/.test(widget.metric))
         throw new FactoryError("Use a valid workspace metric ID.");
+      if (widget.groupId !== undefined && !/^[a-z0-9_-]{1,96}$/.test(widget.groupId))
+        throw new FactoryError("Choose a valid metric group ID.");
       if (!widget.label.trim() || widget.label.length > 80)
         throw new FactoryError("Choose a metric label with 1–80 characters.");
       if (!Number.isFinite(widget.x) || !Number.isFinite(widget.y))

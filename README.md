@@ -51,6 +51,10 @@ In T3 Code, open **Settings → Sharing & access → Use in another app (MCP)** 
 
 Existing manual agents load disabled and keep their connections. Select a provider, enable the agent and save. Human approvals stay on channels.
 
+## Edit a workspace from any client
+
+[Preview and apply workspace edits](docs/parity.md) with Factory Chat, `factory design`, `factory_design` over MCP, HTTP or the SDK. Try “Give every agent on this canvas a different icon” or “Group my SEO metrics into one card.” See [MCP design](docs/mcp-architecture.md) for tool selection and access.
+
 ## Start in Chat
 
 Choose a provider and model in the composer. If Codex or Claude Code is missing, the owner can [install its CLI from the model picker](docs/chat-providers.md#install-a-missing-cli-from-factory). [Set up Codex, Claude Code or Ollama](docs/chat-providers.md), [connect Antigravity](docs/chat-providers.md#use-orca-antigravity-cursor-or-hermes), or [enable Grok or OpenRouter](docs/chat-providers.md#use-grok-or-openrouter). Connect [Cursor, Orca or Hermes](docs/chat-providers.md#use-orca-antigravity-cursor-or-hermes) in workspace **Settings** to use them in Chat and on the canvas. Try “Build a podcast factory with an episode ideas board, an outline writer and a human review step.” Review the proposed changes, request a revision, then choose **Approve** and **Open canvas**. No model is required to edit the canvas directly.
@@ -105,6 +109,8 @@ Choose **Content** when creating a workspace, or run `factory init --template co
 ## Track numbers on the canvas
 
 Press **M** and click the canvas to place a metric. Choose a counter, KPI, chart or goal. For example, create an “Organic clicks” chart with ID `organic-clicks` and record the latest weekly total. Drag a line between an agent and the metric, or open the widget and select a **Linked agent**. Click the widget or the dashed line to edit the metric in the right sidebar or remove its link. New links default to setting the latest value. Choose **Set the latest value** for a weekly total or **Add to the current value** for new events. Describe what counts, such as “Organic clicks for the last complete week in Search Console.” Save the widget. Factory asks the agent to measure it on future runs and saves reported numbers with the result. An unavailable value shows as **Not reported** in the task and leaves the previous measurement intact. [Learn how to report metrics](docs/agents.md#track-a-workspace-metric).
+
+To combine existing readings, click a metric and choose **Group metrics**. Select readings in display order or use **Select all from** for the reporting agent. **Save group** leaves one card with the first three readings and a **+N** button. Open it to see every value in the right sidebar. Use **Add metric** to put another reading on that card, or **Edit group** to change its members. Each metric keeps its agent link and history.
 
 Use **Insert metric** in agent instructions, a task or a scheduled brief. For example, “Compare this week’s Search Console data with our previous total of {{metrics.organic-clicks}} clicks.” The worker reads the current number at execution time. Removing the widget leaves the metric available for other factories in the workspace.
 

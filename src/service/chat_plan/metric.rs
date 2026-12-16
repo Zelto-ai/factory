@@ -3,11 +3,14 @@ use super::{Factory, Workspace, label, short};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Metric {
     factory: String,
     id: String,
+    /// Optional canvas annotation ID for referencing a new widget in the same batch.
+    #[serde(rename = "widgetId")]
+    widget_id: Option<String>,
     label: String,
     display: Option<String>,
     agent: Option<String>,
@@ -40,6 +43,12 @@ pub(super) fn context(ws: &Workspace) -> Vec<Value> {
             let mut row = json!({"factory":factory.id,"id":w["metric"],
                 "label":short(w["label"].as_str().unwrap_or_default()),
                 "display":short(w["display"].as_str().unwrap_or("counter"))});
+            if let Some(id) = w["id"].as_str() {
+                row["widgetId"] = json!(short(id));
+            }
+            if let Some(id) = w["groupId"].as_str().filter(|g| valid_id(g)) {
+                row["groupId"] = json!(id);
+            }
             if let Some(agent) = w["agentId"].as_str().filter(|a| valid_id(a)) {
                 row["agent"] = json!(agent);
                 row["operation"] = json!(short(w["operation"].as_str().unwrap_or("record")));
@@ -100,13 +109,21 @@ pub(super) fn add(ws: &mut Workspace, metric: Metric) -> Result<String, String> 
         _ => return Err("Use counter, chart, kpi or goal. Only goals have a target.".into()),
     }
     let items = annotations(factory);
-    let prefix = format!("metric-{}", &metric.id[..metric.id.len().min(76)]);
-    let mut id = prefix.clone();
-    let mut suffix = 2;
-    while items.iter().any(|w| w["id"] == id) {
-        id = format!("{prefix}-{suffix}");
-        suffix += 1;
-    }
+    let id = if let Some(id) = metric.widget_id {
+        if !valid_id(&id) || items.iter().any(|w| w["id"] == id) {
+            return Err("Choose an unused widget ID with 1–96 lowercase letters, digits, underscores or hyphens.".into());
+        }
+        id
+    } else {
+        let prefix = format!("metric-{}", &metric.id[..metric.id.len().min(76)]);
+        let mut id = prefix.clone();
+        let mut suffix = 2;
+        while items.iter().any(|w| w["id"] == id) {
+            id = format!("{prefix}-{suffix}");
+            suffix += 1;
+        }
+        id
+    };
     let (x, y) = position(factory);
     let mut widget = json!({"type":"metric","id":id,"x":x,"y":y,"metric":metric.id,"label":name,"display":display});
     if let Some(target) = metric.target {
@@ -187,7 +204,7 @@ mod tests {
         assert_eq!(
             context(&ws),
             vec![
-                json!({"factory":"research","id":"pages","label":"Pages created","display":"counter","agent":"researcher","operation":"increment"})
+                json!({"factory":"research","id":"pages","widgetId":"metric-pages-2","label":"Pages created","display":"counter","agent":"researcher","operation":"increment"})
             ]
         );
         add(&mut ws, request(json!({"display":"goal","target":50}))).unwrap();
@@ -224,6 +241,7 @@ mod tests {
         let mut ws = sample();
         for invalid in [
             json!({"id":"Bad ID"}),
+            json!({"widgetId":"Bad ID"}),
             json!({"display":"goal"}),
             json!({"display":"goal","target":0}),
             json!({"display":"fake"}),

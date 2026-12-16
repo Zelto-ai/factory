@@ -68,7 +68,7 @@ pub(super) fn check_edit(user: &User, old: &Workspace, new: &Workspace) -> Resul
         prior.name.clone_from(&new.name);
         prior.logo.clone_from(&new.logo);
     }
-    if json!(prior) == json!(new) {
+    if super::same_snapshot(json!(prior), json!(new)) {
         return Ok(());
     }
     require(user, &old.id, Access::Editor)?;
@@ -173,7 +173,9 @@ impl Service {
         {
             return Err(FORBIDDEN.into());
         }
-        if base.version != current.version || json!(base.workspaces) != json!(visible) {
+        if base.version != current.version
+            || !super::same_snapshot(json!(base.workspaces), json!(visible))
+        {
             return Err("Factory changed on disk. Reload before saving.".into());
         }
         for (ws, new) in visible.into_iter().zip(&config.workspaces) {
@@ -301,6 +303,14 @@ impl Service {
             | InstallCli { .. }
             | InstallAgent { .. } => {
                 return Err(FORBIDDEN.into());
+            }
+            Design {
+                workspace,
+                edits,
+                revision,
+            } => {
+                require(user, &workspace, Access::Editor)?;
+                return self.design(Some(user), &workspace, edits, revision);
             }
             RemoveAgent {
                 workspace,

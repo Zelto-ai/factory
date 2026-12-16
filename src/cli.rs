@@ -46,6 +46,14 @@ enum Command {
         #[arg(long)]
         remove: bool,
     },
+    /// Preview workspace edits, apply with --revision, or list the JSON schema with no edits
+    Design {
+        /// JSON object or ordered array. Use - to read stdin
+        edits: Option<String>,
+        /// Commit the exact edits from this preview
+        #[arg(long, requires = "edits")]
+        revision: Option<String>,
+    },
     /// Remove one agent and its triggers. Keep workspace channels and task history
     RemoveAgent {
         /// Factory ID from factory plan
@@ -940,6 +948,20 @@ async fn execute(cli: &Cli) -> Output {
                     },
                 )?;
                 let mut summary = String::new();
+                if let factory::service::chat::Request::Preview { thread, turn } = request
+                    && let Some(revision) = value["revision"].as_str()
+                {
+                    let preview = if let Some(command) = value["command"].as_str() {
+                        display_text(command)
+                    } else {
+                        serde_json::to_string_pretty(&value["preview"])
+                            .map_err(|e| e.to_string())?
+                    };
+                    summary = format!(
+                        "{preview}\nTo approve, run factory chat apply -w {} {thread} {turn} --revision {revision}",
+                        ws.id
+                    );
+                }
                 if let Some(turns) = value["turns"].as_array() {
                     let thread = value["thread"]["id"].as_str().unwrap_or("");
                     if matches!(request, factory::service::chat::Request::Send { .. })
@@ -967,7 +989,7 @@ async fn execute(cli: &Cli) -> Output {
                         }
                         if status == "proposed" {
                             summary.push_str(&format!(
-                                "To apply, run factory chat apply -w {} {thread} {id}\n",
+                                "To review, run factory chat preview -w {} {thread} {id}\n",
                                 ws.id
                             ));
                         }
@@ -1012,6 +1034,28 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
         text: d.text.clone(),
     };
     let action = match &cli.command {
+        Design { edits, revision } => {
+            let edits = match edits.as_deref() {
+                None => vec![],
+                Some(raw) => {
+                    let value: serde_json::Value = if raw == "-" {
+                        serde_json::from_reader(std::io::stdin())
+                    } else {
+                        serde_json::from_str(raw)
+                    }
+                    .map_err(|e| format!("Expected an edit or array of edits in JSON. {e}"))?;
+                    match value {
+                        serde_json::Value::Array(v) => v,
+                        other => vec![other],
+                    }
+                }
+            };
+            Action::Design {
+                workspace,
+                edits,
+                revision: revision.clone(),
+            }
+        }
         RemoveAgent {
             factory,
             agent,
@@ -1163,6 +1207,25 @@ fn operate(cli: &Cli, app: Service, ws: &Workspace) -> Output {
     let value = app.execute(action)?;
     let plain = if cli.json {
         String::new()
+    } else if let Design { .. } = &cli.command {
+        if value.get("schema").is_some() {
+            serde_json::to_string_pretty(&value).unwrap()
+        } else {
+            let mut lines = value["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|s| s.as_str().map(display_text))
+                .collect::<Vec<_>>();
+            if let Some(token) = value["revision"].as_str() {
+                lines.push(format!(
+                    "Preview only. Repeat with --revision {token} to apply."
+                ));
+            } else {
+                lines.push("Applied.".into());
+            }
+            lines.join("\n")
+        }
     } else if let RemoveAgent { factory, agent, .. } = &cli.command {
         let detached: Vec<String> =
             serde_json::from_value(value["detached"].clone()).map_err(|e| e.to_string())?;

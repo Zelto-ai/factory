@@ -17,6 +17,7 @@ export type MetricWidget = Point & {
   type: 'metric'
   id: string
   metric: string
+  groupId?: string
   label: string
   display: 'counter' | 'kpi' | 'chart' | 'goal'
   target?: number
@@ -151,6 +152,12 @@ export function readLayout(factory: Factory): Required<Pick<Layout, 'positions' 
   }
 }
 
+export function metricGroupId(item: MetricWidget) {
+  return typeof item.groupId === 'string' && /^[a-z0-9_-]{1,96}$/.test(item.groupId)
+    ? item.groupId
+    : undefined
+}
+
 export function stations(workspace: Workspace, factory: Factory) {
   const { positions, annotations } = readLayout(factory)
   const used = new Set(factory.agents.flatMap((a) => [...a.watches, ...a.outputs]))
@@ -169,10 +176,23 @@ export function stations(workspace: Workspace, factory: Factory) {
   const auto = arrange([...nodes.keys()], wires)
   const locations: Record<string, Point> = {}
   for (const key of nodes.keys()) locations[key] = positions[key] ?? auto[key]
+  // Project a group as one card and one edge per reporting agent. The
+  // underlying widgets and their individual reporting rules stay intact.
+  const groups = new Map<string, string>()
+  const reports = new Set<string>()
   for (const a of annotations) {
     const key = annotationKey(a.id)
-    if (a.type === 'metric' && a.agentId && nodes.has(agentKey(a.agentId)))
-      wires.push({ from: agentKey(a.agentId), to: key })
+    if (a.type === 'metric') {
+      const group = metricGroupId(a)
+      const leader = group && groups.get(group)
+      const to = leader || key
+      if (a.agentId && nodes.has(agentKey(a.agentId)) && !reports.has(a.agentId + ':' + to)) {
+        wires.push({ from: agentKey(a.agentId), to })
+        reports.add(a.agentId + ':' + to)
+      }
+      if (leader) continue
+      if (group) groups.set(group, key)
+    }
     nodes.set(key, { type: 'annotation', annotation: a })
     locations[key] = { x: a.x, y: a.y }
   }
@@ -214,7 +234,16 @@ export function position(factory: Factory, key: string, p: Point) {
   const layout = (factory.layout ??= {})
   if (key.startsWith('annotation:')) {
     const item = layout.annotations?.find((a) => a && annotationKey(a.id) === key)
-    if (item) Object.assign(item, xy)
+    if (item?.type === 'metric' && metricGroupId(item)) {
+      const dx = xy.x - item.x,
+        dy = xy.y - item.y
+      for (const member of readLayout(factory).annotations) {
+        if (member.type === 'metric' && member.groupId === item.groupId) {
+          member.x += dx
+          member.y += dy
+        }
+      }
+    } else if (item) Object.assign(item, xy)
   } else {
     const positions = (layout.positions ??= {})
     if (typeof positions !== 'object' || Array.isArray(positions))
@@ -344,6 +373,14 @@ export function removeStation(factory: Factory, key: string) {
     }
   }
   if (key.startsWith('annotation:') && factory.layout?.annotations) {
+    const removed = readLayout(factory).annotations.find((a) => annotationKey(a.id) === key)
+    if (removed?.type === 'metric' && metricGroupId(removed)) {
+      const members = readLayout(factory).annotations.filter(
+        (a): a is MetricWidget => a.type === 'metric' && a.groupId === removed.groupId,
+      )
+      if (members[0] === removed && members[1]) Object.assign(members[1], { x: removed.x, y: removed.y })
+      if (members.length === 2) for (const member of members) delete member.groupId
+    }
     factory.layout.annotations = factory.layout.annotations.filter((a) => !a || annotationKey(a.id) !== key)
   }
   if (factory.layout?.positions) delete factory.layout.positions[key]

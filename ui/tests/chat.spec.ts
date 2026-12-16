@@ -38,7 +38,7 @@ const test = base.extend<{
       console.log(JSON.stringify({type:'turn.completed'}))
       process.exit(0)
     }
-    const {request,history}=JSON.parse(prompt.trim().split('\\n').at(-1))
+    const {request,history,agentEvidence,workspace}=JSON.parse(prompt.trim().split('\\n').at(-1))
     if(request==='Wait')setTimeout(()=>{},30000)
     else {
       const revise=request==='Revise'&&history.some(x=>x.draft)
@@ -55,6 +55,32 @@ const test = base.extend<{
       if(request.startsWith('Remove the spec writer and its linked channels') && prompt.includes('"op":"remove_agent"')){
         reply.answer='Remove the writer and detach its channels on this canvas.'
         reply.changes=[{op:'remove_agent',factory:'support',id:'writer',detach_boards:true}]
+      }
+      if(request==='What does the Spec writer do?' || request==='And its last run?'){
+        const [worker]=agentEvidence.agents
+        const schedule=workspace.triggers.find(t=>t.id==='morning')
+        const valid=agentEvidence.agents.length===1 && worker.id==='writer' &&
+          worker.instructions.includes('Reproduce the issue') && worker.provider==='mock' &&
+          schedule.cron==='0 9 * * 1-5' && schedule.timezone==='America/Los_Angeles' &&
+          !schedule.enabled && worker.recentRuns[0]?.output.includes('Fixture report') &&
+          !prompt.includes('FACTORY_HOOK_TICKET')
+        reply.answer=valid?'Writer evidence verified for '+request:'Missing evidence'
+        reply.changes=[]
+      }
+      if(request==='Record 12 leads' && prompt.includes('op "command"')){
+        reply.answer='Record the supplied value.'
+        reply.changes=[{op:'command',action:'metrics',request:{operation:'record',id:'leads',value:12}}]
+      }
+      if(request==='Clone the writer and add a KPI'){
+        reply.answer='Clone and measure.'
+        reply.changes=[{op:'clone_agent',id:'writer',newId:'second',name:'Second writer'},
+          {op:'set_agent_avatar',id:'second',icon:'pip'},
+          {op:'add_metric',factory:'support',id:'leads',label:'Leads',agent:'second',display:'counter'},
+          {op:'update_metric',factory:'support',id:'leads',display:'kpi'}]
+      }
+      if(request==='Help me connect T3' && prompt.includes('op":"open')){
+        reply.answer='Approve access in T3 settings.'
+        reply.changes=[{op:'open',page:'t3'}]
       }
       if(request==='Remove gate')reply.changes=[{op:'set_board_review',id:'specs',review:false}]
       if(request==='Mixed')reply.changes.push({op:'rename',kind:'agent',id:'writer',name:'Mixed rename'})
@@ -152,6 +178,63 @@ async function choosePermission(p: Page, mode: string) {
   await expect(picker).toHaveText(mode)
   await expect(menu).toBeHidden()
 }
+
+test('questions and follow-ups use current settings, real schedules and recent results', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const before = readFileSync(file, 'utf8')
+  execFileSync(binary, ['run', '-w', 'studio', 'writer', 'Fixture report'], { cwd })
+  await expect
+    .poll(() => {
+      const state = JSON.parse(
+        execFileSync(binary, ['command', '--json'], { cwd, input: '{"action":"state"}', encoding: 'utf8' }),
+      )
+      return state.tasks.some((t: { output?: string }) => t.output?.includes('Fixture report'))
+    })
+    .toBe(true)
+  for (const question of ['What does the Spec writer do?', 'And its last run?']) {
+    await send(p, question)
+    await expect(p.getByText('Writer evidence verified for ' + question)).toBeVisible()
+  }
+  expect(readFileSync(file, 'utf8')).toBe(before)
+})
+
+test('live actions and compound design changes require exact review', async ({
+  home: { page: p, cwd },
+}) => {
+  const metrics = () =>
+    JSON.parse(
+      execFileSync(binary, ['metrics', 'list', '-w', 'studio', '--json'], { cwd, encoding: 'utf8' }),
+    ).metrics
+  const file = join(cwd, 'factory.yaml')
+  const before = readFileSync(file, 'utf8')
+  await choosePermission(p, 'Auto-apply')
+  await send(p, 'Record 12 leads')
+  await expect(p.getByText('Review action', { exact: true })).toBeVisible()
+  expect(metrics()).toHaveLength(0)
+  await button(p, 'Approve').click()
+  await expect(p.getByRole('heading', { name: 'Action completed' })).toBeVisible()
+  expect(metrics()[0].value).toBe(12)
+  await send(p, 'Clone the writer and add a KPI')
+  await expect(button(p, 'Approve')).toBeEnabled()
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  await button(p, 'Approve').click()
+  await expect(p.getByText('Changes applied', { exact: true })).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toContain('Second writer')
+  expect(readFileSync(file, 'utf8')).toContain('display: kpi')
+})
+
+test('Chat hands off private T3 setup without sending credentials or editing the workspace', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const original = readFileSync(file, 'utf8')
+  await send(p, 'Help me connect T3')
+  await p.locator('.chat-turn').getByRole('button', { name: 'T3 Code settings' }).click()
+  await expect(p).toHaveURL(/page=t3/)
+  expect(readFileSync(file, 'utf8')).toBe(original)
+})
 
 test('CLI modes are per-send and Auto-apply still protects review gates', async ({
   home: { cwd, url, page: p },

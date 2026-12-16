@@ -60,6 +60,53 @@ function preference(key: string): Preference | undefined {
   }
 }
 
+function SetupControl({ details }: { details: string }) {
+  const { workspace, openSettings, open, openChannels, navigate } = useEditor()
+  const control = JSON.parse(details)
+  if (control?.op !== 'open') return null
+  const labels = {
+    t3: 'T3 Code settings',
+    members: 'Workspace members',
+    settings: 'Workspace settings',
+    definition: 'Workspace definition',
+    updates: 'Updates',
+    new_workspace: 'New workspace',
+    connect_agent: 'Connect your agent',
+    cursor: 'Cursor',
+    hermes: 'Hermes',
+    orca: 'Orca',
+    channels: 'Channels',
+    board_sync: 'Channel sync',
+    agent_settings: 'Agent settings',
+  }
+  const page = control.page as keyof typeof labels
+  if (!Object.hasOwn(labels, page)) return null
+  function visit() {
+    switch (page) {
+      case 'new_workspace':
+        return open({ kind: 'create', item: 'workspace' })
+      case 'connect_agent':
+        return open({ kind: 'help' })
+      case 'channels':
+        return openChannels(workspace.id, control.id || undefined)
+      case 'board_sync':
+        return open({ kind: 'board', id: control.id, sync: true })
+      case 'agent_settings': {
+        const factory = workspace.factories.find((f) => f.agents.some((a) => a.id === control.id))
+        if (factory) navigate(workspace.id, factory.id, { kind: 'agent', id: control.id })
+        return
+      }
+      default:
+        return openSettings(page)
+    }
+  }
+  return (
+    <button type="button" className="secondary" onClick={visit}>
+      {labels[page]}
+    </button>
+  )
+}
+
 function Turn({
   turn,
   actionable,
@@ -84,6 +131,7 @@ function Turn({
   previewError?: string
 }) {
   const applied = turn.status === 'applied'
+  const command = turn.details && JSON.parse(turn.details).changes?.[0]?.op === 'command'
   const pending = turn.status === 'pending'
   return (
     <article className="chat-turn">
@@ -120,6 +168,7 @@ function Turn({
             <Artifacts items={turn.artifacts} />
           </>
         )}
+        {turn.status === 'answered' && turn.details && <SetupControl details={turn.details} />}
         {turn.status === 'failed' && !turn.answer && (
           <p className="error">The provider couldn’t finish this request. Check the model and try again.</p>
         )}
@@ -136,8 +185,10 @@ function Turn({
               {applied ? (
                 <>
                   <Check size={16} />
-                  Changes applied
+                  {command ? 'Action completed' : 'Changes applied'}
                 </>
+              ) : command ? (
+                'Review action'
               ) : (
                 'Review changes'
               )}
@@ -245,7 +296,7 @@ function OwnerChat({
   const turns = active?.turns || []
   const pending = turns.find((t) => t.status === 'pending')
   const proposal = [...turns].reverse().find((t) => t.status === 'proposed')
-  const lastBuild = proposal ?? [...turns].reverse().find((t) => t.status === 'applied')
+  const lastBuild = proposal ?? [...turns].reverse().find((t) => t.status === 'applied' && t.factory)
   const reviewed = proposal && proposal.id === preview?.turn ? preview : undefined
   const drawing = proposal ? reviewed?.state?.preview : lastBuild ? workspace : undefined
   const proposedWorkspace = reviewed?.state?.preview
@@ -488,7 +539,8 @@ function OwnerChat({
       }
       if (operation === 'apply') {
         await refresh()
-        if (id === generation.current) notify('Changes applied to the canvas')
+        if (id === generation.current)
+          notify(reviewed?.state?.command ? 'Action completed' : 'Changes applied to the canvas')
       }
     } catch (e) {
       if (mergingCanvas) canvas.prepareMerge()
@@ -583,7 +635,10 @@ function OwnerChat({
                       apply={() => void action('apply', t)}
                       verified={!!reviewed?.state?.revision}
                       previewError={t === proposal ? reviewed?.error : undefined}
-                      expandReview={t === proposal && (removed.length > 0 || removingAgents)}
+                      expandReview={
+                        t === proposal &&
+                        (!!reviewed?.state?.command || removed.length > 0 || removingAgents)
+                      }
                       rechecked={t === proposal && reviewed?.state?.updated}
                       showDiagram={
                         !canvas && t === lastBuild && drawing && !showDiagram
@@ -792,8 +847,8 @@ function OwnerChat({
                     : permission === 'auto_apply'
                       ? 'Removing agents, merging factories, linking metrics to agents, live actions and removing review gates still need approval.'
                       : thread
-                        ? 'Start a new chat to switch providers. Follow-ups include recent messages and workspace context.'
-                        : 'Your model receives your message and workspace context. History stays on this host.'}
+                        ? 'Follow-ups include recent messages, agent settings and run excerpts. Start a new chat to switch providers.'
+                        : 'Your model receives workspace context, including instructions and recent results for agents you name.'}
               </p>
             </div>
           </section>

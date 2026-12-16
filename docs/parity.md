@@ -1,28 +1,28 @@
-# Interface parity audit
+# Factory interface parity
 
-This source review covers the six interfaces in [AGENTS.md](../AGENTS.md) as of December 15, 2026. The table identifies specific gaps. It does not certify every feature. A generic definition save can produce many of the same results, but requires the caller to know the schema and implement the edit.
+Factory has six entry points. The UI and Factory Chat let people inspect and review changes. The CLI, MCP, HTTP API and TypeScript SDK let software make the same workspace edits. Every interface uses the Rust service for validation and persistence. The table covers the workflows audited here. It does not certify every possible action or client combination.
 
-| User goal | UI | CLI | MCP | HTTP API | SDK | Factory Chat |
-| --- | --- | --- | --- | --- | --- | --- |
-| Remove an agent and optionally detach unused channels | Inspector | remove-agent | factory_remove_agent | remove_agent | removeAgent | Reviewed proposal |
-| Clone an agent without connections | Inspector | Edit definition | Edit definition | Edit definition | cloneAgent | Missing |
-| Edit an existing widget, relink it or remove it | Canvas | Edit layout | Edit layout | Edit layout | setMetricWidget | Can add only |
-| Record or increment a measurement | Canvas | metrics | factory_metrics | metrics | metrics | Can read current values only |
-| Enable, edit or remove an existing schedule or webhook | Triggers | Edit definition | Edit definition | Edit definition | Edit definition | Can add paused triggers only |
-| Change agent appearance | Inspector | Edit layout | Edit layout | Edit layout | setAgentAvatar | Missing |
-| Leave or resolve a canvas comment | Canvas | comment | Edit layout | Edit layout | addComment, resolveComment | Can receive attached feedback only |
-| Inspect a run or send a result back | Task details | Task commands | State and send_back tools | state, send_back | Task methods | Missing |
-| Merge factories | Chat preview | Chat or edit definition | Chat or edit definition | Chat or edit definition | Chat or edit definition | Reviewed proposal |
+## Definition edits
 
-## What to address next
+Use the inspector or canvas in the UI. In Factory Chat, name the target factory and request a change. For the same operation programmatically, use `factory design -w WORKSPACE`, `factory_design`, an HTTP request with `"action":"design"` to `/api/v1/command`, or `client.workspace(id).design(edits, revision?)`. Omit edits for the schema. Preview a batch, inspect its result and pass its revision with exactly the same edits to apply. A changed workspace invalidates the revision. Read-only MCP permits discovery and previews.
 
-1. Give clone, widget editing and trigger management shared Rust operations. Expose each operation by name and cover the same resulting definition in every client.
-2. Give Chat scoped access to task status and run history before adding task actions. Require the same task revision, permissions and assignment checks as the existing commands. Test stale responses and duplicate submissions.
-3. Review the remaining settings and operational flows individually. Chat cannot currently configure providers, manage membership, run Doctor or manage channel discussions. Keep sign-in, approval and credential entry in trusted controls. Never put credentials in a model prompt.
+| Goal | Shared operations | UI |
+| --- | --- | --- |
+| [Configure agents](parity-agents.md) | add_agent, clone_agent, configure_agent, set_agent_avatar, remove_agent | Agent inspector |
+| Manage schedules and webhooks | create_trigger, update_trigger, remove_trigger | Triggers |
+| Organize factories and channels | add_factory, merge_factories, rename, add_board, place_board, detach_board, set_board_review | Canvas, channel settings and Chat preview |
+| [Manage metrics](parity-canvas.md) | add_metric, update_metric, set_metric_group, remove_widget | Canvas and metric inspector |
+| Arrange and annotate | set_annotation, move_node, reset_positions, remove_widget | Canvas |
+| Discuss changes | add_comment, reply_comment, edit_comment, move_comment, resolve_comment, delete_comment | Comment pins |
+| Change workspace identity | workspace_settings | Settings |
+
+## Runtime and access
+
+- Named-agent questions include saved configuration and bounded run evidence. For activity and a specific task, use the [reviewed actions](parity-actions.md) in Chat, the inspector, or state and task methods in clients.
+- Task assignment, review, send-back, retry, acknowledgement, measurements, discussion and membership operations use existing service actions. Chat proposes one operational command at a time. Approval is required even in Auto-apply. Definition edits cannot be bundled with a live action.
+- Chat opens trusted controls for sign-in, connections, uploads, installing software and invitation links. These flows require a person or an authenticated host client. The model does not receive credentials or private installation commands. Raw project replacement remains an advanced client operation.
+- The local MCP process has project access. Use authenticated HTTP sessions for user-level access restrictions. See [MCP design](mcp-architecture.md).
 
 ## Evidence
 
-- [Chat operations and context](../src/service/chat_plan.rs) and [permission and apply flow](../src/service/chat.rs)
-- [Service actions](../src/service.rs), [CLI commands](../src/cli.rs), [MCP tool generation](../src/mcp.rs) and [typed client](../sdk/src/index.ts)
-- [Clone instructions](agents.md#clone-an-agent), [canvas data](../SPEC.md), [widget editor](../ui/src/CanvasMetrics.tsx) and [metric operations](../src/service/metrics.rs)
-- [Removal tests](../src/service/removal.rs), [Chat scenarios](../ui/tests/chat.spec.ts), [CLI and MCP scenarios](../scripts/check-mcp.py) and [SDK over HTTP](../sdk/test/local.test.mjs)
+[CLI and MCP contract tests](../scripts/check-mcp.py), [Chat and CLI preview comparisons](../tests/canvas_design.rs), [SDK over HTTP](../sdk/test/local.test.mjs) and [Chat browser tests](../ui/tests/chat.spec.ts) cover representative workflows. The [SDK generator](../scripts/design-sdk.py) checks the edit types against the Rust schema in CI. Mock-provider tests verify the contract. A live model can still choose the wrong operation or need clarification.

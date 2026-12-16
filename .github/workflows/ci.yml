@@ -20,6 +20,7 @@ jobs:
       - name: Check the Vercel Board bridge against a local board
         working-directory: integrations/vercel-board
         run: npm ci && npm test && npm run smoke && npm run smoke -- --factory-cli
+      - run: python3 scripts/design-sdk.py --check
       - run: python3 scripts/check-mcp.py
       - name: Update a live server and roll back a broken release
         run: python3 scripts/check-update.py

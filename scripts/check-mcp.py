@@ -160,7 +160,15 @@ def check(exe, cwd, env, read_only):
             assert all(check["level"] == "ok" for check in report["checks"])
             assert not call("members", workspace="studio")["invites"]
             if read_only:
-                assert len(tools) == 14
+                assert len(tools) == 15
+                assert all(t["annotations"]["readOnlyHint"] for t in tools)
+                design = next(t for t in tools if t["name"] == "factory_design")
+                assert "revision" not in design["inputSchema"]["properties"]
+                params = {"workspace":"studio", "edits":[{"op":"workspace_settings","name":"Blocked"}]}
+                draft = call("design", **params)
+                params["revision"] = draft["revision"]
+                assert rpc("tools/call", {"name":"factory_design","arguments":params})["result"]["isError"]
+                assert call("state")["config"] == base
                 schema = next(t["inputSchema"] for t in tools if t["name"] == "factory_metrics")
                 variants = schema["properties"]["request"]["oneOf"]
                 assert [v["properties"]["operation"]["const"] for v in variants] == ["list"]
@@ -190,9 +198,39 @@ def check(exe, cwd, env, read_only):
                 rpc("tools/call", attack)
                 assert "error" in rpc("tools/call", {"name": "factory_pause", "arguments": {"workspace": "studio"}})
                 assert not call("state")["paused"]
-                print("Read-only MCP  →  14 tools, writes blocked", flush=True)
+                print("Read-only MCP  →  15 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 48
+            assert len(tools) == 49
+            assert [t["name"] for t in tools] == sorted(t["name"] for t in tools)
+            assert not next(t for t in tools if t["name"] == "factory_design")["annotations"]["readOnlyHint"]
+            assert "clone_agent" in json.dumps(call("design", workspace="studio")["schema"])
+            edits = [{"op":"clone_agent","id":"writer","newId":"writer-two","name":"Second writer"},
+                     {"op":"set_agent_avatar","id":"writer-two","icon":"pip"}]
+            args = [exe, "-w", "studio", "design", json.dumps(edits), "--json"]
+            draft = json.loads(subprocess.check_output(args, cwd=cwd, env=env))
+            assert draft["revision"] == call("design",workspace="studio",edits=edits)["revision"]
+            assert call("design",workspace="studio",edits=edits,revision=draft["revision"])["applied"]
+            assert call("remove_agent",workspace="studio",factory="support",agent="writer-two")["removed"]=="writer-two"
+            widgets = [{"op":"add_metric","factory":"support","id":metric,"label":metric,"widgetId":key}
+                       for metric, key in zip(["pages","posts","leads","clicks"], "abcd")]
+            widgets[0]["agent"] = "writer"
+            order = ["d","a","b","c"]
+            widgets.append({"op":"set_metric_group","factory":"support","groupId":"scorecard","widgets":order})
+            args = [exe, "-w", "studio", "design", json.dumps(widgets), "--json"]
+            draft = json.loads(subprocess.check_output(args, cwd=cwd, env=env))
+            assert draft["revision"] == call("design", workspace="studio", edits=widgets)["revision"]
+            assert call("design", workspace="studio", edits=widgets, revision=draft["revision"])["applied"]
+            base = call("state")["config"]
+            layout = base["workspaces"][0]["factories"][0]["layout"]
+            card = [w for w in layout["annotations"] if w.get("groupId") == "scorecard"]
+            assert [w["id"] for w in card] == order and card[1]["agentId"] == "writer"
+            # Restore the starter before the live worker scenarios below.
+            clear = [{"op":"remove_widget","factory":"support","id":key} for key in order]
+            draft = call("design", workspace="studio", edits=clear)
+            assert call("design", workspace="studio", edits=clear, revision=draft["revision"])["applied"]
+            base = call("state")["config"]
+            print("Metric card → CLI preview and MCP group four readings with agent links", flush=True)
+            print("Design → CLI and MCP share a reviewed clone and appearance change", flush=True)
             metric = {"operation": "record", "id": "clicks", "value": 102, "key": "clicks-week-1"}
             assert call("metrics", workspace="studio", request=metric)["metrics"][0]["value"] == 102
             command = [exe, "-w", "studio", "metrics", "increment", "clicks", "-2", "--key", "correction"]

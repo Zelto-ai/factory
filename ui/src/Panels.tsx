@@ -33,6 +33,7 @@ import { shortcut, useEditor, type Panel } from './editor'
 import {
   agentKey,
   annotationKey,
+  readLayout,
   boardKey,
   connected,
   editWire,
@@ -677,7 +678,7 @@ export function HelpPanel({ close }: { close: () => void }) {
 }
 
 export function Panels({ panel }: { panel: Panel }) {
-  const { factory, workspace, tasks, graph, open } = useEditor()
+  const { factory, workspace, tasks, open } = useEditor()
   const viewer = useViewer(workspace.id)
   if (viewer && (panel.kind === 'run' || panel.kind === 'rename' || panel.kind === 'create')) return null
   switch (panel.kind) {
@@ -685,16 +686,9 @@ export function Panels({ panel }: { panel: Panel }) {
     case 'rename':
       return <NamePanel panel={panel} />
     case 'metric': {
-      const station = graph.nodes.get('annotation:' + panel.id)
-      if (station?.type === 'annotation' && station.annotation.type === 'metric')
-        return (
-          <MetricEditor
-            item={station.annotation}
-            at={station.annotation}
-            viewer={viewer}
-            close={() => open()}
-          />
-        )
+      const item = readLayout(factory).annotations.find((a) => a.id === panel.id)
+      if (item?.type === 'metric')
+        return <MetricEditor key={item.id} item={item} at={item} viewer={viewer} close={() => open()} />
       break
     }
     case 'annotation':

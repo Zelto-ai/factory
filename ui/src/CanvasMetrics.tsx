@@ -593,7 +593,7 @@ export function MetricEditor({
             <small>Use in agent instructions</small>
             <div>
               <code>{template}</code>
-              <CopyText value={template} label="Copy metric variable" />
+              <CopyText value={template} label="Copy metric variable" notify={notify} />
             </div>
           </div>
         )}

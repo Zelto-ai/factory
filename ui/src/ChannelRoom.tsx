@@ -26,7 +26,8 @@ import { useEditor } from './editor'
 import { InboxContext } from './Reviews'
 import { actionable, ChannelsPage, useAssignment } from './Channels'
 import { describe } from './store'
-import { TaskStatus } from './TaskStatus'
+import { TaskRow } from './TaskRow'
+import { EmptyState } from './Feedback'
 import { taskTitle } from './task-presentation'
 import { discuss, type MessagePage, type ChannelMessage as Msg } from './discussion'
 import { ChannelMessage, Avatar } from './ChannelMessage'
@@ -308,10 +309,12 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
             )}
             {channelTasks.map((t) => (
               <div key={t.id}>
-                <button onClick={() => open({ kind: 'task', id: t.id })}>
-                  <TaskStatus status={displayStatus(t, workspace)} />
-                  {taskTitle(t)}
-                </button>
+                <TaskRow
+                  view="channel"
+                  task={t}
+                  workspace={workspace}
+                  onOpen={() => open({ kind: 'task', id: t.id })}
+                />
                 <Artifacts items={taskArtifacts(t)} />
               </div>
             ))}
@@ -347,14 +350,13 @@ function Feed({ board, thread, drafts, revision, refresh, reply, unread }: Strea
               )
             )}
             {page && !thread && !stream.length && (query || label || tab !== 'Messages') && (
-              <div className="room-empty">
-                <CheckCheck />
+              <EmptyState className="room-empty" icon={<CheckCheck />}>
                 {tab === 'Pins'
                   ? 'No pinned messages'
                   : tab === 'Following'
                     ? 'No followed threads here'
                     : 'No matching messages'}
-              </div>
+              </EmptyState>
             )}
             {stream.map((item, i) => {
               const day = date(item.created)

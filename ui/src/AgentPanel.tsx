@@ -1,3 +1,4 @@
+import { FormField } from './FormField'
 import { MetricInput } from './MetricInput'
 import { useReloadDraft } from './drafts'
 import { AgentProvider } from './AgentProvider'
@@ -309,21 +310,29 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                 Factory passes these values to configured session commands. The command handles repository
                 checkout and isolation.
               </small>
-              <label>
-                Model
-                <input value={value.model} onChange={(e) => update({ model: e.target.value })} />
-              </label>
-              <label>
-                Repository
-                <input value={value.repo} onChange={(e) => update({ repo: e.target.value })} />
-              </label>
-              <label>
-                Environment
-                <input
-                  value={value.environment}
-                  onChange={(e) => update({ environment: e.target.value })}
-                />
-              </label>
+              <FormField label="Model">
+                {(field) => (
+                  <input
+                    {...field}
+                    value={value.model}
+                    onChange={(e) => update({ model: e.target.value })}
+                  />
+                )}
+              </FormField>
+              <FormField label="Repository">
+                {(field) => (
+                  <input {...field} value={value.repo} onChange={(e) => update({ repo: e.target.value })} />
+                )}
+              </FormField>
+              <FormField label="Environment">
+                {(field) => (
+                  <input
+                    {...field}
+                    value={value.environment}
+                    onChange={(e) => update({ environment: e.target.value })}
+                  />
+                )}
+              </FormField>
             </details>
           )}
           <CloneAgent agent={agent} disabled={changed || stale} />

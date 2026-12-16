@@ -1,3 +1,4 @@
+import { FormField } from './FormField'
 import { MetricInput } from './MetricInput'
 import { useReloadDraft } from './drafts'
 import { Artifacts, ReportText, taskArtifacts } from './Artifacts'
@@ -11,7 +12,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
-  ChevronRight,
   Search,
   ClipboardList,
   FlaskConical,
@@ -27,41 +27,34 @@ import { CopyText, Inspector, Submit } from './controls'
 import { SegmentedControl } from './SegmentedControl'
 import { useEditor, type ActivityFilter, type Panel } from './editor'
 import { TaskStatus } from './TaskStatus'
-import { needsAttention, taskTitle } from './task-presentation'
+import { TaskRow } from './TaskRow'
+import { EmptyState, InlineNotice } from './Feedback'
+import { needsAttention, taskTitle, taskTimestamp as timestamp } from './task-presentation'
 
-function timestamp(unix: number) {
-  return new Date(unix * 1000).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-}
 export function Queue({ tasks, runs = false }: { tasks: Task[]; runs?: boolean }) {
   const { open, workspace } = useEditor()
   return (
     <div className="queue-list">
       {tasks.map((task) => (
-        <button key={task.id} type="button" onClick={() => open({ kind: 'task', id: task.id })}>
-          <TaskStatus status={displayStatus(task, workspace)} />
-          <time>{timestamp(task.updated)}</time>
-          <span className="task-title">{taskTitle(task)}</span>
-          {runs && (
-            <small>
-              {task.board
-                ? '# ' + (workspace.boards.find((b) => b.id === task.board)?.name || task.board)
-                : 'Direct run'}
-              {task.attempt > 0 ? ' · Attempt ' + task.attempt : ''}
-            </small>
-          )}
-        </button>
+        <TaskRow
+          key={task.id}
+          view="queue"
+          task={task}
+          workspace={workspace}
+          onOpen={() => open({ kind: 'task', id: task.id })}
+          details={
+            runs && (
+              <small>
+                {task.board
+                  ? '# ' + (workspace.boards.find((b) => b.id === task.board)?.name || task.board)
+                  : 'Direct run'}
+                {task.attempt > 0 ? ' · Attempt ' + task.attempt : ''}
+              </small>
+            )
+          }
+        />
       ))}
-      {!tasks.length && (
-        <div className="empty-list">
-          <Inbox />
-          No tasks here yet
-        </div>
-      )}
+      {!tasks.length && <EmptyState icon={<Inbox />}>No tasks here yet</EmptyState>}
     </div>
   )
 }
@@ -164,26 +157,24 @@ export function ActivityPage() {
           const board = names.boards.get(task.board) || task.board
           const factory = names.factories.get(task.factory) || task.factory
           return (
-            <button
-              className="activity-grid"
+            <TaskRow
               key={task.id}
-              aria-pressed={panel?.kind === 'task' && panel.id === task.id}
-              onClick={() => open({ kind: 'task', id: task.id })}
-            >
-              <span className="activity-title">{taskTitle(task)}</span>
-              <TaskStatus status={displayStatus(task, workspace)} />
-              <span className="activity-destination">
-                <span>{agent || (board && '#' + board) || 'Unassigned'}</span>
-                {agent && (board || factory) && <small>{board ? '#' + board : factory}</small>}
-              </span>
-              <time dateTime={new Date(task.updated * 1000).toISOString()}>{timestamp(task.updated)}</time>
-              <ChevronRight />
-            </button>
+              view="activity"
+              task={task}
+              workspace={workspace}
+              selected={panel?.kind === 'task' && panel.id === task.id}
+              onOpen={() => open({ kind: 'task', id: task.id })}
+              details={
+                <span className="activity-destination">
+                  <span>{agent || (board && '#' + board) || 'Unassigned'}</span>
+                  {agent && (board || factory) && <small>{board ? '#' + board : factory}</small>}
+                </span>
+              }
+            />
           )
         })}
         {!filtered.length && (
-          <div className="empty-list">
-            <Inbox />
+          <EmptyState icon={<Inbox />}>
             {!tasks.length ? 'No tasks here yet' : 'No matching tasks'}
             {(term || activityStatus) && (
               <button
@@ -196,7 +187,7 @@ export function ActivityPage() {
                 Clear filters
               </button>
             )}
-          </div>
+          </EmptyState>
         )}
         {filtered.length > limit && (
           <button className="activity-more" onClick={() => setLimit((n) => n + 100)}>
@@ -360,9 +351,9 @@ export function RunPanel({ panel }: { panel: Extract<Panel, { kind: 'run' }> }) 
             </small>
           )}
           {stale && (
-            <p className="warning" role="alert">
+            <InlineNotice tone="warning" announce="alert">
               The original task changed. Go back and check its status.
-            </p>
+            </InlineNotice>
           )}
           {source && !target && <p className="warning">The original destination is no longer available.</p>}
           {direct ? (
@@ -618,16 +609,18 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
         void submit()
       }}
     >
-      <label>
-        {review ? 'Review draft' : 'Your answer'}
-        <textarea
-          required={mode === 'approve'}
-          rows={6}
-          readOnly={mode !== 'approve'}
-          value={output}
-          onChange={(e) => setOutput(e.target.value)}
-        />
-      </label>
+      <FormField label={review ? 'Review draft' : 'Your answer'}>
+        {(field) => (
+          <textarea
+            {...field}
+            required={mode === 'approve'}
+            rows={6}
+            readOnly={mode !== 'approve'}
+            value={output}
+            onChange={(e) => setOutput(e.target.value)}
+          />
+        )}
+      </FormField>
       {mode === 'approve' ? (
         <>
           <Submit busy={busy} disabled={!output.trim()}>
@@ -649,16 +642,20 @@ function DecisionForm({ task, current, pin }: { task: Task; current: Task; pin: 
         </>
       ) : (
         <>
-          <label>
-            {mode === 'changes' ? 'What should change?' : 'Reason for rejection (optional)'}
-            <textarea
-              required={mode === 'changes'}
-              value={feedback}
-              autoFocus
-              onChange={(e) => setFeedback(e.target.value)}
-            />
-          </label>
-          {mode === 'changes' && <small>The agent receives your feedback on the original draft.</small>}
+          <FormField
+            label={mode === 'changes' ? 'What should change?' : 'Reason for rejection (optional)'}
+            help={mode === 'changes' && 'The agent receives your feedback on the original draft.'}
+          >
+            {(field) => (
+              <textarea
+                {...field}
+                required={mode === 'changes'}
+                value={feedback}
+                autoFocus
+                onChange={(e) => setFeedback(e.target.value)}
+              />
+            )}
+          </FormField>
           <div className="row">
             <Submit busy={busy} disabled={mode === 'changes' && !feedback.trim()}>
               {mode === 'changes' ? 'Send feedback' : 'Confirm rejection'}

@@ -19,6 +19,7 @@ import { useEditor } from './editor'
 import { useReloadDraft } from './drafts'
 import { useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
+import { ComposerActions, ComposerInput } from './Composer'
 import { importImage } from './image'
 import { discuss } from './discussion'
 import { describe } from './store'
@@ -203,12 +204,13 @@ export function MessageComposer({
           </Icon>
         </div>
       )}
-      <textarea
+      <ComposerInput
         aria-label={label}
         placeholder={label}
         rows={Math.min(6, draft.text.split('\n').length)}
         value={draft.text}
         ref={input}
+        onEnter={() => void send()}
         onChange={(e) => update({ text: e.target.value })}
         onPaste={(e) => {
           const f = e.clipboardData.files[0]
@@ -221,10 +223,6 @@ export function MessageComposer({
           if (e.key === 'Escape' && menu) {
             e.stopPropagation()
             popup('')
-          }
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault()
-            void send()
           }
           if ((e.metaKey || e.ctrlKey) && ['b', 'i'].includes(e.key)) {
             e.preventDefault()
@@ -246,7 +244,7 @@ export function MessageComposer({
           <X />
         </button>
       )}
-      <div className="compose-tools">
+      <ComposerActions className="compose-tools" label="Message composer actions">
         <input
           ref={file}
           hidden
@@ -280,7 +278,7 @@ export function MessageComposer({
         >
           <SendHorizontal />
         </Icon>
-      </div>
+      </ComposerActions>
       {menu && (
         <div className={'room-pop ' + menu}>
           {menu === 'emoji' ? (

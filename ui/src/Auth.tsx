@@ -1,8 +1,8 @@
+import { Popover, usePopover } from './Popover'
 import {
   createContext,
   useContext,
   useEffect,
-  useId,
   useRef,
   useState,
   type FormEvent,
@@ -341,13 +341,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
 export function AccountMenu() {
   const { user, logout, local, savePicture } = useAuth()
-  const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState('')
   const generation = useRef(0)
+  const popover = usePopover<HTMLDivElement>()
   if (local) return null
   const initial = (user.name.trim() || user.email).match(/^./u)?.[0].toUpperCase()
   const avatar = (
@@ -395,15 +395,19 @@ export function AccountMenu() {
   }
   return (
     <>
-      <button className="account-toggle" aria-label="Account menu" title={user.name} popoverTarget={id}>
+      <button
+        {...popover.triggerProps}
+        className="account-toggle"
+        aria-label="Account menu"
+        title={user.name}
+      >
         {avatar}
       </button>
-      <div
-        id={id}
-        popover="auto"
+      <Popover
+        state={popover}
         className="panel account-menu"
-        onToggle={(e) => {
-          if (e.newState === 'closed') reset()
+        onToggle={(event) => {
+          if (event.newState === 'closed') reset()
         }}
       >
         <div className="account-heading">
@@ -471,10 +475,10 @@ export function AccountMenu() {
           </>
         )}
         <hr />
-        <button disabled={busy} popoverTarget={id} popoverTargetAction="hide" onClick={logout}>
+        <button disabled={busy} popoverTarget={popover.id} popoverTargetAction="hide" onClick={logout}>
           <LogOut /> Log out
         </button>
-      </div>
+      </Popover>
     </>
   )
 }

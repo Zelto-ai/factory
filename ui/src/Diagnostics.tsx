@@ -1,3 +1,4 @@
+import { InlineNotice } from './Feedback'
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, CircleAlert, CircleCheck, RefreshCw, Stethoscope, TriangleAlert } from 'lucide-react'
 import { request } from './api'
@@ -63,12 +64,12 @@ export function Diagnostics() {
           <h2>
             <Stethoscope /> Doctor
           </h2>
-          <p role="status">
+          <InlineNotice tone="info" announce="status">
             {pending && 'Checking workspace…'}
             {checks &&
               (checks.length ? passed + ' of ' + checks.length + ' checks passed' : 'No checks available')}
             {error && 'Check failed'}
-          </p>
+          </InlineNotice>
         </div>
         <button
           className="secondary"
@@ -83,11 +84,7 @@ export function Diagnostics() {
           <RefreshCw className={pending ? 'spin' : ''} /> Rescan
         </button>
       </div>
-      {error && (
-        <div role="alert" className="error">
-          {error}
-        </div>
-      )}
+      {error && <InlineNotice tone="error">{error}</InlineNotice>}
       {!!checks?.length && (
         <div className="doctor-filter" role="group" aria-label="Filter checks">
           <button aria-pressed={!levelFilter} onClick={() => filter(undefined)}>

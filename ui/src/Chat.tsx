@@ -30,6 +30,7 @@ import { useCliInstall } from './CliInstall'
 import { chat, type ChatState, type ChatTurn, type ChatProvider, type ChatPermission } from './chat-api'
 import { PermissionPicker } from './PermissionPicker'
 import { ModelPicker } from './ModelPicker'
+import { ComposerActions, ComposerInput } from './Composer'
 import { WorkflowDiagram } from './WorkflowDiagram'
 import './chat.css'
 import { useMentions } from './Mentions'
@@ -736,7 +737,7 @@ function OwnerChat({
                   </div>
                 )}
                 {mentions.list}
-                <textarea
+                <ComposerInput
                   ref={input}
                   aria-label="Message"
                   rows={2}
@@ -751,16 +752,15 @@ function OwnerChat({
                         : 'Describe what you want your factory to do…'
                   }
                   {...mentions.fields}
+                  onEnter={() => {
+                    if (canSend) void action('send')
+                  }}
                   onKeyDown={(e) => {
                     if (mentions.key(e)) return
                     if (canvas && e.key === 'Escape') {
                       e.preventDefault()
                       canvas.minimize()
                       return
-                    }
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault()
-                      if (canSend) void action('send')
                     }
                   }}
                 />
@@ -769,7 +769,7 @@ function OwnerChat({
                     Remove a comment or shorten the message by {message.length - 8000} characters.
                   </small>
                 )}
-                <div className="chat-actions">
+                <ComposerActions className="chat-actions" label="Chat composer actions">
                   {canvas && mentions.button}
                   <PermissionPicker
                     key={thread}
@@ -812,7 +812,7 @@ function OwnerChat({
                       {busy ? <LoaderCircle className="spin" /> : <ArrowUp />}
                     </button>
                   )}
-                </div>
+                </ComposerActions>
               </form>
               {(providerError || missing || (providers && !provider?.available)) && (
                 <div className="chat-setup">

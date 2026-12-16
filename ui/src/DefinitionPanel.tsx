@@ -1,3 +1,4 @@
+import { InlineNotice } from './Feedback'
 import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 import { request, type Config, type Workspace } from './api'
@@ -98,11 +99,7 @@ function DefinitionEditor({ reload }: { reload: () => void }) {
             setError('')
           }}
         />
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
+        {error && <InlineNotice tone="error">{error}</InlineNotice>}
         {snapshot.config !== base && (
           <p role="alert" className="warning">
             Configuration changed. {edited && 'Copy your edits before reloading.'}

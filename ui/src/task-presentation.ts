@@ -19,3 +19,12 @@ export function needsAttention(task: Task) {
 export function isActiveTask(task: Task, workspace: Workspace) {
   return needsAttention(task) || task.status === 'running' || displayStatus(task, workspace) === 'queued'
 }
+
+export function taskTimestamp(unix: number) {
+  return new Date(unix * 1000).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}

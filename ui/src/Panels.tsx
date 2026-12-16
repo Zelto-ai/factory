@@ -1,3 +1,4 @@
+import { FormField } from './FormField'
 import { MetricEditor } from './CanvasMetrics'
 import { useReloadDraft } from './drafts'
 import { ChannelReviews } from './Reviews'
@@ -29,6 +30,7 @@ import { AgentPanel } from './AgentPanel'
 import { BoardTriggers } from './BoardTriggers'
 import type { Board, Factory, Named } from './api'
 import { Icon, Inspector, Submit } from './controls'
+import { Modal } from './Modal'
 import { SegmentedControl } from './SegmentedControl'
 import { shortcut, useEditor, type Panel } from './editor'
 import {
@@ -57,19 +59,14 @@ function NewAgentDialog({ icon, children }: { icon: ReactNode; children: ReactNo
   const [initialNotice] = useState(notice)
   const error = offline || (notice !== initialNotice && notice?.error && notice.message)
   useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    el.querySelector('input')?.focus()
-    return () => el.close()
+    dialog.current?.querySelector('input')?.focus()
   }, [])
   return (
-    <dialog
-      ref={dialog}
+    <Modal
+      dialogRef={dialog}
       className="new-agent-dialog"
       aria-labelledby="new-agent-title"
-      onKeyDown={(e) => e.stopPropagation()}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         if (!busy) open()
       }}
     >
@@ -88,7 +85,7 @@ function NewAgentDialog({ icon, children }: { icon: ReactNode; children: ReactNo
         )}
         {children}
       </div>
-    </dialog>
+    </Modal>
   )
 }
 
@@ -195,23 +192,25 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
       }}
     >
       <section>
-        <label>
-          Name
-          <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
+        <FormField label="Name">
+          {(field) => (
+            <input {...field} autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
+          )}
+        </FormField>
         {panel.kind === 'create' && (
-          <label>
-            ID
-            <input
-              required
-              maxLength={96}
-              pattern="[a-z0-9_\-]+"
-              spellCheck={false}
-              value={id}
-              onChange={(e) => setNewId(e.target.value)}
-            />
-            <small>Use lowercase letters, numbers, underscores and hyphens.</small>
-          </label>
+          <FormField label="ID" help="Use lowercase letters, numbers, underscores and hyphens.">
+            {(field) => (
+              <input
+                {...field}
+                required
+                maxLength={96}
+                pattern="[a-z0-9_\-]+"
+                spellCheck={false}
+                value={id}
+                onChange={(e) => setNewId(e.target.value)}
+              />
+            )}
+          </FormField>
         )}
         {creatingAgent && <AvatarPicker value={avatar} onChange={setAvatar} />}
         {!creatingAgent && (

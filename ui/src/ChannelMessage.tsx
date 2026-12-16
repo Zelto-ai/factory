@@ -1,21 +1,9 @@
 import { useReloadDraft } from './drafts'
 import { useState } from 'react'
 import { Artifacts, taskArtifacts, reportTitle } from './Artifacts'
-import { displayStatus } from './api'
-import { TaskStatus } from './TaskStatus'
-import { taskTitle } from './task-presentation'
+import { TaskRow } from './TaskRow'
 import { Portrait } from './Portrait'
-import {
-  Bookmark,
-  Check,
-  ClipboardCheck,
-  Ellipsis,
-  MessageSquare,
-  Pin,
-  SmilePlus,
-  Tag,
-  X,
-} from 'lucide-react'
+import { Bookmark, Check, Ellipsis, MessageSquare, Pin, SmilePlus, Tag, X } from 'lucide-react'
 import { useEditor } from './editor'
 import { useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
@@ -175,11 +163,12 @@ export function ChannelMessage({
           <Artifacts items={[...(msg.artifacts ?? []), ...(task ? taskArtifacts(task) : [])]} />
         )}
         {task && (
-          <button className="linked-task" onClick={() => open({ kind: 'task', id: task.id })}>
-            <ClipboardCheck />
-            <span className="linked-task-title">{taskTitle(task)}</span>
-            <TaskStatus status={displayStatus(task, workspace)} />
-          </button>
+          <TaskRow
+            view="linked"
+            task={task}
+            workspace={workspace}
+            onOpen={() => open({ kind: 'task', id: task.id })}
+          />
         )}
         {!msg.deleted && (
           <div className="msg-tags">

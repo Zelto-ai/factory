@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build, test or bundle the Mac client. Needs only the Command Line Tools.
+# Build, test or bundle Factory for Mac. See README.md for build prerequisites.
 #   ./build.sh          create build/Factory.app
 #   ./build.sh test     run the tests (set FACTORY_BIN to include the live ones)
 set -eu
@@ -21,12 +21,21 @@ if [ "${1:-}" = test ]; then
   exec swift test
 fi
 
+# The installed CLI can update itself. A signed bundle must be replaced as
+# a unit, so the embedded helper is always built without the CLI update key.
+unset FACTORY_UPDATE_KEY
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+../scripts/install.sh --force --bin-dir "$PWD/build/engine"
 swift build -c release
 app=build/Factory.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/FactoryMac" "$app/Contents/MacOS/Factory"
 cp Info.plist "$app/Contents/Info.plist"
+mkdir "$app/Contents/Helpers"
+cp build/engine/factory "$app/Contents/Helpers/factory"
+resources="$PWD/$app/Contents/Resources"
+(cd .. && sh scripts/notices.sh "$resources" "$(rustc -vV | sed -n 's/^host: //p')")
 
 cp -R Resources/Fonts Resources/Icons "$app/Contents/Resources/"
 # Logos and provider marks come from the web editor.
@@ -44,6 +53,24 @@ done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/Factory.icns"
 rm -rf "$icons"
 
+sh runtime.sh "$PWD/$app/Contents"
+
 # "-" signs for this Mac only. Pass a Developer ID to distribute the app.
-codesign --force --options runtime --sign "${CODESIGN_IDENTITY:--}" "$app"
-echo "Built $PWD/$app"
+identity=${CODESIGN_IDENTITY:--}
+if [ -n "${NOTARY_PROFILE:-}" ] && [ "$identity" = - ]; then
+  echo "Notarization requires a Developer ID Application identity." >&2
+  exit 1
+fi
+for item in "$app/Contents/Helpers/factory" "$app"; do
+  codesign --force --options runtime --sign "$identity" "$item"
+done
+codesign --verify --deep --strict "$app"
+archive="build/Factory-$(uname -m).zip"
+ditto -c -k --keepParent "$app" "$archive"
+if [ -n "${NOTARY_PROFILE:-}" ]; then
+  xcrun notarytool submit "$archive" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$app"
+  spctl --assess --type execute "$app"
+  ditto -c -k --keepParent "$app" "$archive"
+fi
+echo "Built $PWD/$app and $PWD/$archive"

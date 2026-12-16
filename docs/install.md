@@ -2,6 +2,14 @@
 
 Factory runs as one native executable with the browser editor, CLI, MCP server, SQLite and starter projects embedded. The optional integrations and SDK are separate packages.
 
+## Use the Mac app
+
+With a [Factory for Mac](https://github.com/Zelto-ai/factory/blob/main/mac/README.md) ZIP for your Mac, unzip it, move **Factory.app** to Applications and open it. The app starts its own local project and includes the full editor. macOS 14 or later is required. Development ZIPs use a local signature and may be blocked by macOS.
+
+The Mac app includes Node and [Pi](local-agents.md#run-pi-inside-factory). The standalone package embeds the Pi worker and needs Node.js 24 on PATH to run it. For a development build, run `npm --prefix integrations/pi ci --ignore-scripts` and `npm --prefix integrations/pi run build` before compiling Rust. The install and packaging scripts do this automatically.
+
+The following instructions are for the standalone CLI and server.
+
 ## Install a release
 
 Releases support Apple Silicon Macs and Linux with glibc on x86-64 or ARM64. They include the editor and [update themselves](https://github.com/Zelto-ai/factory/blob/main/docs/updates.md). Use the [GitHub CLI](https://cli.github.com) to download the latest one into a new directory.

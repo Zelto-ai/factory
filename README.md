@@ -15,6 +15,8 @@ For separate reports and requests for help, enable [selective delivery](SPEC.md#
 
 ## Install the preview
 
+On macOS 14 or later, [Factory for Mac](mac/README.md) includes the engine, editor and an offline sample project. Open the app and create a local account to get started. Choose **Open editor** to build a factory or use Chat.
+
 Use [the install guide](docs/install.md) for requirements, platform archives and upgrades. On macOS or Linux with stable Rust, a C compiler and Node 24, start from this checkout.
 
 ```sh
@@ -42,6 +44,8 @@ The content starter runs offline with two template agents. You can try the compl
 [Watch both reviews](https://raw.githubusercontent.com/Zelto-ai/factory/21437ed451c967358bca8213e828755b54d140a3/first-run.mp4) · [Connect a model to write original drafts](docs/local-agents.md)
 
 ### Who writes the draft?
+
+**Run an agent with Pi inside Factory.** On Mac, choose **Open editor → Settings → Pi**. Enter an OpenRouter key or select local Ollama. Then choose **New agent → Pi**, select a model and a review channel, and [authorize the saved agent](docs/local-agents.md#run-pi-inside-factory). Factory includes the Pi harness and starts it for each task.
 
 Choose an agent on the canvas and look under **Provider**. An unconfigured agent stays disabled until you choose its provider and enable it. With **mock**, Factory inserts the input into a template. To use a model, [configure a provider](docs/chat-providers.md) and [authorize the agent on the worker machine](docs/local-agents.md). A review on the output channel lets someone decide whether to pass that draft along.
 
@@ -147,7 +151,7 @@ Open **Activity** to search workspace tasks and review a handoff. Use **Doctor**
 | Write a portable definition or generate JSON Schema | [Definition format](SPEC.md) |
 | Operate the CLI, local API and trusted session commands | [Runtime guide](docs/runtime.md) |
 | Let a coding agent build and validate a factory | [MCP tools](docs/agents.md) and [agent skill](skills/build-factory/SKILL.md) |
-| Work across several servers from a native Mac app | [Factory for Mac](mac/README.md) |
+| Run locally or connect to other servers in the Mac app | [Factory for Mac](mac/README.md) |
 | Write a typed client | [TypeScript SDK and runnable example](sdk/README.md) |
 | Schedule an agent or receive webhook and Slack events | [Trigger setup and local signing example](docs/triggers.md) |
 | Sync Linear, Slack, Jira and GitHub | [Vercel Board setup](docs/board-sync.md) · [Optional deployed adapters](integrations/vercel-board/deploy/README.md) |

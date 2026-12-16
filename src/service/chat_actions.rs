@@ -15,7 +15,7 @@ Other allowed action fields (use the same op):
 - pause, resume, doctor, channels and members take no extra fields. reviews takes optional user. subscribe and unsubscribe take board, optional user. set_role takes id and role (admin/editor/viewer), remove_member and revoke (pending invitation) take id.
 - messages takes board, optional thread (numeric), search, pinned, following, label, before, limit (1–10). discussion takes request:{operation:"post",board,text,thread?,task?} or {operation:"edit",board,id,version,text} or {operation:"delete",board,id,version} or {operation:"react"|"pin"|"label"|"follow",board,id,active,emoji? or label?} or {operation:"read",board,through}. Use messages first if IDs/versions are missing. Posts are local discussion, not tasks.
 - metrics takes request:{operation:"list"} or request:{operation:"record"|"increment",id,value}. Use record for an absolute reading and increment for a delta. Never invent a reading. Creating a canvas widget uses add_metric instead.
-- agent_connection takes provider cursor/orca/hermes and operation status/connect/disconnect. t3 takes operation status/refresh/disconnect and optional connection name (required except status). revoke_agent takes agent. Keep sign-in, new T3 links, invitations and host permissions in their trusted settings controls.
+- agent_connection takes provider cursor/orca/hermes/pi and operation status/connect/disconnect. t3 takes operation status/refresh/disconnect and optional connection name (required except status). revoke_agent takes agent. Keep sign-in, new T3 links, invitations and host permissions in their trusted settings controls.
 "#;
 
 type Result<T> = std::result::Result<T, String>;
@@ -222,7 +222,7 @@ fn compile(ws: &Workspace, raw: &str, key: &str) -> Result<Option<Proposal>> {
                     }
                     ConnectionOperation::Connect => false,
                 } => {}
-            Action::AgentConnection { .. }
+            Action::AgentConnection { api_key: None, .. }
             | Action::Pause { .. }
             | Action::Resume { .. }
             | Action::Doctor { .. }
@@ -707,6 +707,7 @@ mod tests {
         for op in [
             json!({"action":"run","workspace":"other","agent":"writer","input":"test"}),
             json!({"action":"enqueue","board":"inbox","input":"test","key":"reused"}),
+            json!({"action":"agent_connection","provider":"pi","operation":"connect","api_key":"private"}),
             json!({"action":"run","agent":"unknown","input":"test"}),
             json!({"action":"retry","task":"missing-version"}),
             json!({"action":"invite","email":"other@example.org","role":"admin"}),

@@ -78,6 +78,7 @@ function SetupControl({ details }: { details: string }) {
     new_workspace: 'New workspace',
     connect_agent: 'Connect your agent',
     cursor: 'Cursor',
+    pi: 'Pi',
     hermes: 'Hermes',
     orca: 'Orca',
     channels: 'Channels',

@@ -1,4 +1,6 @@
-export const connectionNames = { cursor: 'Cursor', orca: 'Orca', hermes: 'Hermes' } as const
+import piIcon from './pi.svg'
+
+export const connectionNames = { pi: 'Pi', cursor: 'Cursor', orca: 'Orca', hermes: 'Hermes' } as const
 export type ConnectionId = keyof typeof connectionNames
 export const connectionIds = Object.keys(connectionNames) as ConnectionId[]
 export function isConnection(id?: string | null): id is ConnectionId {
@@ -6,6 +8,7 @@ export function isConnection(id?: string | null): id is ConnectionId {
 }
 
 export const localProviders: Record<string, string> = {
+  'factory-pi': connectionNames.pi,
   'factory-codex': 'Codex · ChatGPT',
   'factory-ollama': 'Ollama · Local',
   'factory-orca': connectionNames.orca,
@@ -19,6 +22,7 @@ export const isLocal = (provider: string) => Object.hasOwn(localProviders, provi
 
 // Only bundled assets can appear here. Session names can come from a project.
 const icons = new Map([
+  ['pi', piIcon],
   ['codex', '/assets/client-codex.png'],
   ['claude', '/assets/client-claude.png'],
   ['t3-connect', '/assets/client-t3.png'],

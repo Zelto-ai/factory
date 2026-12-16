@@ -616,6 +616,15 @@ impl Updater {
         self.gate.clone().read_owned().await
     }
 
+    /// Wait for existing work before shutting down the bundled engine.
+    pub async fn drain(&self) {
+        drop(self.gate.write().await);
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+
     /// Hold for work that an HTTP response does not wait for.
     pub(super) fn hold(&self) -> Result<OwnedRwLockReadGuard<()>, String> {
         self.gate.clone().try_read_owned().map_err(|_| BUSY.into())

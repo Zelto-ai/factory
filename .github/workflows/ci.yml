@@ -31,8 +31,12 @@ jobs:
       - name: Build and unit test the canvas
         working-directory: ui
         run: npm ci && npm run build && npm test
+      - name: Build the embedded Pi runtime
+        working-directory: integrations/pi
+        run: npm ci --ignore-scripts && npm run build
       - name: Embed the editor in the Rust binary
         run: cargo build --locked
+      - run: node --test integrations/pi/test.mjs
       - name: Exercise the embedded editor with Chromium
         working-directory: ui
         run: npx playwright install --with-deps chromium && npm run test:e2e

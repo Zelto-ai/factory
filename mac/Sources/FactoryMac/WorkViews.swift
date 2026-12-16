@@ -467,7 +467,7 @@ struct AgentView: View {
               }
             }
           }
-          Text("Edit agents in the server’s web editor.").font(.ui(12)).foregroundStyle(Color.faint)
+          Text(server.builtIn ? "Choose Open editor to edit agents." : "Edit agents in the server’s web editor.").font(.ui(12)).foregroundStyle(Color.faint)
         }.padding(20)
       }
     }

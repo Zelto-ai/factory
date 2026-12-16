@@ -76,13 +76,30 @@ final class Store {
   @ObservationIgnored private var seen: [UUID: Set<String>] = [:]
 
   private static let key = "servers"
+  private static let localKey = "localServerID"
   // UserNotifications traps outside an app bundle, as under `swift run`.
   private let notifies = Bundle.main.bundleIdentifier != nil
 
   init() {
-    if let data = UserDefaults.standard.data(forKey: Self.key),
+    let defaults = UserDefaults.standard
+    if let data = defaults.data(forKey: Self.key),
       let profiles = try? JSONDecoder().decode([ServerProfile].self, from: data)
     { profiles.forEach(attach) }
+    // Keep saved remote profiles compatible with the standalone client.
+    if let id = defaults.string(forKey: Self.localKey).flatMap(UUID.init(uuidString:)) {
+      attach(ServerProfile(id: id, name: "This Mac", endpoint: .builtIn))
+      if servers.count == 1 { page = .server(id) }
+    } else if servers.isEmpty {
+      startLocal()
+    }
+  }
+
+  func startLocal() {
+    if let local = servers.first(where: \.builtIn) { page = .server(local.id); return }
+    let profile = ServerProfile(name: "This Mac", endpoint: .builtIn)
+    UserDefaults.standard.set(profile.id.uuidString, forKey: Self.localKey)
+    attach(profile)
+    page = .server(profile.id)
   }
 
   private func attach(_ profile: ServerProfile) {
@@ -93,7 +110,8 @@ final class Store {
   }
 
   private func save() {
-    UserDefaults.standard.set(try? JSONEncoder().encode(servers.map(\.profile)), forKey: Self.key)
+    let remote = servers.filter { !$0.builtIn }.map(\.profile)
+    UserDefaults.standard.set(try? JSONEncoder().encode(remote), forKey: Self.key)
   }
 
   func server(_ id: UUID) -> Server? { servers.first { $0.id == id } }
@@ -111,12 +129,18 @@ final class Store {
     attach(profile)
     save()
     page = .server(profile.id)
+    requestNotifications()
+  }
+
+  private func requestNotifications() {
     if notifies { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in } }
   }
 
   func remove(_ id: UUID) {
     guard let index = servers.firstIndex(where: { $0.id == id }) else { return }
-    servers.remove(at: index).stop()
+    let removed = servers.remove(at: index)
+    removed.stop()
+    if removed.builtIn { UserDefaults.standard.removeObject(forKey: Self.localKey) }
     Keychain.set(nil, for: id)
     seen[id] = nil
     drafts = drafts.filter { $0.key.server != id }
@@ -182,6 +206,12 @@ final class Store {
   private func changed(_ server: Server) {
     badge()
     guard server.snapshot != nil else { seen[server.id] = nil; return }
+    if server.builtIn, page == .server(server.id), seen[server.id] == nil,
+      let workspace = server.workspaces.first
+    {
+      open(Scope(server: server.id, workspace: workspace.id))
+      requestNotifications()
+    }
     let items = waiting.filter { $0.server === server && $0.isActionable }
     let ids = Set(items.map { $0.workspace.id + "/" + $0.task.id })
     defer { seen[server.id] = ids }

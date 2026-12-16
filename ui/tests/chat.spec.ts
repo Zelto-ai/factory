@@ -1,21 +1,24 @@
 import { test as base, expect, type Page } from '@playwright/test'
+import { modelServer } from '../../integrations/pi/mock.mjs'
 import { once } from 'node:events'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
+import { symlinkSync, mkdirSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const binary = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
 const test = base.extend<{
+  pi: boolean
   openRouter: boolean
   agentCli: readonly [string, string] | null
   claude: boolean
   home: { page: Page; cwd: string; url: string }
 }>({
+  pi: false,
   claude: false,
   agentCli: null,
   openRouter: false,
-  home: async ({ page, claude, agentCli, openRouter }, use, info) => {
+  home: async ({ page, claude, agentCli, openRouter, pi }, use, info) => {
     const cwd = info.outputPath('chat')
     mkdirSync(cwd, { recursive: true })
     // Only fixture executables can be resolved. No user login or network.
@@ -82,6 +85,13 @@ const test = base.extend<{
         reply.answer='Approve access in T3 settings.'
         reply.changes=[{op:'open',page:'t3'}]
       }
+      if(request.startsWith('Create and enable a Pi agent') && prompt.includes('factory-pi') && prompt.includes('"piModels":["ollama/tiny:latest"]')){
+        reply.answer='Review the Pi editor and authorize after saving.'
+        reply.changes=[
+          {op:'add_agent',factory:'support',id:'editor',name:'Pi editor',instructions:'Edit {{input}}',outputs:['specs']},
+          {op:'configure_agent',id:'editor',provider:'factory-pi',model:'ollama/tiny:latest',enabled:true},
+        ]
+      }
       if(request==='Remove gate')reply.changes=[{op:'set_board_review',id:'specs',review:false}]
       if(request==='Mixed')reply.changes.push({op:'rename',kind:'agent',id:'writer',name:'Mixed rename'})
       console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(reply)}}))
@@ -122,6 +132,11 @@ if (args[0] === 'auth') {
         { mode: 0o700 },
       )
     }
+    const local = pi ? await modelServer() : null
+    if (local) {
+      if (!binary.includes('.app/Contents/Helpers/')) symlinkSync(process.execPath, join(cwd, 'node'))
+      Object.assign(env, { FACTORY_PI_OLLAMA_PORT: local.port, FACTORY_OPENROUTER_MODELS: 'example/test' })
+    }
     if (openRouter)
       Object.assign(env, {
         FACTORY_OPENROUTER: '1',
@@ -149,10 +164,15 @@ if (args[0] === 'auth') {
     } finally {
       child.kill()
       await closed
+      local?.close()
     }
   },
 })
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+async function selectChoice(p: Page, field: string, name: string) {
+  await p.getByRole('combobox', { name: field, exact: true }).click()
+  await p.getByRole('option', { name, exact: true }).click()
+}
 async function send(p: Page, text: string) {
   await p.getByRole('textbox', { name: 'Message', exact: true }).fill(text)
   await button(p, 'Send message').click()
@@ -464,8 +484,8 @@ test('an owner can authorize a saved agent, review its text and revoke the model
   await button(p, 'Open canvas').click()
   const producer = p.getByTestId('rf__node-agent:producer')
   await producer.click()
-  await expect(p.getByLabel('Provider')).toHaveValue('unconfigured')
-  await p.getByLabel('Provider').selectOption('factory-codex')
+  await expect(p.getByRole('combobox', { name: 'Provider' })).toHaveText('Choose provider')
+  await selectChoice(p, 'Provider', 'Codex · ChatGPT')
   await p.getByRole('switch', { name: 'Agent enabled' }).click()
   await expect(button(p, 'Authorize Codex for new tasks')).toHaveCount(0)
   await button(p, 'Save agent').click()
@@ -965,10 +985,12 @@ for (const [name, program] of cliAgents) {
       await button(p, 'Open canvas').click()
       const producer = p.getByTestId('rf__node-agent:producer')
       await producer.click()
-      await p.getByLabel('Provider').selectOption('factory-' + name.toLowerCase())
+      await selectChoice(p, 'Provider', name)
       if (managed) await expect(button(p, name + ' connection settings')).toBeVisible()
-      await expect(p.locator('.provider-field img')).toHaveAttribute('src', icon)
-      if (name === 'Orca') await p.getByLabel('Orca agent').selectOption('writer')
+      await expect(
+        p.getByRole('combobox', { name: 'Provider', exact: true }).locator('img'),
+      ).toHaveAttribute('src', icon)
+      if (name === 'Orca') await selectChoice(p, 'Orca agent', 'writer')
       await p.getByRole('switch', { name: 'Agent enabled' }).click()
       await button(p, 'Save agent').click()
       await expect(button(p, 'Run once')).toBeDisabled()
@@ -1047,8 +1069,8 @@ test.describe('OpenRouter', () => {
     await button(p, 'Factories').first().click()
     const writer = p.getByTestId('rf__node-agent:writer')
     await writer.click()
-    await p.getByLabel('Provider', { exact: true }).selectOption('factory-openrouter')
-    await p.getByLabel('Model', { exact: true }).selectOption('example/test')
+    await selectChoice(p, 'Provider', 'OpenRouter')
+    await selectChoice(p, 'Model', 'example/test')
     await button(p, 'Save agent').click()
     await expect(writer.getByRole('img', { name: 'OpenRouter' })).toBeVisible()
     await expect(button(p, 'Run once')).toBeDisabled()
@@ -1098,4 +1120,107 @@ test('missing host CLIs install only on request and refresh without losing a dra
   await expect(button(p, 'Install Codex CLI')).toHaveCount(0)
   expect(requested).toEqual(['claude', 'claude', 'codex'])
   await expect(input).toHaveValue('Keep this draft')
+})
+
+test.describe('Built-in Pi', () => {
+  test.use({ pi: true })
+
+  test('connect, preview a new agent in Chat, authorize, execute and review', async ({
+    home: { page: p, cwd, url },
+  }) => {
+    await button(p, 'Settings').click()
+    await button(p, 'Pi').click()
+    const service = p.getByRole('combobox', { name: 'Model service' })
+    await service.click()
+    await expect(p.getByRole('option', { name: 'Ollama · Local' })).toBeVisible()
+    await service.press('Escape')
+    await expect(service).toHaveText('OpenRouter')
+    await service.press('End')
+    await service.press('Enter')
+    await expect(service).toHaveText('Ollama · Local')
+    await button(p, 'Connect Pi').click()
+    await expect(p.getByText('Connected', { exact: true })).toBeVisible()
+    await button(p, 'Chat').click()
+    const before = readFileSync(join(cwd, 'factory.yaml'), 'utf8')
+    await send(
+      p,
+      'Create and enable a Pi agent named Pi editor, using the local model and the Approved specs channel',
+    )
+    const review = p.locator('.chat-approval')
+    await expect(review).toContainText('factory-pi')
+    await expect(review).toContainText('ollama/tiny:latest')
+    expect(readFileSync(join(cwd, 'factory.yaml'), 'utf8')).toBe(before)
+    await button(p, 'Approve').click()
+    await button(p, 'Open canvas').click()
+    await p.getByTestId('rf__node-agent:editor').click()
+    const provider = p.getByRole('combobox', { name: 'Provider', exact: true })
+    await expect(provider).toHaveText('Pi')
+    await provider.click()
+    await expect(p.getByRole('option', { name: 'Pi', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await provider.press('Escape')
+    const model = p.getByRole('combobox', { name: 'Model', exact: true })
+    await model.click()
+    await expect(p.getByRole('option', { name: 'ollama/tiny:latest' })).toBeVisible()
+    await model.press('Escape')
+    await expect(model).toHaveText('ollama/tiny:latest')
+    await expect(button(p, 'Run once')).toBeDisabled()
+    await button(p, 'Authorize Pi for new tasks').click()
+    await button(p, 'Run once').click()
+    await p.getByPlaceholder('What needs to happen?').fill('Edit a release note')
+    await button(p, 'Run once').click()
+    await button(p, /Approved specs.*Needs review/).click({ timeout: 12000 })
+    await expect(p.getByLabel('Review draft')).toHaveValue('Pi draft for review')
+    const result = await p.request.post(url + '/api/v1/command', {
+      data: { action: 'agent_connection', workspace: 'studio', provider: 'pi', operation: 'disconnect' },
+    })
+    expect((await result.json()).connected).toBe(false)
+    const grants = await p.request.post(url + '/api/v1/command', {
+      data: { action: 'agent_grants', workspace: 'studio' },
+    })
+    expect((await grants.json()).agents[0].granted).toBe(false)
+  })
+
+  test('set a private key and choose Pi and a cloud model on the canvas', async ({
+    home: { page: p, cwd },
+  }) => {
+    await button(p, 'Settings').click()
+    await button(p, 'Pi').click()
+    const key = 'fixture-cloud-secret'
+    await p.getByLabel('OpenRouter API key').fill(key)
+    await button(p, 'Connect Pi').click()
+    await expect(p.getByText('Connected', { exact: true })).toBeVisible()
+    await button(p, 'Factories').first().click()
+    await p.getByTestId('rf__node-agent:writer').click()
+    await selectChoice(p, 'Provider', 'Pi')
+    const model = p.getByRole('combobox', { name: 'Model', exact: true })
+    await expect(model).toBeEnabled()
+    await model.press('Home')
+    await model.press('Enter')
+    await expect(model).toHaveText('openrouter/example/test')
+    await button(p, 'Save agent').click()
+    await expect(button(p, 'Authorize Pi for new tasks')).toBeEnabled()
+    const yaml = readFileSync(join(cwd, 'factory.yaml'), 'utf8')
+    expect(yaml).toContain('factory-pi')
+    expect(yaml).not.toContain(key)
+    await button(p, 'Close panel').click()
+    await button(p, 'New agent').click()
+    const dialog = p.getByRole('dialog', { name: 'New agent' })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('New Pi reviewer')
+    const provider = dialog.getByRole('combobox', { name: 'Provider' })
+    await provider.press('End')
+    await expect(dialog.getByRole('option', { name: 'Pi', exact: true })).toBeVisible()
+    await provider.press('Enter')
+    await expect(provider).toHaveText('Pi')
+    await expect(dialog.getByRole('combobox', { name: 'Model', exact: true })).toHaveText(
+      'openrouter/example/test',
+    )
+    await selectChoice(p, 'Review channel', 'Approved specs')
+    await button(p, 'Create agent').click()
+    await expect(p.getByRole('switch', { name: 'Agent enabled' })).not.toBeChecked()
+    await expect(p.getByRole('combobox', { name: 'Provider' })).toHaveText('Pi')
+    await expect(model).toHaveText('openrouter/example/test')
+  })
 })

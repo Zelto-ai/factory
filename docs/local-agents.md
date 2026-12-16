@@ -6,6 +6,19 @@ A workspace owner must review the saved agent and explicitly authorize it on the
 
 **Human approval happens after generation.** The selected agent may send task content to its provider, use tools or consume the host account's subscription allowance before anyone reviews the output. Retries and new submissions can consume more. Revoke access to block future calls. Revocation cannot cancel a call already in progress.
 
+## Run Pi inside Factory
+
+1. As owner, open **Settings → Pi** in the editor. Select **OpenRouter** and paste your API key, or select **Ollama · Local** for a model already installed on this host. Choose **Connect Pi**. Connecting lists models without making a generation request. OpenRouter checks the key on first use and may charge for requests.
+2. Choose **New agent** on the canvas, select **Pi**, a model and a reviewed channel. You can also change an existing agent’s **Provider** to **Pi**. Add instructions and connect a reviewed output if needed. Enable and save the agent.
+3. Check the route and choose **Authorize Pi for new tasks**. Try **Run once** and open the review channel. Keep the app running. To change services or keys, disconnect Pi and reconnect. Review the model and authorize each agent again.
+4. You can also select Pi in Factory Chat. Ask “Create a Pi agent called Reporter to summarize support requests in the Approved specs channel using my local model.” Review the proposed agent, model and channel before applying. Authorization stays in agent settings.
+
+Each task starts a fresh Pi agent with the saved instructions and task data. It can return text, including structured channel deliveries. No terminal, file tools, extensions or external Pi installation are involved. Hosted generation sends the instructions and input to OpenRouter and the model provider. Local generation uses the Ollama loopback API on port 11434 and excludes models marked as remote or cloud. The app includes no model weights.
+
+The owner’s OpenRouter key is stored in a separate, private connection file under `~/.config/zelto-factory/`, scoped to the project and workspace. It is a local file with owner-only permissions, outside the portable definition. Disconnect removes it. Do not put keys in prompts, instructions or MCP arguments.
+
+For automation, use `factory agent-connection pi connect -w studio --json` for Ollama. For OpenRouter add `--api-key-stdin` and pipe the key from a secret manager. HTTP clients use `agent_connection` with `provider: "pi"`, `operation: "connect"` and an optional `api_key`. MCP exposes `factory_agent_connection` without key input. Set up hosted access in Settings first. Use `add_agent` followed by `configure_agent` with `provider: "factory-pi"` and an exact model from the connection. Review and apply with `design`. Inspect `agent_grants`, confirm the fingerprint with `grant_agent` and submit a new `run`.
+
 ## What happens to queued work?
 
 Only requests submitted after authorization qualify. An older request stays ineligible even if retried or forwarded to the agent after authorization. Review the input and submit a new request if it still belongs in the queue. Repeating the same authorization keeps the original cutoff. Revoking and granting again establishes a fresh cutoff.

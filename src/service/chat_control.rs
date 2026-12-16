@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 pub(super) const GUIDE: &str = r#"
 When a request needs private setup, an upload or interactive consent, return one local control instead of asking for secrets or claiming completion:
 {"answer":"Open T3 settings to approve the connection.","changes":[{"op":"open","page":"t3"}]}
-Pages: t3, members (invitations), settings (logo upload), definition, updates, new_workspace, connect_agent (install MCP or skill), cursor, hermes, orca, channels, board_sync, agent_settings. For board_sync include id of the channel. For agent_settings include agent id. For channels an optional board id focuses a conversation. Use the specific edit or command for supported changes instead of navigation. No URLs or credentials."#;
+Pages: t3, members (invitations), settings (logo upload), definition, updates, new_workspace, connect_agent (install MCP or skill), pi, cursor, hermes, orca, channels, board_sync, agent_settings. For board_sync include id of the channel. For agent_settings include agent id. For channels an optional board id focuses a conversation. Use the specific edit or command for supported changes instead of navigation. No URLs or credentials."#;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Control {
@@ -45,7 +45,7 @@ pub(super) fn parse(ws: &Workspace, raw: &str) -> Result<Option<(String, String)
             ws.board(id)?;
         }
         "t3" | "members" | "settings" | "definition" | "updates" | "new_workspace"
-        | "connect_agent" | "cursor" | "hermes" | "orca" | "channels"
+        | "connect_agent" | "pi" | "cursor" | "hermes" | "orca" | "channels"
             if id.is_empty() => {}
         _ => return Err("Unknown setup destination.".into()),
     }

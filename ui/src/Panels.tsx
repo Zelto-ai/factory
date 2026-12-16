@@ -6,7 +6,10 @@ import { ConnectAgent } from './ConnectAgent'
 import { ImagePanel } from './CanvasImage'
 import { BoardSync } from './BoardSync'
 import { useAuth, useViewer } from './Auth'
-import type { Agent, Trigger } from './api'
+import { request, type Agent, type Trigger } from './api'
+import type { ChatProvider } from './chat-api'
+import { Select } from './Select'
+import { chatProviderIcon } from './providers'
 import { AgentIcon, Shift, AvatarPicker } from './AgentIcon'
 import { defaultAvatar, readAvatar, randomAvatar, saveAvatar } from './avatars'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -127,7 +130,41 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
     panel.kind === 'create' && panel.item === 'agent' ? randomAvatar(factory) : defaultAvatar,
   )
   const [avatar, setAvatar] = useState(initialAvatar)
+  const { user } = useAuth()
+  const piConnected =
+    user.owner &&
+    snapshot.workspaceProviders?.some(
+      (p) => p.workspace === workspace.id && p.provider === 'factory-pi' && p.connected,
+    )
+  const [pi, setPi] = useState(false)
+  const [models, setModels] = useState<string[]>([])
+  const [model, setModel] = useState('')
+  const [output, setOutput] = useState('')
+  const [problem, setProblem] = useState('')
+  const reviewed = workspace.boards.filter((b) => b.review)
+  useEffect(() => {
+    if (!pi || !piConnected) return
+    const controller = new AbortController()
+    setProblem('')
+    setModels([])
+    setModel('')
+    request<ChatProvider>(
+      { action: 'agent_connection', workspace: workspace.id, provider: 'pi', operation: 'status' },
+      controller.signal,
+    )
+      .then((row) => {
+        if (controller.signal.aborted) return
+        if (!row.available || !row.connected) return setProblem(row.detail)
+        setModels(row.models)
+        if (row.models.length === 1) setModel(row.models[0])
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setProblem(e.message)
+      })
+    return () => controller.abort()
+  }, [pi, piConnected, workspace.id])
   const edited =
+    pi ||
     avatar.icon !== initialAvatar.icon ||
     avatar.color !== initialAvatar.color ||
     name !== initial ||
@@ -155,11 +192,11 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
           id,
           name: label,
           watches: [],
-          outputs: [],
-          provider: 'mock',
-          model: '',
+          outputs: pi && output ? [output] : [],
+          provider: pi ? 'factory-pi' : 'mock',
+          model: pi ? model : '',
           instructions: '{{input}}',
-          enabled: true,
+          enabled: !pi,
           environment: '',
           repo: '',
           triggers: [],
@@ -212,6 +249,64 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
             )}
           </FormField>
         )}
+        {creatingAgent && user.owner && !piConnected && !pi && (
+          <small>To run an agent with Pi, connect a model service in Settings → Pi.</small>
+        )}
+        {creatingAgent && (piConnected || pi) && (
+          <>
+            <label>
+              Provider
+              <Select
+                label="Provider"
+                value={pi ? 'factory-pi' : 'mock'}
+                onChange={(value) => setPi(value === 'factory-pi')}
+                options={[
+                  { value: 'mock', label: 'Local template' },
+                  {
+                    value: 'factory-pi',
+                    label: 'Pi',
+                    icon: <img alt="" width={18} height={18} src={chatProviderIcon('pi')} />,
+                  },
+                ]}
+              />
+            </label>
+            {pi && (
+              <>
+                <label>
+                  Model
+                  <Select
+                    label="Model"
+                    value={model}
+                    onChange={setModel}
+                    placeholder={models.length ? 'Select a model' : 'Checking Pi…'}
+                    options={models.map((value) => ({ value, label: value }))}
+                  />
+                </label>
+                {(!piConnected || problem) && (
+                  <small role="alert">{!piConnected ? 'Reconnect Pi in Settings.' : problem}</small>
+                )}
+                {reviewed.length > 0 && (
+                  <label>
+                    Review channel
+                    <Select
+                      label="Review channel"
+                      value={output}
+                      onChange={setOutput}
+                      options={[
+                        { value: '', label: 'Connect later' },
+                        ...reviewed.map((b) => ({ value: b.id, label: b.name })),
+                      ]}
+                    />
+                  </label>
+                )}
+                <small>
+                  Add instructions {output ? '' : 'and connect a review channel '}after creation. Enable the
+                  agent and authorize Pi when ready.
+                </small>
+              </>
+            )}
+          </>
+        )}
         {creatingAgent && <AvatarPicker value={avatar} onChange={setAvatar} />}
         {!creatingAgent && (
           <Submit busy={busy} disabled={!name.trim() || name === initial}>
@@ -224,7 +319,9 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
           <button type="button" disabled={busy} onClick={() => open()}>
             Cancel
           </button>
-          <Submit busy={busy} disabled={!name.trim()}>Create agent</Submit>
+          <Submit busy={busy} disabled={!name.trim() || (pi && (!piConnected || !models.includes(model)))}>
+            Create agent
+          </Submit>
         </footer>
       )}
     </form>

@@ -6,7 +6,9 @@ Factory can launch the native inspector bundled with `@vercel/board` 0.82.0. It 
 
 ## Try it privately
 
-From a Factory project, install the pinned adapter once with Node 22.18+ on the 22.x line or Node 24.2+ and npm. Setup downloads dependencies. Opening the local Board after setup needs no Vercel login or network connection.
+Factory for Mac includes Node and the adapter. In **Open editor**, go to Vercel Board and choose **Local Board**.
+
+For a standalone server, install the pinned adapter once with Node 22.18+ on the 22.x line or Node 24.2+ and npm. Setup downloads dependencies. Opening the local Board after setup needs no Vercel login or network connection.
 
 ```sh
 factory board setup

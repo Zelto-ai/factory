@@ -146,6 +146,16 @@ const NEED_NODE: &str = "Install Node.js 22.18 or 24.2+ and npm on the Factory h
 const IO_ERROR: &str =
     "Cannot prepare the private Factory cache. Check disk space and permissions.";
 
+fn adapter() -> Result<PathBuf, String> {
+    if let Some(bundle) = super::mac_bundle() {
+        let dir = bundle.join("Resources/Board");
+        return installed(&dir)
+            .then_some(dir)
+            .ok_or_else(|| "The bundled Board adapter is incomplete. Reinstall Factory.".into());
+    }
+    cache()
+}
+
 fn cache() -> Result<PathBuf, String> {
     let home = env::var_os("HOME")
         .map(PathBuf::from)
@@ -182,11 +192,17 @@ fn command(program: &str, cwd: &Path, remote: bool) -> Result<Command, String> {
     let dirs: Vec<_> = env::split_paths(&paths)
         .filter(|dir| dir.is_absolute())
         .collect();
-    let exe = dirs
-        .iter()
-        .map(|d| d.join(program))
-        .find(|p| p.is_file())
-        .ok_or(NEED_NODE)?;
+    let exe = if let Some(bundle) = super::mac_bundle() {
+        bundle.join("Helpers").join(program)
+    } else {
+        dirs.iter()
+            .map(|d| d.join(program))
+            .find(|p| p.is_file())
+            .ok_or(NEED_NODE)?
+    };
+    if !exe.is_file() {
+        return Err(NEED_NODE.into());
+    }
     let mut cmd = Command::new(exe);
     cmd.current_dir(cwd)
         .stdin(Stdio::null())
@@ -374,7 +390,7 @@ fn arguments(request: &Request) -> Result<Vec<String>, String> {
 
 fn execute(request: Request) -> Result<Value, String> {
     if matches!(request, Request::Setup {} | Request::Status {}) {
-        let dir = cache();
+        let dir = adapter();
         let setup = matches!(request, Request::Setup {});
         let node = node_ready();
         let npm = command("npm", &env::temp_dir(), false).is_ok();
@@ -402,7 +418,7 @@ fn execute(request: Request) -> Result<Value, String> {
     let preview;
     let dir;
     let cwd = if remote {
-        dir = cache()?;
+        dir = adapter()?;
         if !installed(&dir) {
             return Err(NEED_SETUP.into());
         }
@@ -449,7 +465,7 @@ impl Service {
 /// Trusted local operator only. The foreground listener forwards task commands
 /// to this executable and project through the same CLI used by the operator.
 pub fn run_bridge(config: &Path, workspace: Option<&str>, args: &BridgeArgs) -> Result<(), String> {
-    let dir = cache()?;
+    let dir = adapter()?;
     if !installed(&dir) {
         return Err(NEED_SETUP.into());
     }

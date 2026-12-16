@@ -216,8 +216,9 @@ pub(super) fn operate(
         Request::InspectorStatus {} => ("inspector_status", None),
         _ => return Err(BAD_TARGET.into()),
     };
-    let adapter = cache()?;
-    let dir = private_dir(&adapter, project)?;
+    let adapter = super::adapter()?;
+    // The app bundle is read-only. Store mutable leases in the private cache.
+    let dir = private_dir(&cache()?, project)?;
     let lock = open_file(&dir, "control")?;
     lock.lock().map_err(|_| IO_ERROR)?;
     let lease = open_file(&dir, "lease")?;

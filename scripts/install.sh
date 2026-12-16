@@ -50,6 +50,8 @@ cd "$(dirname "$0")/.."
 target=$(rustc -vV | sed -n 's/^host: //p')
 [ -n "$target" ] || fail 'Could not identify the native Rust target.'
 build_dir=${CARGO_TARGET_DIR:-target}
+npm --prefix integrations/pi ci --include=dev --include=optional --ignore-scripts --no-fund --no-audit
+npm --prefix integrations/pi run build
 npm --prefix ui ci --include=dev --include=optional --no-fund --no-audit
 npm --prefix ui run build
 [ -s ui/dist/index.html ] && grep -q '/assets/.*\.js' ui/dist/index.html ||

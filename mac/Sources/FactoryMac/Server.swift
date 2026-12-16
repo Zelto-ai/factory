@@ -17,6 +17,10 @@ final class Server: Identifiable {
   @ObservationIgnored var onChange: (Server) -> Void = { _ in }
 
   @ObservationIgnored private var client: FactoryClient?
+  var builtIn: Bool { profile.endpoint == .builtIn }
+  @ObservationIgnored private var engine: LocalEngine?
+  var addressLabel: String { engine?.address?.absoluteString ?? profile.endpoint.label }
+  @ObservationIgnored private var editor: LocalEditor?
   @ObservationIgnored private var tunnel: Tunnel?
   @ObservationIgnored private var loop: Task<Void, Never>?
   @ObservationIgnored private var nap: Task<Void, Never>?
@@ -27,6 +31,17 @@ final class Server: Identifiable {
   init(_ profile: ServerProfile) {
     id = profile.id
     self.profile = profile
+  }
+
+  func openEditor(workspace: String, factory: String?) async throws {
+    guard let engine, let address = engine.address, let token = await client?.sessionToken,
+      engine.isRunning, phase == .online
+    else { throw Unavailable(errorDescription: "Sign in to this Mac to open the editor.") }
+    if let editor { editor.show(); return }
+    let editor = LocalEditor(address: address)
+    self.editor = editor
+    editor.onClose = { [weak self] in self?.editor = nil; self?.refresh() }
+    try await editor.open(token: token, workspace: workspace, factory: factory)
   }
 
   func start() {
@@ -44,6 +59,7 @@ final class Server: Identifiable {
           if Task.isCancelled { return }
           failures += 1
           self.fail(error)
+          if self.builtIn && self.engine?.isRunning != true { return }
         }
         // Accounts without conditional reads get the whole history each time.
         let steady = self.user?.owner == true ? 2.0 : 5.0
@@ -61,13 +77,25 @@ final class Server: Identifiable {
   /// Wake the poll loop now, for example after a write.
   func refresh() { nap?.cancel() }
 
+  func retry() {
+    if builtIn && engine?.isRunning != true {
+      stop()
+      set(.connecting)
+      start()
+    } else { refresh() }
+  }
+
   func stop() {
+    engine?.stop()
+    engine = nil
     loop?.cancel()
     loop = nil
     disconnect()
   }
 
   private func disconnect() {
+    editor?.close()
+    editor = nil
     tunnel?.stop()
     tunnel = nil
     if let client { Task { await client.close() } }
@@ -77,11 +105,26 @@ final class Server: Identifiable {
   func rename(_ name: String) { profile.name = name }
 
   private func connect() async throws -> FactoryClient {
-    if let client, tunnel?.isRunning != false { return client }
+    if let client, tunnel?.isRunning != false, engine?.isRunning != false { return client }
     disconnect()
     let token = Keychain.token(id)
     let client: FactoryClient
     switch try profile.endpoint.validated() {
+    case .builtIn:
+      if let engine, let address = engine.address, engine.isRunning {
+        client = FactoryClient(base: address, token: token)
+      } else {
+        let local = LocalEngine()
+        engine = local
+        let address = try await local.start()
+        try Task.checkCancellation()
+        local.onExit = { [weak self, weak local] in
+          guard let self, self.engine === local else { return }
+          self.stop()
+          self.set(.offline("The local engine stopped. Restart it to continue."))
+        }
+        client = FactoryClient(base: address, token: token)
+      }
     case .ssh(let destination, let port):
       let tunnel = try await Tunnel.open(destination: destination, remotePort: port)
       // Removed while ssh was connecting.
@@ -155,7 +198,7 @@ final class Server: Identifiable {
 
   @discardableResult
   func command<T: Decodable & Sendable>(_ body: JSON, as type: T.Type = JSON.self) async throws -> T {
-    guard let client, phase == .online else {
+    guard let client, phase == .online, engine?.isRunning != false else {
       throw Unavailable(errorDescription: "\(profile.name) is not connected. Nothing was sent.")
     }
     return try await client.command(body, as: type)

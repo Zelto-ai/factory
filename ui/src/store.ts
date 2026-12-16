@@ -69,14 +69,16 @@ export function useFactory() {
   useEffect(() => {
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
-    const poll = async () => {
-      if (!inflight.current && !document.hidden) await refresh()
+    // WebKit can open the editor before the new window becomes visible.
+    // Always fetch its first snapshot, then pause polling while hidden.
+    const poll = async (initial = false) => {
+      if (!inflight.current && (initial || !document.hidden)) await refresh()
       if (!stopped) timer = setTimeout(poll, 2000)
     }
     const focus = () => {
       if (!inflight.current && !document.hidden) void refresh()
     }
-    void poll()
+    void poll(true)
     document.addEventListener('visibilitychange', focus)
     return () => {
       stopped = true

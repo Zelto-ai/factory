@@ -718,6 +718,18 @@
 .agent-connection-settings {
   overflow-wrap: anywhere;
 }
+.agent-connection-settings .t3-connection > label {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+.agent-connection-settings .t3-connection > small {
+  display: block;
+  color: var(--soft);
+  line-height: 1.5;
+}
 .agent-connection-settings h1 {
   display: flex;
   align-items: center;

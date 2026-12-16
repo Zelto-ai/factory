@@ -64,7 +64,7 @@ fn client() -> Result<Client, String> {
         .map_err(|_| FAILED.into())
 }
 
-async fn read_json(mut response: Response, limit: usize) -> Result<Value, String> {
+pub(super) async fn read_json(mut response: Response, limit: usize) -> Result<Value, String> {
     if !response.status().is_success() {
         return Err(match response.status() {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
@@ -86,7 +86,7 @@ async fn read_json(mut response: Response, limit: usize) -> Result<Value, String
     serde_json::from_slice(&body).map_err(|_| FAILED.into())
 }
 
-fn model_id(id: &str) -> bool {
+pub(super) fn model_id(id: &str) -> bool {
     valid_model(id)
         && id
             .split_once('/')
@@ -135,7 +135,7 @@ fn catalog(data: &Value) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
-async fn models() -> Result<Vec<String>, String> {
+pub(super) async fn models() -> Result<Vec<String>, String> {
     match env::var("FACTORY_OPENROUTER_MODELS") {
         Ok(list) => return configured(&list),
         Err(env::VarError::NotUnicode(_)) => return Err(INVALID.into()),

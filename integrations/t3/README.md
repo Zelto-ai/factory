@@ -2,7 +2,7 @@
 
 ## Connect a workspace over MCP
 
-The Factory owner can connect a workspace to several T3 Code accounts or servers. Each connection has its own name, authorization and catalog. Install Node.js 24 on the Factory host. The Factory binary includes the MCP client. You can use it without installing a separate T3 CLI on that host.
+The Factory owner can connect a workspace to several T3 Code accounts or servers. Each connection has its own name, authorization and catalog. Factory for Mac includes Node.js 24. For a standalone server, install Node.js 24 on the Factory host. The Factory binary includes the MCP client. You can use it without installing a separate T3 CLI on that host.
 
 1. In T3 Code, open **Settings → Sharing & access** and copy **MCP URL**. Use the T3 Connect HTTPS address for another machine or a loopback address when both apps run on this computer.
 2. Open **Settings → T3 Code** in the Factory workspace. Name the connection, paste that URL and approve the sign-in in T3. Repeat for another account or machine with a different connection name. Complete the browser step on the Factory host so it can reach the local callback. Read-only access lets you inspect the catalog. To run agents, allow at least supervised access.

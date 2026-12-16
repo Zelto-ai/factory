@@ -7,6 +7,14 @@ use std::{
 
 fn main() {
     println!("cargo:rerun-if-changed=ui/dist");
+    let pi = Path::new("integrations/pi/dist/worker.mjs");
+    println!("cargo:rerun-if-changed={}", pi.display());
+    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("pi.mjs");
+    if pi.is_file() {
+        fs::copy(pi, output).unwrap();
+    } else {
+        fs::write(output, "").unwrap();
+    }
     println!(
         "cargo:rustc-env=FACTORY_TARGET={}",
         env::var("TARGET").unwrap()

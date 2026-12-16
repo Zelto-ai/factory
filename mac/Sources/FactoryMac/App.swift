@@ -123,6 +123,7 @@ struct RootView: View {
               Icon("TriangleAlert", 15)
               Text("Showing the last update. \(reason)").lineLimit(2)
               Spacer()
+              if server.builtIn { Button("Try again") { server.retry() }.buttonStyle(.secondary) }
             }.font(.ui(12)).foregroundStyle(Color.gold).padding(10).background(Color.gold.opacity(0.1))
           }
           content(server, workspace).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -221,6 +222,16 @@ private struct HeaderActions: View {
           }
         }.disabled(!online)
       }
+    }
+    if server.builtIn {
+      Button {
+        let factory: String? = if case .factory(_, let id) = store.page { id } else { nil }
+        Task {
+          do { try await server.openEditor(workspace: workspace.id, factory: factory) }
+          catch { store.problem = error.localizedDescription }
+        }
+      } label: { Icon("Pencil", 15); Text("Open editor") }
+        .buttonStyle(.secondary).disabled(!online).help("Edit factories, use Chat and manage settings")
     }
     if operates {
       Button {

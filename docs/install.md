@@ -73,6 +73,12 @@ Open [127.0.0.1:4141](http://127.0.0.1:4141) and create the owner account. The s
 
 Keep the local `.factory/` directory private. It holds accounts and task history. The CLI and MCP tools use your operating system’s file access. Give only trusted callers access to the project directory.
 
+## Install the web app
+
+Open the loopback URL printed by `factory serve` in Chrome or Edge and choose **Install Factory** from the address bar or browser menu. Launch Factory from its app icon to open it in a standalone window. Keep using the same hostname and port so the app opens the same server address.
+
+The editor needs the running Factory server for workspaces, tasks and chat. When the server is unreachable, the installed app shows a **Try again** screen. The service worker caches only that screen. PWA installation is managed by the browser.
+
 ## Use a CI archive
 
 The **Package Factory** workflow produces test artifacts for Apple Silicon Macs, x86-64 Linux and ARM64 Linux. Each artifact includes a native `.tar.gz` and a matching `.tar.gz.sha256` file. Choose a trusted workflow run for the commit you intend to use and unzip its artifact into a new directory. From that directory, check the archive and unpack it.

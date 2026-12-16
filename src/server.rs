@@ -166,6 +166,9 @@ fn router(app: Shared, port: u16, accounts: Accounts) -> Router {
     let api = Router::new()
         .route("/", get(crate::editor::file))
         .route("/fonts.txt", get(crate::editor::file))
+        .route("/manifest.webmanifest", get(crate::editor::file))
+        .route("/service-worker.js", get(crate::editor::file))
+        .route("/offline.html", get(crate::editor::file))
         .route(
             "/favicon.ico",
             get(|| async {

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b1730" />
+    <title>Factory is offline</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #0b1730;
+        color: #f6f8ff;
+        font:
+          100%/1.5 system-ui,
+          sans-serif;
+      }
+      body {
+        display: grid;
+        min-height: 100vh;
+        min-height: 100dvh;
+        margin: 0;
+        place-items: center;
+      }
+      main {
+        width: min(26rem, calc(100% - 3rem));
+      }
+      h1 {
+        margin: 0;
+        font-size: 1.75rem;
+      }
+      p {
+        color: #c3cee3;
+      }
+      button {
+        min-height: 44px;
+        padding: 0.5rem 1rem;
+        border: 0;
+        border-radius: 0.5rem;
+        background: #86f8cf;
+        color: #0b1730;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Factory is offline</h1>
+      <p>Start your Factory server or reconnect to it, then try again.</p>
+      <form action="/" method="get">
+        <button type="submit">Try again</button>
+      </form>
+    </main>
+  </body>
+</html>

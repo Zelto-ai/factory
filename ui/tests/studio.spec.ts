@@ -858,7 +858,12 @@ test('connect modal offers real project commands, scoped prompts and local logos
 }) => {
   const launch = page.getByRole('button', { name: 'Connect your agent', exact: true })
   const modal = page.getByRole('dialog', { name: 'Connect your agent' })
-  await launch.click()
+  await expect(launch).toHaveCount(0)
+  const commands = page.getByRole('button', { name: /^Commands/ })
+  await commands.click()
+  const search = page.getByRole('combobox', { name: 'Search commands' })
+  await search.fill('Connect your agent')
+  await search.press('Enter')
   await expect(modal).toBeVisible()
   await expect(modal.locator('img')).toHaveCount(3)
   await expect
@@ -868,8 +873,6 @@ test('connect modal offers real project commands, scoped prompts and local logos
         .evaluateAll((nodes) => nodes.every((node) => (node as HTMLImageElement).naturalWidth > 0)),
     )
     .toBe(true)
-  await expect(launch.locator('img')).toHaveCount(3)
-  expect(await launch.locator('span').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
   await expect(modal.getByRole('button', { name: 'Install skill + MCP' })).toBeVisible()
   await modal.getByText('Terminal setup and removal').click()
   await expect(modal.locator('pre').first()).toContainText('connect codex')
@@ -896,7 +899,7 @@ test('connect modal offers real project commands, scoped prompts and local logos
   ])
   await page.keyboard.press('Escape')
   await expect(modal).toHaveCount(0)
-  await expect(launch).toBeFocused()
+  await expect(commands).toBeFocused()
   await page.setViewportSize({ width: 390, height: 740 })
   await page.keyboard.press('?')
   await expect(modal).toBeVisible()

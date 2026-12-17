@@ -38,6 +38,8 @@ test('owner setup, onboarding, invitation and live removal in separate browser s
     await button(page, 'Create owner account').click()
     await expect(page.getByRole('heading', { name: 'Choose your workspace' })).toBeVisible()
     await button(page, 'Skip setup').click()
+    await expect(page.getByRole('navigation', { name: 'Chat history' })).toBeVisible()
+    await expect(button(page, 'Connect your agent')).toHaveCount(0)
     await expect(page).toHaveURL(/#workspace=studio&page=chat$/)
     await button(page, 'Canvas').click()
     await expect(page).toHaveURL(/#workspace=studio&factory=support$/)

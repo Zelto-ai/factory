@@ -12,7 +12,6 @@ import {
 } from 'lucide-react'
 import { shortT3Model } from './t3'
 import { ProviderIcon } from './ModelPicker'
-import { ConnectLink } from './Nav'
 import { WorkspaceLogo } from './WorkspaceLogo'
 import { useEditor } from './editor'
 import { Icon } from './controls'
@@ -202,7 +201,6 @@ export function ThreadList({
           )
         })}
       </div>
-      <ConnectLink />
     </nav>
   )
 }

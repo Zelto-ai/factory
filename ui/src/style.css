@@ -529,14 +529,6 @@ button.search {
 .nav-item .status {
   flex: none;
 }
-.help-link {
-  border-top: 1px solid var(--edge);
-  padding-top: 13px;
-  border-radius: 0;
-  margin-bottom: 5px;
-  min-height: 42px;
-  color: var(--soft);
-}
 /* Blueprint drawing surface */
 .canvas {
   position: relative;
@@ -2008,25 +2000,6 @@ pre {
 
 .agent-clients img {
   border-radius: 6px;
-}
-.nav-item.help-link {
-  gap: 7px;
-  padding-inline: 3px;
-  color: var(--ink);
-  font-size: 12px;
-}
-.client-logos {
-  display: flex;
-  align-items: center;
-  flex: none;
-  padding-left: 5px;
-}
-.client-logos img {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  border: 2px solid var(--nav);
-  margin-left: -5px;
 }
 .install-agent fieldset {
   border: 0;

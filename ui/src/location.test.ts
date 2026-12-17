@@ -80,6 +80,7 @@ test('workspace pages only carry their own parameters', () => {
     'cursor',
     'orca',
     'hermes',
+    'pi',
   ]) {
     const url = '#workspace=studio&page=' + page
     expect(

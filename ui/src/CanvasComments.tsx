@@ -6,6 +6,8 @@ import { useMentions } from './Mentions'
 import { useAuth } from './Auth'
 import { useEditor } from './editor'
 import { Icon } from './controls'
+import { ComposerActions, ComposerInput } from './Composer'
+import { Modal } from './Modal'
 import { stationName } from './Stations'
 import { isCanvasComment, type CanvasComment, type Point } from './graph'
 import './canvas-comments.css'
@@ -80,10 +82,7 @@ function Composer({
   const valid = length > 0 && length <= 4000
   const stale = base !== snapshot.config
   useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    el.querySelector('textarea')?.focus()
-    return () => el.close()
+    input.current?.focus()
   }, [])
   useLayoutEffect(() => {
     const el = dialog.current!
@@ -128,37 +127,23 @@ function Composer({
     if (ok) close(true)
   }
   return (
-    <dialog
-      ref={dialog}
+    <Modal
+      dialogRef={dialog}
       data-anchored={!!at}
       aria-label={editing ? 'Edit comment' : 'Add comment'}
       className="canvas-comment-form panel"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !busy && !text.trim()) close(false)
-      }}
-      onCancel={(e) => {
-        e.preventDefault()
+      dismissOnBackdrop={!busy && !text.trim()}
+      onDismiss={() => {
         if (!busy) close(false)
-      }}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        if (
-          !e.shiftKey &&
-          !e.nativeEvent.isComposing &&
-          e.key === 'Enter' &&
-          e.target instanceof HTMLTextAreaElement
-        ) {
-          e.preventDefault()
-          dialog.current?.querySelector('form')?.requestSubmit()
-        }
       }}
     >
       <form onSubmit={submit}>
         <div className="pin-entry">
           <Initials author={draft.author} />
-          <textarea
+          <ComposerInput
             ref={input}
             onKeyDown={mentions.key}
+            onEnter={(event) => event.currentTarget.form?.requestSubmit()}
             aria-label="Comment"
             placeholder="Add a comment…"
             rows={1}
@@ -171,7 +156,7 @@ function Composer({
         </div>
         {stale && <p role="alert">The diagram changed. Copy your draft and reopen the comment.</p>}
         {mentions.list}
-        <div className="pin-footer">
+        <ComposerActions className="pin-footer" label="Comment composer actions">
           {mentions.button}
           <span title={name(draft)}>{name(draft)}</span>
           {length > 3700 && (
@@ -186,9 +171,9 @@ function Composer({
           >
             <ArrowUp />
           </button>
-        </div>
+        </ComposerActions>
       </form>
-    </dialog>
+    </Modal>
   )
 }
 
@@ -261,18 +246,13 @@ function Replies({ comment, viewer }: { comment: CanvasComment; viewer: boolean 
       {!viewer && !comment.resolved && (
         <form className="pin-entry" onSubmit={submit}>
           <Initials author={user.name} />
-          <textarea
+          <ComposerInput
             rows={1}
             placeholder="Reply…"
             aria-label="Reply to comment"
             value={text}
             onChange={(e) => set(e.target.value)}
-            onKeyDown={(e) => {
-              if (!e.shiftKey && !e.nativeEvent.isComposing && e.key === 'Enter') {
-                e.preventDefault()
-                e.currentTarget.form?.requestSubmit()
-              }
-            }}
+            onEnter={(event) => event.currentTarget.form?.requestSubmit()}
           />
           {editing && (
             <Icon

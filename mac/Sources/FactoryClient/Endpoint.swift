@@ -2,6 +2,8 @@ import Foundation
 
 /// How to reach one Factory server. Holds no secrets and is safe to store.
 public enum Endpoint: Codable, Equatable, Sendable {
+  /// The bundled engine. Its address is private to each launch.
+  case builtIn
   /// Forward a free local port to the server's loopback port over SSH.
   case ssh(destination: String, port: Int)
   /// Loopback HTTP, or HTTPS through a trusted proxy.
@@ -16,6 +18,7 @@ public enum Endpoint: Codable, Equatable, Sendable {
 
   public func validated() throws -> Endpoint {
     switch self {
+    case .builtIn: return self
     case .ssh(let raw, let port):
       let destination = raw.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !destination.isEmpty, !destination.hasPrefix("-"),
@@ -44,6 +47,7 @@ public enum Endpoint: Codable, Equatable, Sendable {
 
   public var label: String {
     switch self {
+    case .builtIn: "Local project"
     case .ssh(let destination, let port):
       port == Self.defaultPort ? destination : "\(destination) · \(port)"
     case .url(let url): url.components(separatedBy: "://").last ?? url

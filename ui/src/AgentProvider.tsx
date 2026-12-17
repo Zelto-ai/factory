@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { useEffect, useState } from 'react'
 import { ChevronRight, RefreshCw, X } from 'lucide-react'
 import { request } from './api'
@@ -89,7 +90,6 @@ export function AgentProvider({
       if (isLocal('factory-' + p.id) && (p.connected || (p.available && p.models.length)))
         configured.add('factory-' + p.id)
   }
-  const icon = agentProviderIcon(value)
   const options = [...new Set([value, ...configured])]
   const additional = ['t3-connect', ...Object.keys(localProviders), 'mock'].filter(
     (id) => !configured.has(id) && !(id === 'mock' && value === id),
@@ -104,24 +104,23 @@ export function AgentProvider({
       <label>
         Provider
         <span className="provider-field">
-          {icon && <img src={icon} alt="" width={18} height={18} />}
-          <select aria-label="Provider" value={value} onChange={(e) => select(e.target.value)}>
-            {options.map((id) => {
-              const image = agentProviderIcon(id)
-              return (
-                <option
-                  key={id}
-                  value={id}
-                  hidden={!configured.has(id)}
-                  disabled={!configured.has(id)}
-                  style={image ? { backgroundImage: 'url(' + image + ')' } : undefined}
-                >
-                  {label(id)}
-                </option>
-              )
-            })}
-            {owner && <option value={add}>＋ Add provider</option>}
-          </select>
+          <Select
+            label="Provider"
+            value={value}
+            onChange={select}
+            options={[
+              ...options.map((id) => {
+                const image = agentProviderIcon(id)
+                return {
+                  value: id,
+                  label: label(id),
+                  disabled: !configured.has(id),
+                  icon: image ? <img src={image} alt="" width={18} height={18} /> : undefined,
+                }
+              }),
+              ...(owner ? [{ value: add, label: '＋ Add provider' }] : []),
+            ]}
+          />
         </span>
       </label>
       {adding && (

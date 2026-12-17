@@ -4,7 +4,7 @@
 
 Keep validation, lifecycle rules and routing in Rust. Axum serves the local API. The visual surface is a Vite + React Flow application. The UI, CLI, MCP tools, HTTP API, typed SDK and Factory Chat must expose the same actions with the same preconditions. Chat needs context, supported operations, preview and apply for edits. Avoid privileged paths through any client.
 
-The [Mac app](mac/README.md) is another client of that API. It connects to several servers and executes nothing. Servers stay on loopback, and the app reaches remote ones through SSH.
+The [Mac app](mac/README.md) uses the same API for its bundled Rust engine and independent remote servers. The engine initializes the Support starter once in the user's Application Support directory. It binds a free loopback port and reports it over a private pipe after locking the project. Closing the parent pipe stops the server and drains active work. The native client uses the normal account and keychain sessions. The local editor opens in a nonpersistent WebKit window with the same authenticated session. The app updates as a unit. Remote connections retain URL and SSH support.
 
 ## Workspace boundaries
 

@@ -1,6 +1,12 @@
 # Chat providers
 
-Workspace chat uses a CLI, a connected T3 project or the OpenRouter API on the Factory host. Only the project owner can use it. An agent on the canvas has its own provider setting. Connecting a coding client over [MCP](agents.md) is separate.
+Workspace chat uses built-in Pi, a CLI, a connected T3 project or the OpenRouter API on the Factory host. Only the project owner can use it. An agent on the canvas has its own provider setting. Connecting a coding client over [MCP](agents.md) is separate.
+
+## Use Pi in Factory
+
+On Mac, choose **Open editor → Settings → Pi**, then connect OpenRouter with a private API key or use an existing local Ollama installation. In Chat, open the model picker, select **Pi** and choose a model. Pi gets the conversation and workspace context for that turn. It has no terminal or file tools. Factory previews and applies its proposals under the selected edit permissions.
+
+The CLI uses `factory chat send -w studio --provider pi --model MODEL "What does the spec writer do?"`. Copy the complete model ID from `factory agent-connection pi status -w studio --json`. See [Pi agents](local-agents.md#run-pi-inside-factory) for execution, storage and authorization.
 
 ## Install a missing CLI from Factory
 

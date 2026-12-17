@@ -181,6 +181,7 @@ type Command =
   | { action: 'revoke_agent'; workspace: string; agent: string }
   | {
       action: 'agent_connection'
+      api_key?: string
       workspace: string
       provider: import('./providers').ConnectionId
       operation: 'status' | 'connect' | 'refresh' | 'disconnect'

@@ -31,6 +31,7 @@ When explicitly asked to remove an agent, use remove_agent even if disabled or p
 {"op":"place_board","factory":"editorial","id":"ideas"}
 "Remove unused channels" means detach_board for each ID in the chosen factory's unusedBoards. These are unconnected channels on this canvas. Do not rewire agents to make a board unused. Never delete the shared channel, its work or messages. A board absent from unusedBoards may already be off the canvas. Use place_board to restore an existing channel on a factory without changing its agents. Prefer these operations over add_board for existing IDs. For a standalone board, include the factory for placement. Only omit factory when wiring the board to an agent.
 {"op":"add_agent","factory":"editorial","id":"writer","name":"Writer","provider":"unconfigured","instructions":"Draft a script from {{input}}","watches":["ideas"],"outputs":["drafts"]}
+For a Pi (Pi Mono) agent use add_agent then configure_agent with provider "factory-pi" and the exact requested model from piModels. If there is only one model use it. If missing, ask which one or open page pi to connect. Pi runs in Factory, text only, without tools. Require reviewed output channels. Enable only if requested. Tell the owner to authorize the saved agent in agent_settings before running. Never request or supply keys. Connecting Pi by command selects local Ollama. Use page pi for OpenRouter.
 {"op":"update_agent","id":"writer","instructions":"Draft a 30 second script from {{input}}","watches":["ideas"],"outputs":["drafts"]}
 {"op":"rename","kind":"agent","id":"writer","name":"Script writer"}
 {"op":"add_schedule","agent":"writer","id":"weekday","cron":"0 9 * * 1-5","timezone":"UTC","task":"Prepare a script"}
@@ -256,14 +257,14 @@ pub fn context(ws: &Workspace) -> Value {
     }
     'agents: for f in &ws.factories {
         for a in &f.agents {
-            let provider = if local(a) {
+            let provider = if local(a) || a.provider == "factory-pi" {
                 a.provider.as_str()
             } else {
                 "live"
             };
             if !push(
                 "agents",
-                json!({"id":a.id,"name":short(&a.name),"factory":f.id,"provider":provider,
+                json!({"id":a.id,"name":short(&a.name),"factory":f.id,"provider":provider,"model":(provider=="factory-pi").then_some(&a.model),
                 "watches":a.watches,"outputs":a.outputs,"agentRouting":a.agent_routing,"enabled":a.enabled,"protected":locked(a,&protected)}),
             ) {
                 break 'agents;

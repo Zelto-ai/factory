@@ -96,7 +96,7 @@ export function BoardSync({ board }: { board: Board }) {
 }
 
 function BoardSettings({ board }: { board: Board }) {
-  const { workspace } = useEditor()
+  const { workspace, notify } = useEditor()
   const [provider, choose] = useState<Provider>('linear')
   const [scope, team] = useState('')
   const [remote, name] = useState('General')
@@ -371,7 +371,7 @@ function BoardSettings({ board }: { board: Board }) {
               {item.accept && (
                 <div className="row">
                   <code>{item.accept}</code>
-                  <CopyText value={item.accept} />
+                  <CopyText value={item.accept} notify={notify} />
                 </div>
               )}
               <button className="subtle danger" onClick={() => run('preview', item.id)}>
@@ -478,7 +478,7 @@ function BoardSettings({ board }: { board: Board }) {
                 <p>Paste this into {source} and confirm in Slack.</p>
                 <div className="row">
                   <code>{finished.sync.accept}</code>
-                  <CopyText value={finished.sync.accept} />
+                  <CopyText value={finished.sync.accept} notify={notify} />
                 </div>
               </>
             )}
@@ -589,7 +589,7 @@ function BoardSettings({ board }: { board: Board }) {
                     </p>
                     <div className="agent-snippet">
                       <pre>{command}</pre>
-                      <CopyText label="Copy listener command" value={command} />
+                      <CopyText label="Copy listener command" value={command} notify={notify} />
                     </div>
                   </>
                 )}

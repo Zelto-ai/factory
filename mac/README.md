@@ -1,19 +1,24 @@
 # Factory for Mac
 
-A native SwiftUI client for one or more Factory servers. It runs no agents, contains no Factory engine and starts no server. Work stays on the machines that run `factory serve`. The app reads and decides it over the same `/api/v1` API as the editor and the SDK.
+Factory runs on macOS 14 or later. Unzip the Mac download, move **Factory.app** to Applications and open it. You don't need Terminal, a separate server, Node.js, npm, Rust or a source checkout.
+
+## Start on this Mac
+
+1. Create your local account with your name, email and a password of 12 to 128 characters. The account belongs to this project. If you already use remote servers, choose **Servers → Use this Mac**.
+2. In **Customer support**, add a task to **Support inbox**. Pick up the draft in **Channels**, edit it and approve it. **Engineering** sends the simulated result to **Resolved**. The sample runs offline with templates.
+3. Choose **Open editor** to edit the canvas, create a workspace, configure integrations or use Factory Chat. The editor opens inside the app with your current session. Real AI responses require a [configured provider](../docs/chat-providers.md). External services such as T3 Code and Vercel Board still require their own accounts and access.
+
+### Create a Pi agent
+
+Choose **Open editor → Settings → Pi**. Enter an OpenRouter key to use hosted models, or choose **Ollama · Local** if you have Ollama and a model on this Mac. Choose **Connect Pi**. Factory includes the Pi runtime. You supply model access.
+
+In **Factories → Customer support**, choose **New agent**. Give it a name, choose **Pi**, pick a model and select **Approved specs** as the review channel. Choose **Create agent**, write instructions, turn on **Agent enabled** and save. Choose **Authorize Pi for new tasks**, then **Run once**. Open **Approved specs** to review the draft. For details see [Pi setup](../docs/local-agents.md#run-pi-inside-factory).
+
+Keep Factory open for local workers and schedules. Quitting stops the local server after running work finishes. Remote servers continue independently. If you have other servers, **Servers → Stop** lets you switch back to remote-only use. **Use this Mac** reopens the project.
+
+**Servers → Show in Finder** opens `~/Library/Application Support/Factory/Local/`. Quit Factory and back up this entire folder, including the hidden `.factory` directory, to preserve the definition, accounts and history. Replacing the app leaves them in place. If the definition is damaged or missing alongside existing history, restore it from your backup and choose **Try again**.
 
 ![A factory canvas in the Mac app](screenshot.png)
-
-## Build
-
-Requires macOS 14 and the Xcode Command Line Tools. Xcode is optional.
-
-```sh
-./mac/build.sh
-open mac/build/Factory.app
-```
-
-The default signature works only on the Mac that built it. Set `CODESIGN_IDENTITY` to a Developer ID to sign for other people. Notarization is not set up. After a rebuild, macOS may ask again before the app reads its saved sessions from the keychain.
 
 ## Add a server
 
@@ -36,7 +41,27 @@ The app looks and is organized like the web editor. The workspace menu in the he
 - Pick up, release, edit, approve, reject, answer, request changes and retry in the task panel. A decision applies only to the revision you read. If the task changes, your unsent text stays on screen until you discard it.
 - Pause or resume a workspace from the header.
 
-Use the web editor, CLI, MCP or SDK for everything else. That includes editing the canvas and agents, Chat, send back, triggers, members, assigning work to someone else, searching messages, sending images, reactions, updates and integration settings.
+For more actions, choose **Open editor** on a local workspace or use the remote server's web editor. The CLI, MCP and SDK use the same engine. The address in **Servers → This Mac** changes on each launch.
+
+## Build and distribute
+
+Building from source requires Swift 5.10 or newer, the Xcode Command Line Tools, stable Rust, Node.js 24 with npm, Python 3 and network access. Run from the repository root.
+
+```sh
+./mac/build.sh
+open mac/build/Factory.app
+```
+
+The build produces `mac/build/Factory-<architecture>.zip` for the build Mac’s architecture. It embeds the editor and Pi agent runtime, signs the Rust helper and a checksum-pinned Node runtime, includes the locked Board adapter and signs the app. Update the entire bundle together. The bundled engine has no CLI update key.
+
+Local and Mac CI test builds use ad hoc signatures. macOS can block these downloads. For public distribution, configure a Developer ID Application certificate and a notarytool keychain profile on the build Mac. With Xcode installed, run the following with your own identity and profile.
+
+```sh
+CODESIGN_IDENTITY="Developer ID Application: Your Company (TEAMID)" \
+  NOTARY_PROFILE="factory-notary" ./mac/build.sh
+```
+
+The script submits the archive for notarization, staples the ticket, checks Gatekeeper and rebuilds the ZIP. Distribute that final ZIP only after the command succeeds.
 
 ## Develop
 
@@ -44,7 +69,8 @@ Use the web editor, CLI, MCP or SDK for everything else. That includes editing t
 
 ```sh
 ./mac/build.sh test
-cargo build --locked && FACTORY_BIN="$PWD/target/debug/factory" ./mac/build.sh test
+export FACTORY_APP="$PWD/mac/build/Factory.app"
+FACTORY_BIN="$FACTORY_APP/Contents/Helpers/factory" ./mac/build.sh test
 ```
 
-With `FACTORY_BIN`, the tests also start a disposable project with mock agents and a private `sshd` on loopback, then complete a review through the tunnel.
+With `FACTORY_APP`, the tests start the bundled engine with a minimal PATH and a private project, check the editor and Board adapter, resume a review after restarting and protect damaged projects. With `FACTORY_BIN`, the tests also start a disposable project with mock agents and a private `sshd` on loopback, then complete a review through the tunnel.

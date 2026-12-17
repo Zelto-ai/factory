@@ -1,3 +1,5 @@
+import { InlineNotice } from './Feedback'
+import { FormField } from './FormField'
 import { useReloadDraft } from './drafts'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
@@ -277,35 +279,41 @@ export function WorkspacePage({
               <form onSubmit={submit}>
                 {profile ? (
                   <>
-                    <label>
-                      Workspace name
-                      <input
-                        required
-                        autoFocus
-                        maxLength={120}
-                        value={name}
-                        placeholder="Design studio"
-                        onChange={(e) => setName(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Workspace ID
-                      <input
-                        readOnly={!creating}
-                        required
-                        value={id}
-                        pattern="[a-z0-9_\-]+"
-                        maxLength={96}
-                        onChange={(e) => setManualId(e.target.value)}
-                      />
-                    </label>
-                    <small>
-                      {duplicate
-                        ? 'That ID is already in use.'
-                        : creating
+                    <FormField label="Workspace name">
+                      {(field) => (
+                        <input
+                          {...field}
+                          required
+                          autoFocus
+                          maxLength={120}
+                          value={name}
+                          placeholder="Design studio"
+                          onChange={(e) => setName(e.target.value)}
+                        />
+                      )}
+                    </FormField>
+                    <FormField
+                      label="Workspace ID"
+                      error={duplicate ? 'That ID is already in use.' : undefined}
+                      help={
+                        !duplicate &&
+                        (creating
                           ? 'Used in commands and links. Choose a permanent ID.'
-                          : 'IDs stay fixed so existing links and tasks keep working.'}
-                    </small>
+                          : 'IDs stay fixed so existing links and tasks keep working.')
+                      }
+                    >
+                      {(field) => (
+                        <input
+                          {...field}
+                          readOnly={!creating}
+                          required
+                          value={id}
+                          pattern="[a-z0-9_\-]+"
+                          maxLength={96}
+                          onChange={(e) => setManualId(e.target.value)}
+                        />
+                      )}
+                    </FormField>
                     <LogoPicker name={name} value={logo} onChange={setLogo} onPending={setProcessing} />
                   </>
                 ) : (
@@ -328,9 +336,7 @@ export function WorkspacePage({
                   </div>
                 )}
                 {(error || offline || notice?.error) && (
-                  <p className="error" role="alert">
-                    {error || offline || notice?.message}
-                  </p>
+                  <InlineNotice tone="error">{error || offline || notice?.message}</InlineNotice>
                 )}
                 <div className="setup-actions">
                   <button

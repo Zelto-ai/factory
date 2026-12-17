@@ -3,6 +3,7 @@
 pub(crate) mod agents;
 mod claude;
 mod openrouter;
+pub(crate) mod pi;
 use agents::{AGENTS, agent_cli};
 
 use crate::engine::LIMIT;

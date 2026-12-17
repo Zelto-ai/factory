@@ -204,6 +204,9 @@ async fn worker(app: Shared) {
     loop {
         // An update holds new claims here until the server restarts.
         let busy = app.updates.working().await;
+        if app.updates.is_closing() {
+            return;
+        }
         let pause = match app.config() {
             Ok(cfg) => match app.runtime.tick(&cfg, &app.sessions).await {
                 Ok(true) => 0,
@@ -225,7 +228,7 @@ async fn worker(app: Shared) {
 }
 
 async fn scheduler(app: Shared) {
-    loop {
+    while !app.updates.is_closing() {
         if let Err(e) = app.config().and_then(|cfg| app.schedule(&cfg, now())) {
             eprintln!("Check the factory definition or task store: {e}");
         }
@@ -240,11 +243,50 @@ pub async fn bind(port: u16) -> Result<TcpListener, String> {
         .map_err(|e| format!("Could not bind port {port}: {e}"))
 }
 
+/// The Mac app supplies a private project directory. Never replace a damaged
+/// definition or attach old history to a new starter after a file was lost.
+pub async fn desktop(config: &std::path::Path) -> Result<(), String> {
+    use std::io::Write;
+    if !crate::editor::embedded() {
+        return Err("The bundled editor is missing. Reinstall Factory.".into());
+    }
+    let listener = bind(0).await?;
+    if !config.try_exists().map_err(|e| e.to_string())? {
+        if config
+            .with_file_name(".factory")
+            .try_exists()
+            .map_err(|e| e.to_string())?
+        {
+            return Err("The project is missing factory.yaml. Restore it from a backup.".into());
+        }
+        let mut file =
+            tempfile::NamedTempFile::new_in(config.parent().unwrap_or(std::path::Path::new(".")))
+                .map_err(|e| e.to_string())?;
+        file.write_all(factory::service::Template::Support.definition())
+            .map_err(|e| e.to_string())?;
+        file.persist_noclobber(config).map_err(|e| e.to_string())?;
+    }
+    serve(Service::open(config)?, listener, 2, false, true).await
+}
+
+/// The write end belongs only to the app. EOF also covers a crash or force quit.
+/// A detached thread lets SIGTERM shut down even if stdin is still open.
+async fn app_closed() {
+    use std::io::Read;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::stdin().read(&mut [0u8]);
+        let _ = tx.send(());
+    });
+    let _ = rx.await;
+}
+
 pub async fn serve(
     service: Service,
     listener: TcpListener,
     workers: u8,
     local_no_auth: bool,
+    desktop: bool,
 ) -> Result<(), String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let accounts = Accounts::new(&service, port, local_no_auth)?;
@@ -269,6 +311,10 @@ pub async fn serve(
         tokio::spawn(worker(app.clone()));
     }
     tokio::spawn(scheduler(app.clone()));
+    // Only advertise the kernel-assigned port after acquiring the project lock.
+    if desktop {
+        println!("{}", json!({"port":port}));
+    }
     eprintln!("Factory is ready at http://127.0.0.1:{port}");
     if let Err(error) = app.confirm_update() {
         eprintln!("Could not record the update. {error}");
@@ -289,7 +335,8 @@ pub async fn serve(
             };
             tokio::select! {
                 _ = stop => (),
-                ready = update::watch(service) => { let _ = restart.send(Some(ready)); }
+                _ = app_closed(), if desktop => (),
+                ready = update::watch(service), if !desktop => { let _ = restart.send(Some(ready)); }
             }
         }
     });
@@ -305,6 +352,9 @@ pub async fn serve(
         _ = overdue => Ok(()),
     };
     service.updates.close();
+    if desktop {
+        service.updates.drain().await;
+    }
     // Worker tasks also own the service. Explicitly stop listeners before
     // relinquishing the per-project lock to the next server.
     registry.shutdown();

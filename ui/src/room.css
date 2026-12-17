@@ -527,6 +527,18 @@
 .room-card p {
   margin: 3px 0 12px;
 }
+.linked-task {
+  max-width: min(100%, 560px);
+}
+.linked-task-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.linked-task .status {
+  flex: none;
+  white-space: nowrap;
+}
 .room-card .row {
   flex-wrap: wrap;
 }

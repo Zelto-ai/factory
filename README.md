@@ -25,6 +25,8 @@ The same pattern works for [support tickets that become engineering specs](docs/
 
 ## Quickstart
 
+[Factory for Mac](mac/README.md) bundles the engine, editor and an offline sample project for macOS 14 or later. For Pi, see the [provider setup guide](docs/chat-providers.md).
+
 [Install Factory for macOS or Linux](docs/install.md#install-a-release) or [build from source](docs/install.md#build-from-github-on-macos-or-linux). The executable includes the editor, workers, CLI and local API. The content starter runs offline with mock agents, so you can try both reviews without a model account or API key.
 
 ```sh

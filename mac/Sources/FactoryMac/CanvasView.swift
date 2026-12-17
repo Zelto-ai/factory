@@ -6,7 +6,7 @@ enum Provider {
   private static let names = [
     "t3-connect": "T3 Code", "factory-codex": "Codex · ChatGPT", "factory-ollama": "Ollama · Local", "factory-orca": "Orca",
     "factory-antigravity": "Antigravity", "factory-cursor": "Cursor", "factory-hermes": "Hermes", "factory-grok": "Grok",
-    "factory-openrouter": "OpenRouter",
+    "factory-openrouter": "OpenRouter", "factory-pi": "Pi",
   ]
   static func name(_ id: String) -> String { names[id] ?? id }
   @MainActor static func icon(_ id: String) -> NSImage? {
@@ -378,7 +378,7 @@ private struct AgentDisc: View {
         if let icon = Provider.icon(agent.provider) {
           Image(nsImage: icon).resizable().frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 8))
         } else {
-          Text(agent.provider).font(.code(10)).padding(.horizontal, 9).frame(height: 23)
+          Text(Provider.name(agent.provider)).font(.code(10)).padding(.horizontal, 9).frame(height: 23)
             .background(Color.nav, in: Capsule()).overlay(Capsule().strokeBorder(Color(hex: 0xa6ebed, 0.6)))
         }
       }.fixedSize().offset(x: 2, y: -2).allowsHitTesting(false)

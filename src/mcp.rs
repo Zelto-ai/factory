@@ -76,7 +76,7 @@ fn description(name: &str) -> &'static str {
             "Install the Factory skill and connect a local MCP client. Changes user settings. Obtain explicit approval first. T3 requires separate project registration."
         }
         "agent_connection" => {
-            "Check or manage a workspace connection to Cursor, Orca or Hermes on the Factory host. Obtain permission before connecting or disconnecting. Connecting enables chat. Canvas tasks still need a separate agent grant. Disconnecting invalidates those grants."
+            "Check or manage a workspace connection to Pi, Cursor, Orca or Hermes on the Factory host. Obtain permission before connecting or disconnecting. Pi runs inside Factory. Connect Pi to local Ollama here or use workspace settings for an OpenRouter key. Never request credentials. Use factory-pi with a listed model in configure_agent. Connecting enables chat. Canvas tasks still need a separate agent grant. Disconnecting invalidates those grants."
         }
         "t3" => {
             "Manage T3 Connect MCP connections in one workspace. Status lists all connections with their environments, projects, providers and models. Specify connection by name for connect, refresh and disconnect. Without a name, refresh updates all and connect or disconnect targets default. Connect requires the owner’s MCP URL. Repeat connect with the same name and URL to restart pending approval. Obtain permission before connect, refresh or disconnect. Keep authorization URLs private."
@@ -234,6 +234,12 @@ impl ServerHandler for FactoryTools {
             ));
         }
         let mut arguments = req.arguments.unwrap_or_default();
+        if arguments.contains_key("api_key") {
+            return Err(ErrorData::invalid_params(
+                "Set credentials in workspace settings.",
+                None,
+            ));
+        }
         arguments.insert(
             "action".into(),
             json!(req.name.trim_start_matches("factory_")),

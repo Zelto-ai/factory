@@ -40,6 +40,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Locate the signed app's resources from the running executable, never from
+/// a workspace definition or the current directory.
+fn mac_bundle() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let exe = update::executable().ok()?;
+    let contents = exe.parent()?.parent()?;
+    (exe.ends_with("Contents/Helpers/factory") && contents.parent()?.extension()? == "app")
+        .then(|| contents.to_owned())
+}
+
 #[derive(
     Debug, Clone, Copy, clap::ValueEnum, serde::Deserialize, serde::Serialize, schemars::JsonSchema,
 )]
@@ -144,6 +156,8 @@ pub enum Action {
     AgentConnection {
         workspace: String,
         provider: agent_connection::Provider,
+        #[schemars(skip)]
+        api_key: Option<agent_connection::PiKey>,
         operation: ConnectionOperation,
     },
     T3 {
@@ -658,7 +672,8 @@ impl Service {
                 workspace,
                 provider,
                 operation,
-            } => self.agent_connection(&workspace, provider, operation),
+                api_key,
+            } => self.agent_connection(&workspace, provider, operation, api_key),
             T3 {
                 workspace,
                 operation,

@@ -24,7 +24,7 @@ function Elapsed({ start }: { start: number }) {
 }
 
 export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
-  const { workspace } = useEditor()
+  const { workspace, notify } = useEditor()
   const { active, target } = useT3Agent(agent, useAuth().user.owner)
   const start =
     [...task.history]
@@ -98,7 +98,7 @@ export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
             ) : (
               <strong>Find this run in T3 Code</strong>
             )}
-            <CopyText label="Copy thread title" value={title} />
+            <CopyText label="Copy thread title" value={title} notify={notify} />
           </div>
           <span>Search for this title to see tool calls and requests for approval.</span>
           <code>{title}</code>

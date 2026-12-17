@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Download, Cable, Check, Copy, PlugZap, X } from 'lucide-react'
 import { request } from './api'
 import { useAuth } from './Auth'
 import { Icon, Toggle } from './controls'
+import { Modal } from './Modal'
 import { useEditor } from './editor'
 
 type Profile = { mcpServers: Record<string, { command: string; args: string[] }> }
@@ -241,24 +242,9 @@ function Setup() {
 }
 
 export function ConnectAgent({ children, close }: { children: ReactNode; close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const el = ref.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
   const { user } = useAuth()
   return (
-    <dialog
-      className="connect-agent"
-      ref={ref}
-      aria-labelledby="connect-title"
-      onCancel={close}
-      onClick={(e) => {
-        if (e.currentTarget === e.target) close()
-      }}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
+    <Modal className="connect-agent" aria-labelledby="connect-title" onDismiss={close} dismissOnBackdrop>
       <div className="inspector-head">
         <PlugZap />
         <h2 id="connect-title">Connect your agent</h2>
@@ -285,6 +271,6 @@ export function ConnectAgent({ children, close }: { children: ReactNode; close: 
           </details>
         </section>
       </div>
-    </dialog>
+    </Modal>
   )
 }

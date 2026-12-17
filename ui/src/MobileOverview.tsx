@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { ChevronDown, ChevronRight, ChevronUp, Hash, Plus } from 'lucide-react'
 import { useEditor } from './editor'
 import { Icon } from './controls'
-import { needsAttention } from './Stations'
+import { needsAttention } from './task-presentation'
 
 // At phone widths, a fitted graph can be smaller than comfortable tap targets.
 // This companion list follows the graph order without changing saved positions.

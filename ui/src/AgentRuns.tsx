@@ -3,6 +3,7 @@ import { CirclePlay } from 'lucide-react'
 import type { Agent } from './api'
 import { useEditor } from './editor'
 import { Queue } from './Tasks'
+import { EmptyState } from './Feedback'
 import './agent-runs.css'
 
 export function AgentRuns({ agent }: { agent: Agent }) {
@@ -25,15 +26,14 @@ export function AgentRuns({ agent }: { agent: Agent }) {
           )}
         </>
       ) : (
-        <div className="empty-list">
-          <CirclePlay />
+        <EmptyState icon={<CirclePlay />}>
           <strong>No runs yet</strong>
           <p>
             {agent.enabled
               ? 'Start a task with Run once or send work to a board this agent watches.'
               : 'Enable this agent in Settings to start its first run.'}
           </p>
-        </div>
+        </EmptyState>
       )}
     </section>
   )

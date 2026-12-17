@@ -410,7 +410,13 @@ export class Factory {
     return this.command({action:"revoke_agent",workspace,agent});
   }
 
-  /** Owner only. Inspect or manage one workspace's T3 Connect MCP settings. */
+  /** Connect the built-in Pi harness to local Ollama or use a private OpenRouter key. */
+  connectPi(workspace: string, apiKey?: string, signal?: AbortSignal) {
+    return apiKey === undefined ? this.agentConnection(workspace, "pi", "connect", signal)
+      : this.command({ action: "agent_connection", workspace, provider: "pi", operation: "connect", api_key: apiKey }, signal);
+  }
+
+  /** Owner only. Manage a workspace agent connection. */
   agentConnection(workspace: string, provider: AgentConnectionProvider, operation: AgentConnectionOperation = "status", signal?: AbortSignal) {
     return this.command({ action: "agent_connection", workspace, provider, operation }, signal);
   }
@@ -574,7 +580,11 @@ export class WorkspaceClient {
     });
   }
 
-  /** Owner only. Defaults to inspecting all T3 connections in this workspace. */
+  connectPi(apiKey?: string, signal?: AbortSignal) {
+    return this.#client.connectPi(this.id, apiKey, signal);
+  }
+
+  /** Owner only. Manage an agent connection in this workspace. */
   agentConnection(provider: AgentConnectionProvider, operation: AgentConnectionOperation = "status", signal?: AbortSignal) {
     return this.#client.agentConnection(this.id, provider, operation, signal);
   }

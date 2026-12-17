@@ -200,7 +200,9 @@ pub fn configured(path: &Path, workspace: &str, agent: &Agent) -> bool {
     })
 }
 fn command() -> Command {
-    let mut c = Command::new("node");
+    let node =
+        super::mac_bundle().map_or_else(|| PathBuf::from("node"), |dir| dir.join("Helpers/node"));
+    let mut c = Command::new(node);
     c.args(["--input-type=module", "-e", HELPER])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

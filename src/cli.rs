@@ -76,10 +76,13 @@ enum Command {
     },
     /// Revoke local model access for future tasks
     RevokeAgent { agent: String },
-    /// Check or manage a workspace connection to a CLI on the Factory host
+    /// Manage a workspace agent connection. Pi uses local Ollama or OpenRouter with --api-key-stdin
     AgentConnection {
         #[arg(value_enum)]
         provider: factory::service::agent_connection::Provider,
+        /// Read an OpenRouter API key from stdin for pi connect. Never pass a key in arguments.
+        #[arg(long)]
+        api_key_stdin: bool,
         #[arg(value_enum, default_value = "status")]
         operation: factory::service::ConnectionOperation,
     },
@@ -124,6 +127,9 @@ enum Command {
         #[arg(long)]
         read_only: bool,
     },
+    /// Private startup protocol between Factory.app and its bundled engine.
+    #[command(hide = true)]
+    Desktop,
     /// Serve the local API, signed hooks, schedules and workers
     Serve {
         /// Override the port in ~/.config/factory/port (default 4141)
@@ -461,6 +467,13 @@ pub async fn run() -> Result<(), String> {
         }
         Err(e) => e.exit(),
     };
+    if matches!(cli.command, Command::Desktop) {
+        return crate::server::desktop(&cli.config)
+            .await
+            .inspect_err(|error| {
+                println!("{}", json!({"error":error}));
+            });
+    }
     if matches!(cli.command, Command::Legacy) {
         return crate::legacy().await.map_err(|e| e.to_string());
     }
@@ -540,7 +553,7 @@ async fn execute(cli: &Cli) -> Output {
             let served = async {
                 update::begin(&cli.config)?;
                 let service = Service::open(&cli.config)?;
-                crate::server::serve(service, listener, *workers, *local_no_auth).await
+                crate::server::serve(service, listener, *workers, *local_no_auth, false).await
             }
             .await;
             served.map_err(|error| update::recover(&cli.config, launch, error))?;
@@ -877,6 +890,7 @@ async fn execute(cli: &Cli) -> Output {
                 return Ok((Service::execute_at(&cli.config, action)?, String::new()));
             }
             if let Command::AgentConnection {
+                api_key_stdin,
                 provider,
                 operation,
             } = &cli.command
@@ -884,6 +898,17 @@ async fn execute(cli: &Cli) -> Output {
                 let value = Service::execute_at(
                     &cli.config,
                     Action::AgentConnection {
+                        api_key: if *api_key_stdin {
+                            let mut key = String::new();
+                            std::io::stdin()
+                                .read_line(&mut key)
+                                .map_err(|_| "Cannot read Pi key.")?;
+                            Some(factory::service::agent_connection::PiKey(
+                                key.trim().to_owned(),
+                            ))
+                        } else {
+                            None
+                        },
                         workspace: ws.id.clone(),
                         provider: *provider,
                         operation: *operation,

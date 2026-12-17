@@ -26,6 +26,7 @@ import { HelpPanel, Panels } from './Panels'
 import { describe, useFactory } from './store'
 import { WorkspacePage } from './WorkspacePage'
 import { UpdateNotice } from './Updates'
+import { Welcome } from './Welcome'
 import { AuthGate, AccountMenu, useAuth, useViewer } from './Auth'
 import { Icon } from './controls'
 
@@ -64,13 +65,16 @@ const shortcuts: Record<string, Tool> = {
 function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; snapshot: Snapshot }) {
   const flow = useReactFlow()
   const { config } = snapshot
-  const { user } = useAuth()
+  const { user, firstRun } = useAuth()
+  const [welcomeDraft, setWelcomeDraft] = useState('')
   const drafts = useMemo<Drafts>(() => new Map(), [user.id])
   const lastChannel = useRef(new Map<string, Selection>())
   const lastChat = useRef(new Map<string, string | undefined>())
   const lastCanvas = useRef(new Map<string, string>())
   const [selection, setSelection] = useState<Selection>(() =>
-    selectionFromHash(location.hash, config, user.owner),
+    firstRun && user.owner && !location.hash && config.workspaces.length
+      ? { workspace: config.workspaces[0].id, page: 'welcome' }
+      : selectionFromHash(location.hash, config, user.owner),
   )
   // Polling can deliver the merged workspace before the approval request returns.
   // Only follow a reviewed destination for the exact canvas that submitted it.
@@ -514,6 +518,25 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     dirty,
   }
   const editorId = workspace.id + '/' + factory.id
+  if (
+    user.owner &&
+    (selection.page === 'welcome' || selection.page === 'agents-setup' || selection.page === 'bring-work')
+  )
+    return (
+      <EditorContext.Provider value={context}>
+        <Welcome
+          key={workspace.id}
+          step={selection.page}
+          go={(page, ws = workspace.id, draft = '') => {
+            if (!canLeave()) return
+            setWelcomeDraft(draft)
+            const target = { workspace: ws, page }
+            history.replaceState(null, '', selectionHash(target))
+            visit(target)
+          }}
+        />
+      </EditorContext.Provider>
+    )
   if (selection.page === 'new' || selection.page === 'team')
     return (
       <EditorContext.Provider value={context}>
@@ -582,6 +605,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
               </>
             ) : chatting ? (
               <Chat
+                initialDraft={welcomeDraft}
+                onDraftLoaded={() => setWelcomeDraft('')}
                 sidebar={sidebar}
                 hide={() => setSidebar(false)}
                 inert={narrow() && sidebar}

@@ -1,0 +1,180 @@
+.welcome {
+  height: 100dvh;
+  overflow: auto;
+  outline: 0;
+  background: var(--nav);
+}
+.welcome > header,
+.welcome footer,
+.welcome-label,
+.welcome-ready,
+.welcome li,
+.welcome ol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.welcome > header,
+.welcome footer,
+.welcome-label {
+  justify-content: space-between;
+}
+.welcome > header {
+  padding: 22px clamp(16px, 4vw, 58px);
+  background: none;
+  border: 0;
+  height: auto;
+}
+.welcome > header button,
+.welcome-back,
+.welcome footer button:not(.primary) {
+  color: var(--soft);
+}
+.welcome > section {
+  width: min(100% - 36px, 620px);
+  margin: clamp(26px, 9vh, 112px) auto 56px;
+}
+.welcome ol {
+  padding: 0;
+  margin: 0 0 35px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.welcome li {
+  color: var(--muted);
+  font-size: 12px;
+}
+.welcome li span {
+  border-radius: 50%;
+  background: var(--raised);
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
+.welcome li svg,
+.welcome-ready svg {
+  width: 14px;
+  height: 14px;
+}
+.welcome li[aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.welcome li[aria-current] span {
+  background: var(--accent);
+  color: var(--field);
+}
+.welcome h1 {
+  font-size: clamp(26px, 4vw, 34px);
+  font-weight: 630;
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+}
+.welcome > section > p {
+  font-size: 15px;
+  color: var(--soft);
+  margin: 12px 0 28px;
+}
+.welcome-label {
+  font-size: 13px;
+  color: var(--soft);
+  margin: 0 0 6px;
+}
+.welcome-list {
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.welcome-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 19px;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  border-radius: 0;
+  min-height: 76px;
+}
+.welcome-row + .welcome-row {
+  border-top: 1px solid var(--edge);
+}
+.welcome-row > img,
+.welcome-row > svg:first-child {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  object-fit: contain;
+}
+.welcome-row > span:not(.workspace-logo) {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.welcome-row strong {
+  font-weight: 570;
+  font-size: 14px;
+}
+.welcome small {
+  color: var(--soft);
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.welcome-row .welcome-ready {
+  color: var(--mint);
+  font-size: 13px;
+  gap: 4px;
+}
+.welcome form {
+  margin-top: 22px;
+}
+.welcome form label {
+  display: grid;
+  gap: 8px;
+}
+.welcome footer {
+  margin-top: 26px;
+  flex-wrap: wrap;
+}
+.welcome .t3-settings {
+  margin: 24px auto;
+  width: 100%;
+}
+.welcome .t3-settings h1 {
+  font-size: 18px;
+}
+.welcome-back {
+  margin-top: 16px;
+}
+.welcome > section > p.error {
+  color: var(--danger, #ffa590);
+}
+@media (max-width: 530px) {
+  .welcome ol {
+    gap: 12px;
+    margin-bottom: 25px;
+  }
+  .welcome li {
+    gap: 5px;
+  }
+  .welcome-row {
+    padding: 14px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .welcome-row > span:not(.workspace-logo) {
+    flex-basis: 60%;
+  }
+  .welcome-row > button,
+  .welcome-row .welcome-ready {
+    margin-left: 42px;
+  }
+  .welcome footer {
+    gap: 14px;
+  }
+}

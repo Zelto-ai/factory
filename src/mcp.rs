@@ -69,6 +69,9 @@ fn description(name: &str) -> &'static str {
         "revoke" => "Cancel a pending invitation by invitation ID.",
         "set_role" => "Change a workspace member's role to admin, editor or viewer by user ID.",
         "remove_member" => "Remove a user from this workspace by user ID.",
+        "login_cli" => {
+            "Only after explicit approval, launch the installed Codex or Claude Code CLI subscription login in the host browser. The user completes it there. Never request credentials or codes. Check factory_chat providers afterward."
+        }
         "install_cli" => {
             "Download and install the missing Codex or Claude Code CLI for the Factory host user. Obtain explicit approval first. Does not sign in, grant access or configure MCP."
         }
@@ -290,7 +293,13 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 49);
+    assert_eq!(all.len(), 50);
+    assert!(all.iter().any(|tool| tool.name == "factory_login_cli"));
+    assert!(
+        !tools(true)
+            .iter()
+            .any(|tool| tool.name == "factory_login_cli")
+    );
     assert!(all.iter().any(|tool| tool.name == "factory_remove_agent"));
     assert!(
         !tools(true)

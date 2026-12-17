@@ -845,6 +845,14 @@ test("cloning rejects invalid placement, cross-factory IDs and unsafe layout edi
   assert.ok(calls.every(({ body }) => !body));
 });
 
+test("loginCli requests a native sign-in without handling credentials", async () => {
+  const { client, calls } = fixture(() => ({ started: true }));
+  for (const name of ["codex", "claude"]) {
+    assert.equal((await client.loginCli(name)).started, true);
+    assert.deepEqual(calls.at(-1).body, { action: "login_cli", client: name });
+  }
+});
+
 test("installCli requests only the selected host CLI", async () => {
   const { client, calls } = fixture(() => ({ installed: false }));
   for (const name of ["codex", "claude"]) {

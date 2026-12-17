@@ -29,6 +29,7 @@ type Command =
 
 const Auth = createContext<{
   user: User
+  firstRun: boolean
   logout: () => void
   local: boolean
   savePicture: (picture: string) => Promise<void>
@@ -79,6 +80,7 @@ function explain(error: unknown) {
 }
 
 export function AuthGate({ children }: { children: ReactNode }) {
+  const [firstRun, setFirstRun] = useState(false)
   const [invite, setInvite] = useState(readInvite)
   const [session, setSession] = useState<Session>()
   const [attempt, setAttempt] = useState(0)
@@ -161,6 +163,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setError('')
     try {
       const state = await sessionRequest(command)
+      setFirstRun(command.action === 'setup')
       if (command.action === 'logout') clearHash()
       setSession(state)
       setInvite(null)
@@ -179,6 +182,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         key={account}
         value={{
           user: session.user,
+          firstRun,
           local: session.local,
           savePicture: async (picture) => {
             const result = await request<{ id: string; picture: string | null }>({
@@ -208,7 +212,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   const action = invite !== null ? 'accept' : session?.initialized ? 'login' : 'setup'
   const creating = action === 'setup' || (action === 'accept' && !existing)
-  const title = { setup: 'Set up Factory', login: 'Sign in', accept: 'Join a workspace' }[action]
+  const title = { setup: 'Welcome to Factory', login: 'Sign in', accept: 'Join a workspace' }[action]
   const submit = { setup: 'Create owner account', login: 'Sign in', accept: 'Accept invitation' }[action]
   const intro = {
     setup: 'Create the owner account to manage workspaces and invite your team.',

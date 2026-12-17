@@ -9,7 +9,7 @@ import test from "node:test";
 import { Factory, agentAvatar, suggestAgentAvatar } from "@zelto/factory";
 import { support } from "../examples/support.ts";
 
-async function server(t, authenticated = false) {
+async function server(t, authenticated = false, environment = {}) {
   const cwd = await mkdtemp(join(tmpdir(), "factory-sdk-"));
   await writeFile(
     join(cwd, "factory.yaml"),
@@ -20,7 +20,7 @@ async function server(t, authenticated = false) {
   if (!authenticated) args.push("--local-no-auth");
   const child = spawn(bin, args, {
     cwd,
-    env: { PATH: process.env.PATH, HOME: cwd },
+    env: { PATH: process.env.PATH, HOME: cwd, ...environment },
   });
   const closed = once(child, "close");
   t.after(async () => {
@@ -1018,4 +1018,62 @@ test("extend an agent brief without rewriting its template", async (t) => {
   await ws.design([edit], draft.revision);
   await assert.rejects(ws.design([edit], draft.revision));
   assert.equal((await client.state()).config.workspaces[0].factories[0].agents[0].instructions, expected);
+});
+
+test("owner sign-in opens only the approved native CLI over HTTP, CLI and Factory Chat", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "factory-signin-"));
+  t.after(() => rm(root, {recursive:true,force:true}));
+  const marker = join(root, "logins");
+  await writeFile(marker, "");
+  async function waitForLogins(expected) {
+    for (let i = 0; i < 100; i++) {
+      if ((await readFile(marker, "utf8")) === expected) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(await readFile(marker, "utf8"), expected);
+  }
+  const script = `#!${process.execPath}
+    const fs = require("node:fs");
+    const args = process.argv.slice(2);
+    if (args.join(" ") === "login status") console.error("Logged in using ChatGPT");
+    else if (args[0] === "exec") {
+      const prompt = fs.readFileSync(0, "utf8");
+      if (!prompt.includes("Sign me in to Claude Code") || !prompt.includes("login_cli")) process.exit(1);
+      const text = JSON.stringify({answer:"Please review.", changes:[{op:"command",action:"login_cli",client:"claude"}]});
+      console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text}}));
+      console.log(JSON.stringify({type:"turn.completed"}));
+    } else if (args.join(" ") === 'login -c forced_login_method="chatgpt"' || args.join(" ") === "auth login --claudeai") {
+      if (process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || process.env.BROWSER) process.exit(2);
+      fs.appendFileSync(${JSON.stringify(marker)},args[0] + "\\n");
+      console.log("private status");
+    } else process.exit(1);
+  `;
+  for (const name of ["claude", "codex"]) {
+    await writeFile(join(root, name), script, {mode:0o700});
+  }
+  const env = {PATH:root,HOME:root,FACTORY_CLAUDE:"1",ANTHROPIC_API_KEY:"blocked",OPENAI_API_KEY:"blocked",BROWSER:"blocked"};
+  const bin = resolve(process.env.FACTORY_BIN ?? "../target/debug/factory");
+  const cli = JSON.parse(execFileSync(bin, ["login-cli", "codex", "--json"], {cwd:root,env}));
+  assert.deepEqual(cli, {client:"codex",started:true});
+  const client = await server(t, false, env);
+  await waitForLogins("login\n");
+  assert.deepEqual(await client.loginCli("codex"), cli);
+  const chat = request => client.chat("test", request);
+  let response = await chat({operation:"send",text:"Sign me in to Claude Code",provider:"codex",model:"default"});
+  const thread = response.thread.id;
+  for (let i = 0; response.turns[0].status === "pending" && i < 100; i++) {
+    await new Promise(resolve => setTimeout(resolve, 60));
+    response = await chat({operation:"read",thread});
+  }
+  const {id:turn,status} = response.turns[0];
+  assert.equal(status, "proposed", JSON.stringify(response.turns));
+  const preview = await chat({operation:"preview",thread,turn});
+  assert.match(preview.command,/Claude sign-in.*across workspaces/);
+  await waitForLogins("login\nlogin\n");
+  const apply = {operation:"apply",thread,turn,revision:preview.revision};
+  const result = await chat(apply);
+  assert.equal(result.turns[0].status,"applied");
+  assert.doesNotMatch(result.turns[0].answer,/private status/);
+  await assert.rejects(chat(apply));
+  await waitForLogins("login\nlogin\nauth\n");
 });

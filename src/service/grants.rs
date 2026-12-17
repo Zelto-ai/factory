@@ -27,6 +27,31 @@ const QUEUE: &str = "Only new tasks submitted after authorization can run. Submi
 const STORAGE: &str = "Cannot verify the queue for this local agent.";
 type Result<T> = std::result::Result<T, String>;
 
+pub(super) fn ensure_private_dir(directory: &Path) -> Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(directory).map_err(|_| PRIVATE)?;
+    for dir in [directory.parent().ok_or(PRIVATE)?, directory] {
+        let m = fs::symlink_metadata(dir).map_err(|_| PRIVATE)?;
+        if !m.is_dir() {
+            return Err(PRIVATE.into());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if m.permissions().mode() & 0o077 != 0 {
+                return Err(PRIVATE.into());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn is_local(provider: &str) -> bool {
     matches!(
         provider,
@@ -166,28 +191,7 @@ impl Store {
     }
 
     pub(crate) fn private_dir(&self) -> Result<()> {
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&self.directory).map_err(|_| PRIVATE)?;
-        for dir in [self.directory.parent().ok_or(PRIVATE)?, &self.directory] {
-            let m = fs::symlink_metadata(dir).map_err(|_| PRIVATE)?;
-            if !m.is_dir() {
-                return Err(PRIVATE.into());
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                if m.permissions().mode() & 0o077 != 0 {
-                    return Err(PRIVATE.into());
-                }
-            }
-        }
-        Ok(())
+        ensure_private_dir(&self.directory)
     }
 
     // Include every upstream producer and trigger, even across factories.

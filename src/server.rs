@@ -75,6 +75,7 @@ async fn command(
         Action::Profile { .. }
             | Action::T3 { .. }
             | Action::AgentConnection { .. }
+            | Action::LoginCli { .. }
             | Action::InstallCli { .. }
             | Action::InstallAgent { .. }
             | Action::Listener { .. }

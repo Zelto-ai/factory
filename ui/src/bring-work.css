@@ -1,0 +1,77 @@
+.bring-work input[hidden] {
+  display: none;
+}
+.bring-work {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.bring-work p {
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.bring-work small,
+.bring-work [role='status'] {
+  display: block;
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 400;
+}
+.bring-work [role='status']:empty {
+  display: none;
+}
+.bring-work .bring-picker,
+.bring-work .bring-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bring-work .bring-picker {
+  margin-top: 6px;
+}
+.bring-work .bring-actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--edge);
+  padding-top: 16px;
+  margin-top: 8px;
+}
+.bring-work > label {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.bring-list {
+  max-height: 198px;
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--field);
+}
+.bring-work .bring-list label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.bring-list label + label {
+  border-top: 1px solid var(--edge);
+}
+.bring-list label:hover {
+  background: var(--hover);
+}
+.bring-work .bring-list input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--mint);
+}

@@ -3,6 +3,7 @@
 pub(crate) mod agents;
 mod claude;
 mod direct;
+pub(crate) mod login;
 mod openrouter;
 pub(crate) mod pi;
 pub(crate) mod subscription;
@@ -355,12 +356,21 @@ impl Host {
             let Some(id @ ("codex" | "claude")) = row["id"].as_str() else {
                 continue;
             };
-            if row["available"] == true || super::cli_install::find(id, &self.path, None).is_some()
-            {
+            if row["available"] == true {
                 continue;
             }
-            if super::cli_install::find(id, &self.path, self.home.as_deref()).is_none() {
-                row["installCli"] = json!(id);
+            let enabled = id == "codex" || self.claude;
+            let on_path = super::cli_install::find(id, &self.path, None).is_some();
+            let installed =
+                on_path || super::cli_install::find(id, &self.path, self.home.as_deref()).is_some();
+            if installed && enabled && (row["detail"] == LOGIN || row["detail"] == claude::LOGIN) {
+                row["loginCli"] = json!(id);
+            }
+            if on_path {
+                continue;
+            }
+            if !installed {
+                row["installCli"] = json!(row["id"]);
                 row["detail"] = json!(if row["id"] == "claude" && !self.claude {
                     "Claude Code is missing on this host. After installation, start Factory with FACTORY_CLAUDE=1 on your personal machine to enable chat."
                 } else {
@@ -904,6 +914,7 @@ echo "Logged in using an API key - private" >&2
         );
         let list = host.discover(cwd, &[]).await.unwrap();
         assert_eq!(list[0]["available"], false);
+        assert_eq!(list[0]["loginCli"], "codex");
         assert!(!list.to_string().contains("private"));
         let denied = host
             .reply(

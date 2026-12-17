@@ -33,7 +33,9 @@ final class Server: Identifiable {
     self.profile = profile
   }
 
-  func openEditor(workspace: String, factory: String?) async throws {
+  @ObservationIgnored private var welcomePending = false
+
+  func openEditor(workspace: String, factory: String?, welcome: Bool = false) async throws {
     guard let engine, let address = engine.address, let token = await client?.sessionToken,
       engine.isRunning, phase == .online
     else { throw Unavailable(errorDescription: "Sign in to this Mac to open the editor.") }
@@ -41,7 +43,7 @@ final class Server: Identifiable {
     let editor = LocalEditor(address: address)
     self.editor = editor
     editor.onClose = { [weak self] in self?.editor = nil; self?.refresh() }
-    try await editor.open(token: token, workspace: workspace, factory: factory)
+    try await editor.open(token: token, workspace: workspace, factory: factory, welcome: welcome)
   }
 
   func start() {
@@ -158,6 +160,11 @@ final class Server: Identifiable {
       onChange(self)
     }
     set(.online)
+    if welcomePending, let workspace = workspaces.first {
+      welcomePending = false
+      // A closed editor must never prevent the native inbox going online.
+      try? await openEditor(workspace: workspace.id, factory: nil, welcome: true)
+    }
   }
 
   // Observation notifies even when the value is the same.
@@ -170,6 +177,7 @@ final class Server: Identifiable {
   }
 
   private func expire() {
+    welcomePending = false
     Keychain.set(nil, for: id)
     disconnect()
     snapshot = nil
@@ -181,6 +189,7 @@ final class Server: Identifiable {
   func signIn(_ request: FactoryClient.SignIn) async throws {
     let client = try await connect()
     _ = try await client.signIn(request)
+    if case .setup = request, builtIn { welcomePending = true }
     Keychain.set(await client.sessionToken, for: id)
     phase = .connecting
     refresh()

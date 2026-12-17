@@ -36,7 +36,11 @@ factory init --template content
 factory serve
 ```
 
-Open the local URL printed by Factory and create your owner account.
+Open the local URL printed by Factory and create your owner account. Choose **Skip setup** to try the example below.
+
+To build your own workflow, continue with the starter workspace or create a blank one. Factory checks for Codex, Claude Code and connected T3 servers. You can [sign in with an existing subscription](docs/chat-providers.md) or continue without an agent. Reopen the guide from **Settings → Getting started**.
+
+**Bring in your work** can scan selected files or a folder on your device for GitHub Actions, n8n exports and scripts. Pick the ones to describe in Chat. The editable draft includes short file labels, recognized workflow types and triggers, and your description. Review it before sending. Factory leaves the originals alone and asks Chat to propose disabled agents and paused triggers.
 
 1. **Add a topic.** In **Factories → Research**, click **+** on **Topics**. Enter “How our team cut launch planning from an hour to 15 minutes” and choose **Add task**.
 2. **Review the brief.** In **Channels → Available**, pick up the task on **Approved briefs**. Open **Assigned to me**, replace the mock text with your brief, and choose **Approve and release**.

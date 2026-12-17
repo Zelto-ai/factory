@@ -43,6 +43,8 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
       channel: params.get('channel') || undefined,
       thread: params.get('thread') || undefined,
     }
+  if (owner && (page === 'welcome' || page === 'agents-setup' || page === 'bring-work'))
+    return { workspace, page }
   if (page === 'chat' && owner) return { workspace, page, thread: params.get('thread') || undefined }
   const factory =
     params.get('factory') ?? config.workspaces.find((w) => w.id === workspace)?.factories[0]?.id

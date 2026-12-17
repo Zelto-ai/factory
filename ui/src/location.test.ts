@@ -92,3 +92,11 @@ test('workspace pages only carry their own parameters', () => {
   expect(selectionHash(selectionFromHash(filtered, config))).toBe(filtered)
   expect(selectionFromHash(filtered + '&status=failed', config).workspace).toBe('')
 })
+
+test('getting started keeps the workspace on refresh and only opens for the owner', () => {
+  for (const page of ['welcome', 'agents-setup', 'bring-work']) {
+    const hash = '#workspace=studio&page=' + page
+    expect(selectionHash(selectionFromHash(hash, config, true))).toBe(hash)
+    expect(selectionFromHash(hash, config, false)).toEqual({ workspace: 'studio', factory: 'support' })
+  }
+})

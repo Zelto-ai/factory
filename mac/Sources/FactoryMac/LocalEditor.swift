@@ -28,7 +28,7 @@ final class LocalEditor: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
     web.uiDelegate = self
   }
 
-  func open(token: String, workspace: String, factory: String?) async throws {
+  func open(token: String, workspace: String, factory: String?, welcome: Bool) async throws {
     let header = "factory_session_\(address.port!)=\(token); HttpOnly; SameSite=Strict; Path=/api/v1"
     guard let cookie = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: address).first else {
       close()
@@ -38,7 +38,7 @@ final class LocalEditor: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
     guard web.navigationDelegate != nil else { return }
     // Workspace and factory IDs are restricted to lowercase ASCII, digits, _ and -.
     var parts = URLComponents(url: address, resolvingAgainstBaseURL: false)!
-    parts.fragment = "workspace=\(workspace)" + (factory.map { "&factory=\($0)" } ?? "")
+    parts.fragment = "workspace=\(workspace)" + (welcome ? "&page=welcome" : (factory.map { "&factory=\($0)" } ?? ""))
     web.load(URLRequest(url: parts.url!))
     show()
   }

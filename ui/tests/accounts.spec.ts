@@ -36,6 +36,8 @@ test('owner setup, onboarding, invitation and live removal in separate browser s
     }
     await credentials(page, 'Ana', 'ana@example.com')
     await button(page, 'Create owner account').click()
+    await expect(page.getByRole('heading', { name: 'Choose your workspace' })).toBeVisible()
+    await button(page, 'Skip setup').click()
     await expect(page).toHaveURL(/#workspace=studio&page=chat$/)
     await button(page, 'Canvas').click()
     await expect(page).toHaveURL(/#workspace=studio&factory=support$/)
@@ -145,6 +147,7 @@ test('review channels follow a member across factories and release an item once'
       await p.getByLabel('Email', { exact: true }).fill(name + '@example.com')
       await p.getByLabel('Password', { exact: true }).fill(randomUUID())
       await button(p, name === 'Ana' ? 'Create owner account' : 'Accept invitation').click()
+      if (name === 'Ana') await button(p, 'Skip setup').click()
       await expect(button(p, 'Workspace Content')).toBeVisible()
     }
     await page.goto(url)
@@ -262,6 +265,82 @@ test('drop a logo on onboarding, preserve it on invalid drops and change it from
     await expect(preview).toHaveCount(0)
     await drop(true)
     await expect(preview).toBeVisible()
+  } finally {
+    server.kill()
+    await closed
+  }
+})
+
+test('new owner connects a subscription, discovers a workflow and reviews an unsent draft', async ({
+  page,
+}, info) => {
+  const cwd = info.outputPath('welcome')
+  mkdirSync(cwd, { recursive: true })
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(
+    resolve(cwd, 'codex'),
+    `#!/bin/sh
+case "$1 $2" in
+ 'login status') test -e "$HOME/signed-in" || exit 1; echo 'Logged in using ChatGPT' >&2;;
+ 'login -c') echo yes > "$HOME/signed-in";;
+ 'debug '*) echo '{"models":[]}';;
+ *) echo unexpected > "$HOME/unexpected"; exit 1;;
+esac`,
+    { mode: 0o755 },
+  )
+  const env = { HOME: cwd, PATH: cwd }
+  const bin = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
+  execFileSync(bin, ['init'], { cwd, env })
+  const server = spawn(bin, ['serve', '--port', '0'], { cwd, env })
+  const closed = once(server, 'exit')
+  try {
+    const [line] = await once(createInterface({ input: server.stderr }), 'line')
+    const url = line.split(' ').at(-1)!
+    await page.goto(url)
+    await page.getByLabel('Name', { exact: true }).fill('Eva')
+    await page.getByLabel('Email', { exact: true }).fill('eva@example.com')
+    await page.getByLabel('Password', { exact: true }).fill(randomUUID())
+    await button(page, 'Create owner account').click()
+    await button(page, /Create a workspace/).click()
+    await page.getByLabel('Workspace name').fill('Editorial')
+    await button(page, 'Create and continue').click()
+    await expect(page).toHaveURL(/workspace=editorial&page=agents-setup/)
+    await page.reload()
+    await expect(button(page, 'Install Claude Code CLI')).toBeVisible()
+    await expect(button(page, 'Sign in to Claude Code')).toHaveCount(0)
+    await button(page, 'Connect').click()
+    await expect(page.getByRole('region', { name: 'T3 connection guide' })).toBeVisible()
+    await button(page, 'Hide').click()
+    await button(page, 'Sign in to Codex').click()
+    await expect(page.getByText('Ready', { exact: true })).toBeVisible({ timeout: 12000 })
+    await page.reload()
+    await expect(page.getByText('Ready', { exact: true })).toBeVisible()
+    await expect(button(page, 'Sign in to Codex')).toHaveCount(0)
+    await button(page, 'Skip setup').click()
+    await button(page, 'Settings').click()
+    await button(page, 'Getting started').click()
+    await expect(page.getByText('Ready', { exact: true })).toBeVisible()
+    await button(page, 'Continue').click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page
+      .locator('.bring-work input[type=file]')
+      .first()
+      .setInputFiles({
+        name: 'release.yml',
+        mimeType: 'application/yaml',
+        buffer: Buffer.from('on: [push]\njobs:\n  deploy:\n    env: HIDDEN_VALUE'),
+      })
+    await page.getByRole('checkbox', { name: /release/ }).check()
+    await page.getByRole('textbox', { name: /What does the workflow do/ }).fill('Draft release notes')
+    await button(page, 'Continue in Chat').click()
+    const draft = page.getByRole('textbox', { name: 'Message', exact: true })
+    await expect(draft).toHaveValue(/release.*GitHub Actions.*push[\s\S]*Draft release notes/)
+    await expect(draft).not.toHaveValue(/HIDDEN_VALUE/)
+    await page.reload()
+    await expect(draft).toHaveValue(/Draft release notes/)
+    await expect(page).toHaveURL(/workspace=editorial&page=chat/)
+    const { existsSync } = await import('node:fs')
+    expect(existsSync(resolve(cwd, 'unexpected'))).toBe(false)
   } finally {
     server.kill()
     await closed

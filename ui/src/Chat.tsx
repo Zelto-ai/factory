@@ -3,6 +3,9 @@ import {
   ArrowUp,
   ArrowUpRight,
   Network,
+  Search,
+  Megaphone,
+  Target,
   Check,
   ChevronDown,
   CodeXml,
@@ -38,6 +41,8 @@ import type { CanvasComment } from './graph'
 import { ThreadList } from './ThreadList'
 
 type Props = {
+  initialDraft?: string
+  onDraftLoaded?: () => void
   canvas?: {
     comments: CanvasComment[]
     clear: (id?: string) => void
@@ -278,6 +283,8 @@ function Turn({
 }
 
 function OwnerChat({
+  initialDraft,
+  onDraftLoaded,
   canvas,
   sidebar,
   hide,
@@ -311,7 +318,10 @@ function OwnerChat({
   }, [])
   const [record, setRecord] = useState<ChatState>()
   const [error, setError] = useState('')
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(initialDraft || '')
+  useLayoutEffect(() => {
+    if (initialDraft) onDraftLoaded?.()
+  }, [initialDraft, onDraftLoaded])
   // Clear the previous conversation before restoring this thread's draft.
   const draftThread = useRef(thread)
   useLayoutEffect(() => {
@@ -602,6 +612,21 @@ function OwnerChat({
       icon: Clapperboard,
       label: 'Content studio',
       text: 'Build a content factory that turns topic ideas into researched briefs and video scripts. Let me review each draft before it moves on.',
+    },
+    {
+      icon: Search,
+      label: 'SEO reports',
+      text: 'Build a weekly SEO factory that reviews Search Console exports, tracks clicks and proposes page improvements for my approval. Leave schedules paused.',
+    },
+    {
+      icon: Target,
+      label: 'Sales research',
+      text: 'Build a sales factory that researches target accounts, scores leads and drafts personalized outreach. Let me review each message before sending.',
+    },
+    {
+      icon: Megaphone,
+      label: 'Marketing campaigns',
+      text: 'Create a marketing factory that turns a product brief into a campaign calendar and channel-specific drafts for my review.',
     },
     {
       icon: MessagesSquare,

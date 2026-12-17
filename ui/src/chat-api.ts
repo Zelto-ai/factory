@@ -7,6 +7,7 @@ export type ChatProvider = {
   profileCatalogs?: Record<string, Pick<ChatProvider, 'available' | 'models' | 'catalog' | 'detail'>>
   accountLabel?: string
   installCli?: 'codex' | 'claude'
+  loginCli?: 'codex' | 'claude'
   models: string[]
   targets?: Map<string, import('./t3').T3Target>
   catalog?: { id: string; name: string; efforts: string[]; defaultEffort?: string }[]

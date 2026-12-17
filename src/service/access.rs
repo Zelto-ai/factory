@@ -300,6 +300,7 @@ impl Service {
             | BoardSync { .. }
             | Update { .. }
             | Listener { .. }
+            | LoginCli { .. }
             | InstallCli { .. }
             | InstallAgent { .. } => {
                 return Err(FORBIDDEN.into());

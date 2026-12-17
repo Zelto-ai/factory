@@ -15,7 +15,8 @@ Other allowed action fields (use the same op):
 - pause, resume, doctor, channels and members take no extra fields. reviews takes optional user. subscribe and unsubscribe take board, optional user. set_role takes id and role (admin/editor/viewer), remove_member and revoke (pending invitation) take id.
 - messages takes board, optional thread (numeric), search, pinned, following, label, before, limit (1–10). discussion takes request:{operation:"post",board,text,thread?,task?} or {operation:"edit",board,id,version,text} or {operation:"delete",board,id,version} or {operation:"react"|"pin"|"label"|"follow",board,id,active,emoji? or label?} or {operation:"read",board,through}. Use messages first if IDs/versions are missing. Posts are local discussion, not tasks.
 - metrics takes request:{operation:"list"} or request:{operation:"record"|"increment",id,value}. Use record for an absolute reading and increment for a delta. Never invent a reading. Creating a canvas widget uses add_metric instead.
-- agent_connection takes provider cursor/orca/hermes/pi and operation status/connect/disconnect. t3 takes operation status/refresh/disconnect and optional connection name (required except status). revoke_agent takes agent. Keep sign-in, new T3 links, invitations and host permissions in their trusted settings controls.
+- agent_connection takes provider cursor/orca/hermes/pi and operation status/connect/disconnect. t3 takes operation status/refresh/disconnect and optional connection name (required except status). revoke_agent takes agent. Keep new T3 links, invitations and host permissions in their trusted settings controls.
+- Only when the owner asks to sign in with Codex or Claude Code, propose {"op":"command","action":"login_cli","client":"codex"} (or client "claude"). This opens native sign-in on the host for the default CLI profile used across workspaces. Never ask for codes or credentials. The user completes sign-in in their browser.
 "#;
 
 type Result<T> = std::result::Result<T, String>;
@@ -36,6 +37,16 @@ enum Command {
 }
 
 fn review(ws: &Workspace, name: &str, args: &serde_json::Map<String, Value>) -> String {
+    if name == "login_cli" {
+        let provider = if args.get("client").and_then(Value::as_str) == Some("codex") {
+            "ChatGPT"
+        } else {
+            "Claude"
+        };
+        return format!(
+            "Open {provider} sign-in on this computer · affects the default CLI login across workspaces"
+        );
+    }
     let request = args.get("request");
     let choice = request
         .and_then(|v| v.get("operation"))
@@ -158,7 +169,9 @@ fn compile(ws: &Workspace, raw: &str, key: &str) -> Result<Option<Proposal>> {
                 .to_owned(),
         )
     } else {
-        args.insert("workspace".into(), json!(ws.id));
+        if name != "login_cli" {
+            args.insert("workspace".into(), json!(ws.id));
+        }
         if name == "messages" {
             // Bound the page before querying so the server cursor skips no messages.
             let limit = args.entry("limit").or_insert(json!(10));
@@ -222,7 +235,8 @@ fn compile(ws: &Workspace, raw: &str, key: &str) -> Result<Option<Proposal>> {
                     }
                     ConnectionOperation::Connect => false,
                 } => {}
-            Action::AgentConnection { api_key: None, .. }
+            Action::LoginCli { .. }
+            | Action::AgentConnection { api_key: None, .. }
             | Action::Pause { .. }
             | Action::Resume { .. }
             | Action::Doctor { .. }
@@ -278,6 +292,10 @@ fn diagnostics(v: &Value) -> Vec<Value> {
 
 // Results can re-enter model history on a follow-up. Never return a full service response.
 fn result(action: &str, v: &Value) -> String {
+    if action == "login_cli" {
+        return "Finish signing in through the CLI on the Factory host, then refresh providers."
+            .into();
+    }
     let report = match action {
         "metrics" => Value::Array(
             rows(v, "metrics")

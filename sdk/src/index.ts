@@ -388,6 +388,11 @@ export class Factory {
     return this.command({ action: "connection" });
   }
 
+  /** Owner only. Start native browser sign-in. Check chat providers for completion. */
+  loginCli(client: "codex" | "claude") {
+    return this.command({ action: "login_cli", client });
+  }
+
   /** Owner only. Install a missing host CLI without configuring MCP or signing in. */
   installCli(client: "codex" | "claude") {
     return this.command({ action: "install_cli", client });

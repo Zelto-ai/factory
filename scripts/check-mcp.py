@@ -8,6 +8,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.request
 
 
@@ -122,6 +123,19 @@ if sys.argv[1] == 'bridge.mjs':
 def check(exe, cwd, env, read_only):
     env = dict(env, FACTORY_EMAIL="owner@example.org", FACTORY_PASSWORD=secrets.token_urlsafe(24))
     args = [exe, "mcp"] + (["--read-only"] if read_only else [])
+    # Isolate both lookup paths. A broken fixture must never launch a real login.
+    host = Path(cwd) / "mock-mcp-host"
+    host.mkdir(exist_ok=True)
+    login = host / "codex"
+    login.write_text("""#!/bin/sh
+set -eu
+test "$1" = login
+test -z "${FACTORY_PASSWORD:-}"
+echo started > "$HOME/login-started"
+echo "private URL"
+""")
+    login.chmod(0o700)
+    env = dict(env, PATH=str(host), HOME=str(host))
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, cwd=cwd, env=env) as proc:
         try:
@@ -206,7 +220,7 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  15 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 49
+            assert len(tools) == 50
             assert [t["name"] for t in tools] == sorted(t["name"] for t in tools)
             assert not next(t for t in tools if t["name"] == "factory_design")["annotations"]["readOnlyHint"]
             assert "clone_agent" in json.dumps(call("design", workspace="studio")["schema"])
@@ -253,6 +267,14 @@ def check(exe, cwd, env, read_only):
             listed = subprocess.check_output([exe, "-w", "studio", "metrics", "--json"], cwd=cwd, env=env)
             assert json.loads(listed)["metrics"] == metrics
             assert call("metrics", workspace="sandbox", request={"operation": "list"})["metrics"] == []
+            login_schema = next(t["inputSchema"] for t in tools if t["name"] == "factory_login_cli")
+            assert login_schema["properties"]["client"]["enum"] == ["codex", "claude"]
+            assert call("login_cli", client="codex") == {"client":"codex","started":True}
+            for _ in range(100):
+                if (host / "login-started").exists():
+                    break
+                time.sleep(.05)
+            assert (host / "login-started").read_text().strip() == "started"
             cli_schema = next(t["inputSchema"] for t in tools if t["name"] == "factory_install_cli")
             assert cli_schema["properties"]["client"]["enum"] == ["codex", "claude"]
             agent = call("agent_connection", workspace="studio", provider="cursor", operation="status")

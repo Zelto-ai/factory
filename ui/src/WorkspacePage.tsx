@@ -1,3 +1,4 @@
+import { selectionHash } from './location'
 import { InlineNotice } from './Feedback'
 import { FormField } from './FormField'
 import { useReloadDraft } from './drafts'
@@ -177,6 +178,15 @@ export function WorkspacePage({
           ) : (
             <nav aria-label="Workspace settings">
               <h2>Workspace</h2>
+              {user.owner && (
+                <button
+                  onClick={() => {
+                    location.hash = selectionHash({ workspace: workspace.id, page: 'agents-setup' })
+                  }}
+                >
+                  <ArrowRight /> Getting started
+                </button>
+              )}
               {allowed && (
                 <>
                   <button

@@ -597,10 +597,18 @@ fn host_cli_installation_is_owner_only_and_never_accepts_an_install_command() {
         denied(call(
             &app,
             &member("admin"),
+            json!({"action":"login_cli","client":client}),
+        ));
+        denied(call(
+            &app,
+            &member("admin"),
             json!({"action":"install_cli","client":client}),
         ));
     }
     for invalid in [
+        json!({"action":"login_cli","client":"t3"}),
+        json!({"action":"login_cli","client":"codex","command":"something"}),
+        json!({"action":"login_cli","client":"claude","token":"private"}),
         json!({"action":"install_cli","client":"t3"}),
         json!({"action":"install_cli","client":"codex","command":"something"}),
         json!({"action":"install_cli","client":"claude","url":"https://example.org"}),

@@ -194,6 +194,10 @@ pub enum Action {
     Update {
         request: update::Request,
     },
+    /// Launch the installed CLI login on the Factory host. No credentials are accepted.
+    LoginCli {
+        client: cli_install::Cli,
+    },
     InstallCli {
         client: cli_install::Cli,
     },
@@ -373,6 +377,9 @@ impl Service {
 
     /// A one-shot check must also work in a freshly cloned, read-only project.
     pub fn execute_at(path: &Path, action: Action) -> Result<Value, String> {
+        if let Action::LoginCli { client } = action {
+            return chat_provider::login::start(client);
+        }
         if let Action::Template { template } = action {
             return template.report();
         }
@@ -662,6 +669,7 @@ impl Service {
                 user: target,
             } => self.subscription(None, &workspace, &board, target.as_deref(), false),
             State => self.state(),
+            LoginCli { client } => chat_provider::login::start(client),
             InstallCli { client } => client.install(),
             InstallAgent { client, write } => self.install_agent(client, write),
             Listener { request } => self.forward_listener(&request),

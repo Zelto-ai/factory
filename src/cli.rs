@@ -303,6 +303,11 @@ enum Command {
     Validate,
     /// Describe each agent and the boards it reads and writes
     Plan,
+    /// Open the host browser for ChatGPT or Claude subscription login, then refresh chat providers
+    LoginCli {
+        #[arg(value_enum)]
+        client: factory::service::cli_install::Cli,
+    },
     /// Install Codex or Claude Code for this OS user if missing, without signing in
     InstallCli {
         #[arg(value_enum)]
@@ -565,6 +570,13 @@ async fn execute(cli: &Cli) -> Output {
         }
         Command::Preflight => {
             return Ok((Service::open(&cli.config)?.preflight()?, "Ready.".into()));
+        }
+        Command::LoginCli { client } => {
+            let report = Service::execute_at(&cli.config, Action::LoginCli { client: *client })?;
+            return Ok((
+                report,
+                "Finish signing in on this computer. Check with factory chat providers.".into(),
+            ));
         }
         Command::InstallCli { client } => {
             let report = client.install()?;

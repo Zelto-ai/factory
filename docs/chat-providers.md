@@ -16,6 +16,12 @@ Starting the server, opening the picker and refreshing providers never install s
 
 For a headless host, run `factory install-cli codex` or `factory install-cli claude`. The SDK equivalent is `await client.installCli("codex")`. With explicit operator approval, a full-access MCP client can call `factory_install_cli` with `{"client":"claude"}`. The JSON action is `{"action":"install_cli","client":"codex"}`. The response includes the client, executable path and `installed` (false when reused). Installing a CLI leaves logins, MCP settings and canvas grants unchanged.
 
+### Start native sign-in
+
+On a personal computer the installation owner can run `factory login-cli codex` or `FACTORY_CLAUDE=1 factory login-cli claude`. Complete sign-in in the browser on the Factory host. This changes the default CLI profile used across workspaces. Refresh providers afterward. If the browser does not open or a code is required, use `codex login` or `claude auth login --claudeai` in the host terminal. Never paste passwords or codes into Factory.
+
+The same action is available through `client.loginCli("codex")`, full-access MCP tool `factory_login_cli` with `{"client":"codex"}`, or the HTTP command `{"action":"login_cli","client":"codex"}`. A response of `started: true` means the CLI launched. Check `factory chat providers` for actual sign-in status. With another provider already available, ask Factory Chat “Sign me in to Claude Code” and review the proposed action. No agent permission is granted by signing in.
+
 ## Use Codex with ChatGPT
 
 After installing the [Codex CLI](https://developers.openai.com/codex/cli/), run these commands as the user who starts Factory.

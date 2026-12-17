@@ -29,7 +29,16 @@ export type Selection = {
   workspace: string
   factory?: string
   status?: ActivityFilter
-  page?: ReportPage | 'new' | SettingsPage | 'team' | 'chat' | 'channels'
+  page?:
+    | ReportPage
+    | 'welcome'
+    | 'agents-setup'
+    | 'bring-work'
+    | 'new'
+    | SettingsPage
+    | 'team'
+    | 'chat'
+    | 'channels'
   channel?: string
   thread?: string
 }

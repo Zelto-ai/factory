@@ -162,7 +162,7 @@ function Connection({
   )
 }
 
-export function T3Settings() {
+export function T3Settings({ onConnected }: { onConnected?: () => void } = {}) {
   const { workspace, dirty } = useEditor()
   const [status, setStatus] = useState<T3Status>()
   const [url, setUrl] = useState('')
@@ -216,6 +216,11 @@ export function T3Settings() {
       )
       if (ticket !== serial.current) return
       setStatus(data)
+      if (
+        connections(data).some((row) => row.connected) &&
+        (operation === 'refresh' || operation === 'connect' || waiting)
+      )
+        onConnected?.()
       const pending = connections(data).filter((row) => row.pending)
       const href = operation === 'connect' ? authLink(data.authorizationUrl) : undefined
       setLinks((prev) => {

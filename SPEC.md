@@ -13,7 +13,9 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 | instructions | Up to 64 KiB. Mock mode replaces every `{{input}}` or appends the input. |
 | model, repo, environment | Optional execution metadata for the selected provider |
 | autoSettle | Defaults to true. T3 Connect settles successful agent threads after Factory commits the result. Set false to keep them open. No migration required. |
-| runtimeMode | Optional T3 Code execution mode. Defaults to `approval-required`. The other choices are `auto-accept-edits`, `auto` and `full-access`, subject to [host authorization](integrations/t3/README.md#agent-permissions). Existing definitions and task snapshots need no migration. |
+| effort | Optional effort ID from the selected Codex or Claude Code catalog. Omit for the model default. |
+| persistentSession, useMcp | Default false. Direct project agents can resume a private session. MCP requires explicit full access. See [local accounts and project permissions](docs/local-agents.md#codex-and-claude-code). No new fields are required for existing definitions. For direct providers, clear legacy repo or environment placeholders before upgrading or replace them with an absolute project directory and a configured profile name. |
+| runtimeMode | Optional T3 Code or direct project execution mode. Defaults to `approval-required`. The other choices are `auto-accept-edits`, `auto` and `full-access`, subject to [host authorization](integrations/t3/README.md#agent-permissions). Existing definitions and task snapshots need no migration. |
 | agentRouting | Optional boolean. When true, the agent chooses the destinations and text for each task. Defaults to false for broadcast. |
 | watches, outputs | Lists of workspace board IDs. An empty watch list allows direct starts only. |
 | enabled | Defaults to true. |

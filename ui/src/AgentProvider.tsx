@@ -8,7 +8,6 @@ import { agentProviderIcon, isConnection, isLocal, localProviders } from './prov
 import type { T3Status } from './t3'
 
 const setup: Record<string, string> = {
-  'factory-codex': 'Run codex login on the Factory host and sign in with ChatGPT.',
   'factory-ollama': 'Start Ollama on the Factory host and install a local model.',
   'factory-antigravity': 'Sign in to agy on the host and start Factory with FACTORY_ANTIGRAVITY=1.',
   'factory-grok': 'Sign in to the Grok CLI and start Factory with FACTORY_GROK=1.',
@@ -87,7 +86,10 @@ export function AgentProvider({
     )
       configured.add('t3-connect')
     for (const p of host ?? [])
-      if (isLocal('factory-' + p.id) && (p.connected || (p.available && p.models.length)))
+      if (
+        isLocal('factory-' + p.id) &&
+        (p.connected || p.profiles?.length || (p.available && p.models.length))
+      )
         configured.add('factory-' + p.id)
   }
   const options = [...new Set([value, ...configured])]

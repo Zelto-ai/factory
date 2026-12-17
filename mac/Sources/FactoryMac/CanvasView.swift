@@ -4,7 +4,7 @@ import SwiftUI
 /// Names and bundled marks, from ui/src/providers.ts.
 enum Provider {
   private static let names = [
-    "t3-connect": "T3 Code", "factory-codex": "Codex · ChatGPT", "factory-ollama": "Ollama · Local", "factory-orca": "Orca",
+    "t3-connect": "T3 Code", "factory-codex": "Codex · ChatGPT", "factory-claude": "Claude Code", "factory-ollama": "Ollama · Local", "factory-orca": "Orca",
     "factory-antigravity": "Antigravity", "factory-cursor": "Cursor", "factory-hermes": "Hermes", "factory-grok": "Grok",
     "factory-openrouter": "OpenRouter", "factory-pi": "Pi",
   ]

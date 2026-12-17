@@ -16,7 +16,7 @@ export type DesignEdit =
   | { op: "add_webhook"; id: string; agent?: string; board?: string }
   | { op: "clone_agent"; id: string; newId: string; name: string; x?: number; y?: number }
   | { op: "set_agent_avatar"; id: string; color?: string; icon?: string; reset?: boolean }
-  | { op: "configure_agent"; id: string; agentRouting?: boolean; appendInstructions?: string; autoSettle?: boolean; enabled?: boolean; environment?: string; instructions?: string; model?: string; name?: string; outputs?: Array<string>; provider?: string; repo?: string; runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access"; watches?: Array<string> }
+  | { op: "configure_agent"; id: string; agentRouting?: boolean; appendInstructions?: string; autoSettle?: boolean; effort?: string; enabled?: boolean; environment?: string; instructions?: string; model?: string; name?: string; outputs?: Array<string>; persistentSession?: boolean; provider?: string; repo?: string; runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access"; useMcp?: boolean; watches?: Array<string> }
   | { op: "create_trigger"; id: string; kind: string; agent?: string; board?: string; channel?: string; cron?: string; secretEnv?: string; task?: string; timezone?: string }
   | { op: "update_trigger"; id: string; channel?: string; cron?: string; enabled?: boolean; newId?: string; secretEnv?: string; task?: string; timezone?: string }
   | { op: "remove_trigger"; id: string }

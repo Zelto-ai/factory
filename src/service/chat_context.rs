@@ -117,6 +117,7 @@ fn settings(a: &Agent, limit: usize) -> Value {
     json!({"id":a.id,"name":excerpt(&a.name,128),"enabled":a.enabled,
         "provider":excerpt(&a.provider,128),"model":excerpt(&a.model,256),"repo":excerpt(&a.repo,256),
         "environment":excerpt(&a.environment,256),"runtimeMode":a.runtime_mode,"autoSettle":a.auto_settle,
+        "effort":a.effort,"persistentSession":a.persistent_session,"useMcp":a.use_mcp,
         "instructions":excerpt(&a.instructions,limit),"schedules":schedules})
 }
 

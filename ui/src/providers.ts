@@ -1,6 +1,21 @@
 import piIcon from './pi.svg'
 
-export const connectionNames = { pi: 'Pi', cursor: 'Cursor', orca: 'Orca', hermes: 'Hermes' } as const
+export const subscriptionNames = { codex: 'Codex', claude: 'Claude Code' } as const
+export type SubscriptionId = keyof typeof subscriptionNames
+export function isSubscription(id?: string | null): id is SubscriptionId {
+  return !!id && Object.hasOwn(subscriptionNames, id)
+}
+export function isDirect(provider: string) {
+  return provider === 'factory-codex' || provider === 'factory-claude'
+}
+
+export const connectionNames = {
+  ...subscriptionNames,
+  pi: 'Pi',
+  cursor: 'Cursor',
+  orca: 'Orca',
+  hermes: 'Hermes',
+} as const
 export type ConnectionId = keyof typeof connectionNames
 export const connectionIds = Object.keys(connectionNames) as ConnectionId[]
 export function isConnection(id?: string | null): id is ConnectionId {
@@ -9,6 +24,7 @@ export function isConnection(id?: string | null): id is ConnectionId {
 
 export const localProviders: Record<string, string> = {
   'factory-pi': connectionNames.pi,
+  'factory-claude': subscriptionNames.claude,
   'factory-codex': 'Codex · ChatGPT',
   'factory-ollama': 'Ollama · Local',
   'factory-orca': connectionNames.orca,

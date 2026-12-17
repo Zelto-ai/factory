@@ -2,7 +2,7 @@ import { FormField } from './FormField'
 import { MetricInput } from './MetricInput'
 import { useReloadDraft } from './drafts'
 import { AgentProvider } from './AgentProvider'
-import { isConnection, isLocal } from './providers'
+import { isConnection, isLocal, isDirect } from './providers'
 import { fingerprint } from './store'
 import { CloneAgent } from './CloneAgent'
 import { AgentRuns } from './AgentRuns'
@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, Hash, Play, Search, Trash2 } from 'lucide-react'
 import { useAuth } from './Auth'
 import { useT3Agent } from './T3Agent'
+import { changeFolder } from './SubscriptionAgent'
 import { LocalModel } from './LocalModel'
 import type { Agent } from './api'
 import './board-picker.css'
@@ -76,8 +77,10 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
   )
   useReloadDraft(
     [...session, 'repo'],
-    manualFields ? value.repo : agent.repo,
-    (repo) => update({ repo }),
+    manualFields || (isDirect(value.provider) && value.provider === agent.provider)
+      ? value.repo
+      : agent.repo,
+    (repo) => update(isDirect(value.provider) ? changeFolder(repo) : { repo }),
     agent.repo,
   )
   useReloadDraft(
@@ -237,10 +240,21 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
               value={value.provider}
               owner={owner}
               choose={(provider) => {
-                const reset = provider === 't3-connect' || t3.active
+                const reset =
+                  provider === 't3-connect' || t3.active || isDirect(value.provider) || isDirect(provider)
                 update({
                   provider,
-                  ...(reset ? { environment: '', repo: '', runtimeMode: undefined } : {}),
+                  ...(reset
+                    ? {
+                        environment: '',
+                        repo: '',
+                        runtimeMode: undefined,
+                        effort: undefined,
+                        useMcp: undefined,
+                        persistentSession: undefined,
+                        autoSettle: undefined,
+                      }
+                    : {}),
                   ...(reset || local || isLocal(provider)
                     ? {
                         model:
@@ -262,9 +276,11 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                   ? 'Choose a provider before enabling this agent. Set up human reviews on the output channel.'
                   : t3.active
                     ? 'Use the T3 connection for this workspace.'
-                    : local
-                      ? 'Connect reviewed output channels before authorizing this model.'
-                      : 'Runs the configured local session command.'}
+                    : isDirect(value.provider)
+                      ? 'Uses your subscription on the Factory host. Authorize this agent after saving.'
+                      : local
+                        ? 'Connect reviewed output channels before authorizing this model.'
+                        : 'Runs the configured local session command.'}
             </small>
           </div>
           <MetricInput

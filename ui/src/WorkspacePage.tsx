@@ -18,7 +18,8 @@ import {
 import { request, type Workspace, type Template } from './api'
 import { useEditor, type SettingsPage } from './editor'
 import { AgentConnectionSettings } from './AgentConnectionSettings'
-import { connectionNames, connectionIds, isConnection, chatProviderIcon } from './providers'
+import { SubscriptionSettings } from './SubscriptionSettings'
+import { connectionNames, connectionIds, isConnection, isSubscription, chatProviderIcon } from './providers'
 import { useAuth } from './Auth'
 import { uniqueId } from './graph'
 import { describe } from './store'
@@ -241,7 +242,9 @@ export function WorkspacePage({
         >
           <X />
         </button>
-        {connection ? (
+        {isSubscription(mode) ? (
+          <SubscriptionSettings key={JSON.stringify([workspace.id, mode])} provider={mode} />
+        ) : connection ? (
           <AgentConnectionSettings key={JSON.stringify([workspace.id, mode])} provider={mode} />
         ) : t3 ? (
           <T3Settings key={workspace.id} />

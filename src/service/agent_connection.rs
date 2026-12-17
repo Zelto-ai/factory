@@ -156,6 +156,7 @@ impl Service {
     pub(super) fn model_providers(&self, workspace: &str) -> Result<Value, String> {
         let connected = self.connected_agents(workspace);
         let mut providers = chat_provider::providers(&connected)?;
+        chat_provider::subscription::add_profiles(workspace, &mut providers);
         if connected.contains(&"pi") {
             let mut row = chat_provider::pi::probe(pi_key(&self.path, workspace)?.is_some());
             row["connected"] = json!(true);

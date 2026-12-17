@@ -23,6 +23,9 @@ export interface Factory extends Named {
 }
 export type T3RuntimeMode = 'approval-required' | 'auto-accept-edits' | 'auto' | 'full-access'
 export interface Agent extends Named {
+  effort?: string
+  persistentSession?: boolean
+  useMcp?: boolean
   autoSettle?: boolean
   runtimeMode?: T3RuntimeMode
   instructions: string
@@ -46,7 +49,8 @@ export interface Trigger {
   secret_env: string
   channel: string
 }
-export type Status = 'delivered' | 'queued' | 'running' | 'answer' | 'review' | 'completed' | 'rejected' | 'failed'
+export type Status =
+  'delivered' | 'queued' | 'running' | 'answer' | 'review' | 'completed' | 'rejected' | 'failed'
 export interface Artifact {
   kind: 'pull_request' | 'linear_issue' | 'document' | 'image' | 'file' | 'deployment' | 'link'
   url: string
@@ -59,6 +63,7 @@ export interface Task {
   measurements?: Record<string, number>
   artifacts?: Artifact[]
   input_artifacts?: Artifact[]
+  directActivity?: string[]
   t3Thread?: { environmentId: string; threadId: string }
   id: string
   workspace: string

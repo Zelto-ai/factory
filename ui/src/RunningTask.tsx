@@ -1,4 +1,5 @@
-import { agentProviderIcon, isLocal, localProviders } from './providers'
+import { directMode } from './SubscriptionAgent'
+import { agentProviderIcon, isDirect, isLocal, localProviders } from './providers'
 import { useEffect, useState } from 'react'
 import type { Agent, Task } from './api'
 import { useAuth } from './Auth'
@@ -58,9 +59,25 @@ export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
   const rows = [
     ['Started', new Date(start * 1000).toLocaleTimeString()],
     [agent.provider === 'factory-orca' ? 'Orca agent' : 'Model', model],
-    ['Approval', active ? runtimeModes[agent.runtimeMode ?? 'approval-required'].label : ''],
-    ['Environment', target.environment?.name || agent.environment],
-    ['Repository', target.project?.name || agent.repo],
+    [
+      'Approval',
+      active
+        ? runtimeModes[agent.runtimeMode ?? 'approval-required'].label
+        : isDirect(agent.provider)
+          ? directMode(agent)
+          : '',
+    ],
+    ['Reasoning effort', agent.effort],
+    [
+      'Session',
+      isDirect(agent.provider) && agent.repo ? (agent.persistentSession ? 'Persistent' : 'Fresh') : '',
+    ],
+    ['MCP tools', agent.useMcp ? 'Enabled' : ''],
+    [
+      isDirect(agent.provider) ? 'Host profile' : 'Environment',
+      target.environment?.name || agent.environment,
+    ],
+    [isDirect(agent.provider) ? 'Working folder' : 'Repository', target.project?.name || agent.repo],
     ['Outputs', outputs.join(', ')],
   ]
   return (

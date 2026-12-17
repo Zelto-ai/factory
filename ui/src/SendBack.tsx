@@ -5,7 +5,8 @@ import type { Task } from './api'
 import { useAuth } from './Auth'
 import { Submit } from './controls'
 import { useEditor } from './editor'
-import { isLocal } from './providers'
+import { isDirect, isLocal, localProviders } from './providers'
+import { directMode } from './SubscriptionAgent'
 import { LocalModel } from './LocalModel'
 import { runtimeModes, useT3Agent } from './T3Agent'
 import { displayStatus, statusText, type Agent } from './api'
@@ -93,6 +94,18 @@ export function SendBack({ run, failed }: { run: Task; failed?: Task }) {
                 <strong>T3 Code · {runtimeModes[agent.runtimeMode ?? 'approval-required'].label}</strong>
                 <small>{runtimeModes[agent.runtimeMode ?? 'approval-required'].description}</small>
                 <Target agent={agent} />
+              </>
+            )}
+            {agent && isDirect(agent.provider) && (
+              <>
+                <strong>
+                  {localProviders[agent.provider]} · {directMode(agent)}
+                </strong>
+                <small>
+                  {[agent.environment, agent.repo, agent.model, agent.useMcp && 'MCP enabled']
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
               </>
             )}
             {!!agent?.outputs.length && (

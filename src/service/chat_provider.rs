@@ -2,8 +2,10 @@
 //! The caller supplies the conversation and owns cancellation. No CLI thread is resumed.
 pub(crate) mod agents;
 mod claude;
+mod direct;
 mod openrouter;
 pub(crate) mod pi;
+pub(crate) mod subscription;
 use agents::{AGENTS, agent_cli};
 
 use crate::engine::LIMIT;
@@ -137,6 +139,7 @@ struct Host {
     path: OsString,
     home: Option<PathBuf>,
     codex_home: Option<PathBuf>,
+    claude_home: Option<PathBuf>,
     ollama: bool,
     claude: bool,
 }
@@ -154,6 +157,7 @@ impl Host {
                 .unwrap_or_default(),
             home: absolute("HOME"),
             codex_home: absolute("CODEX_HOME"),
+            claude_home: absolute("CLAUDE_CONFIG_DIR"),
             claude: env::var_os("FACTORY_CLAUDE").is_some_and(|v| v == "1"),
             ollama: env::var_os("FACTORY_OLLAMA").is_some_and(|v| v == "1"),
         }
@@ -182,6 +186,9 @@ impl Host {
             cmd.env("HOME", self.home.as_ref().ok_or(FAILED)?);
             if program == "claude" {
                 cmd.env("ENABLE_CLAUDEAI_MCP_SERVERS", "false");
+                if let Some(home) = &self.claude_home {
+                    cmd.env("CLAUDE_CONFIG_DIR", home);
+                }
             }
             for key in ["USER", "LOGNAME", "SHELL", "LANG"] {
                 if let Some(value) = env::var_os(key) {
@@ -675,9 +682,9 @@ pub fn answer(
     prompt: &str,
     cancel: &AtomicBool,
 ) -> Result<String, String> {
-    // Canvas workers must never launch a personal Claude Code session.
+    // Claude runs only through the explicit, subscription-checked agent path.
     if provider == "claude" {
-        return Err("Claude Code is available only in owner chat.".into());
+        return Err("Use the authorized Claude Code provider.".into());
     }
     answer_with_effort(provider, model, None, prompt, cancel)
 }
@@ -715,6 +722,7 @@ mod tests {
             path: dir.as_os_str().to_owned(),
             home: Some(dir.to_owned()),
             codex_home: None,
+            claude_home: None,
             ollama: true,
             claude: false,
         }

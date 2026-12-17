@@ -12,13 +12,15 @@ const test = base.extend<{
   openRouter: boolean
   agentCli: readonly [string, string] | null
   claude: boolean
+  profiles: boolean
   home: { page: Page; cwd: string; url: string }
 }>({
   pi: false,
   claude: false,
+  profiles: false,
   agentCli: null,
   openRouter: false,
-  home: async ({ page, claude, agentCli, openRouter, pi }, use, info) => {
+  home: async ({ page, claude, profiles, agentCli, openRouter, pi }, use, info) => {
     const cwd = info.outputPath('chat')
     mkdirSync(cwd, { recursive: true })
     // Only fixture executables can be resolved. No user login or network.
@@ -36,12 +38,21 @@ const test = base.extend<{
     }
     if(process.argv[2]==='login'){console.error('Logged in using ChatGPT');process.exit(0)}
     const prompt=process.getBuiltinModule('fs').readFileSync(0,'utf8')
+    if(prompt.includes('Inspect the docs')){
+      const assert=process.getBuiltinModule('assert/strict')
+      assert.equal(process.argv[process.argv.indexOf('--sandbox')+1],'read-only')
+      assert(process.argv.includes('forced_login_method="chatgpt"'))
+      console.log(JSON.stringify({type:'item.completed',item:{type:'command_execution',command:'private-command'}}))
+      console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Inspection complete'}}))
+      console.log(JSON.stringify({type:'turn.completed'}))
+      process.exit(0)
+    }
     if(prompt.startsWith('You are one workflow step.')){
       console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Episode outline for review'}}))
       console.log(JSON.stringify({type:'turn.completed'}))
       process.exit(0)
     }
-    const {request,history,agentEvidence,workspace}=JSON.parse(prompt.trim().split('\\n').at(-1))
+    const {request,history,agentEvidence,workspace,subscriptions}=JSON.parse(prompt.trim().split('\\n').at(-1))
     if(request==='Wait')setTimeout(()=>{},30000)
     else {
       const revise=request==='Revise'&&history.some(x=>x.draft)
@@ -112,6 +123,12 @@ const test = base.extend<{
           {op:'configure_agent',id:'editor',provider:'factory-pi',model:'ollama/tiny:latest',enabled:true},
         ]
       }
+      if(request.startsWith('Switch Spec writer to my Codex subscription')){
+        const account = subscriptions.find((provider)=>provider.id==='codex' && provider.available)
+        const model = account.catalog.find((entry)=>entry.efforts.includes('high'))
+        reply.changes=[{op:'configure_agent',id:'writer',provider:'factory-codex',model:model.id,
+          enabled:false,repo:request.split('folder ').at(-1),effort:'high',persistentSession:true,runtimeMode:'auto-accept-edits'}]
+      }
       if(request==='Remove gate')reply.changes=[{op:'set_board_review',id:'specs',review:false}]
       if(request==='Mixed')reply.changes.push({op:'rename',kind:'agent',id:'writer',name:'Mixed rename'})
       console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(reply)}}))
@@ -139,7 +156,7 @@ if (args[0] === 'auth') {
     assert.deepEqual(JSON.parse(input), {type:'control_request',request_id:'factory',request:{subtype:'initialize'}})
     print({type:'control_response',response:{subtype:'success',request_id:'factory',response:{models:[
       {value:'default',displayName:'Default (recommended)'},
-      {value:'opus',displayName:'Opus 5.5',supportedEffortLevels:['high','xhigh','ultracode']},
+      {value:'opus',displayName:process.env.CLAUDE_CONFIG_DIR?'Opus Research':'Opus 5.5',supportedEffortLevels:['high','xhigh','ultracode']},
     ]}}})
   } else {
     assert.equal(args[args.indexOf('--model')+1], 'opus')
@@ -151,6 +168,11 @@ if (args[0] === 'auth') {
 }`,
         { mode: 0o700 },
       )
+    }
+    if (profiles) {
+      const file = join(cwd, 'profiles.json')
+      writeFileSync(file, JSON.stringify({ studio: { claude: { Research: cwd } } }))
+      Object.assign(env, { FACTORY_SUBSCRIPTION_PROFILES: file })
     }
     const local = pi ? await modelServer() : null
     if (local) {
@@ -804,8 +826,132 @@ test('a phone user can inspect the diagram and approve it there', async ({ home:
   await expect(p).toHaveURL(/factory=podcast/)
 })
 
+test('Factory Chat can configure a subscription with preview and explicit approval', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const before = readFileSync(file, 'utf8')
+  await send(
+    p,
+    'Switch Spec writer to my Codex subscription using GPT-6.2-Sol with high effort, a persistent session and auto-accept edits. Leave it disabled. Use folder ' +
+      cwd,
+  )
+  await expect(p.locator('.chat-review li').first()).toContainText('factory-codex')
+  await expect(p.locator('.chat-review li').first()).toContainText('gpt-6.2-sol')
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  await button(p, 'Approve').click()
+  await button(p, 'Open canvas').click()
+  await p.getByTestId('rf__node-agent:writer').click()
+  await expect(p.getByLabel('Working folder')).toHaveValue(cwd)
+  await expect(button(p, 'Approval mode')).toContainText('Auto-accept edits')
+  await expect(p.getByRole('combobox', { name: 'Reasoning effort' })).toHaveText('High')
+  await expect(p.getByRole('switch', { name: /Persistent session/ })).toBeChecked()
+  await expect(p.getByRole('switch', { name: 'Agent enabled' })).not.toBeChecked()
+  expect(readFileSync(file, 'utf8')).toContain('provider: factory-codex')
+})
+
+test('Codex project jobs can run without output channels and show redacted activity', async ({
+  home: { page: p, cwd },
+}) => {
+  await button(p, 'Factories').first().click()
+  await button(p, 'New agent').click()
+  const dialog = p.getByRole('dialog', { name: 'New agent' })
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Project inspector')
+  await selectChoice(p, 'Provider', 'Codex · ChatGPT')
+  await dialog.getByLabel('Working folder').fill(cwd)
+  await button(p, 'Create agent').click()
+  await expect(dialog).toHaveCount(0)
+  await p.getByRole('switch', { name: 'Agent enabled' }).click()
+  await button(p, 'Save agent').click()
+  await button(p, 'Authorize Codex for new tasks').click()
+  await button(p, 'Run once').click()
+  await p.getByPlaceholder('What needs to happen?').fill('Inspect the docs')
+  await button(p, 'Run once').click()
+  await p.getByText('Agent activity · 1').click({ timeout: 12000 })
+  await expect(p.getByText('Command', { exact: true })).toBeVisible()
+  await expect(p.getByText('Inspection complete').filter({ visible: true })).toBeVisible()
+  await expect(p.getByText('private-command')).toHaveCount(0)
+})
+
+test.describe('Subscription profiles', () => {
+  test.use({ claude: true, profiles: true })
+  test('agent creation uses the model catalog of the selected profile', async ({
+    home: { page: p, cwd },
+  }) => {
+    await button(p, 'Factories').first().click()
+    await button(p, 'New agent').click()
+    const dialog = p.getByRole('dialog', { name: 'New agent' })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Researcher')
+    await selectChoice(p, 'Provider', 'Claude Code')
+    const profile = dialog.getByRole('combobox', { name: 'Host profile' })
+    await profile.click()
+    await expect(dialog.getByRole('option', { name: 'Research' })).toBeVisible()
+    await profile.press('Escape')
+    await expect(profile).toHaveText('Current account')
+    await profile.press('End')
+    await profile.press('Enter')
+    await expect(profile).toHaveText('Research')
+    await selectChoice(p, 'Model', 'Opus Research')
+    await selectChoice(p, 'Reasoning effort', 'High')
+    await button(p, 'Create agent').click()
+    await expect(dialog).toHaveCount(0)
+    await expect(p.getByRole('combobox', { name: 'Host profile' })).toHaveText('Research')
+    await expect(p.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('Opus Research')
+    expect(readFileSync(join(cwd, 'factory.yaml'), 'utf8')).toContain('environment: Research')
+  })
+})
+
 test.describe('Claude Code on a personal machine', () => {
   test.use({ claude: true })
+  test('direct subscriptions are discoverable and project access resets when changing folders', async ({
+    home: { page: p, cwd },
+  }) => {
+    await button(p, 'Settings').click()
+    for (const name of ['Codex', 'Claude Code']) {
+      await button(p, name).click()
+      const connection = p.getByRole('region', { name: name + ' connection' })
+      await expect(connection.getByText('Signed in', { exact: true })).toBeVisible()
+      await connection.getByText(/Available models/).click()
+      await expect(connection.getByText(name === 'Codex' ? 'GPT-6.2-Sol' : 'Opus 5.5')).toBeVisible()
+    }
+    await button(p, 'Factories').first().click()
+    await button(p, 'New agent').click()
+    const dialog = p.getByRole('dialog', { name: 'New agent' })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Project reviewer')
+    await expect(dialog.getByRole('combobox', { name: 'Provider' })).toBeVisible()
+    await selectChoice(p, 'Provider', 'Claude Code')
+    const model = dialog.getByRole('combobox', { name: 'Model', exact: true })
+    await model.press('End')
+    await model.press('Enter')
+    await expect(model).toHaveText('Opus 5.5')
+    const effort = dialog.getByRole('combobox', { name: 'Reasoning effort' })
+    await effort.click()
+    await expect(dialog.getByRole('option', { name: 'Extra high' })).toBeVisible()
+    await effort.press('Escape')
+    await expect(effort).toHaveText('Default')
+    await effort.press('End')
+    await effort.press('Enter')
+    await expect(effort).toHaveText('Extra high')
+    await dialog.getByLabel('Working folder').fill(cwd)
+    const mode = button(p, 'Approval mode')
+    await expect(mode).toContainText('Read only')
+    await mode.click()
+    await p.getByRole('option', { name: 'Full access' }).click()
+    await p.getByRole('switch', { name: /Use MCP tools/ }).click()
+    await p.getByRole('switch', { name: /Persistent session/ }).click()
+    await button(p, 'Create agent').click()
+    await expect(dialog).toHaveCount(0)
+    await expect(p.getByRole('switch', { name: /Persistent session/ })).toBeChecked()
+    await expect(p.getByRole('switch', { name: /Use MCP tools/ })).toBeChecked()
+    await expect(p.getByRole('switch', { name: 'Agent enabled' })).not.toBeChecked()
+    await p.getByLabel('Working folder').fill(cwd + '/new')
+    await expect(mode).toContainText('Read only')
+    await expect(p.getByRole('switch', { name: /Persistent session/ })).not.toBeChecked()
+    await expect(p.getByRole('switch', { name: /Use MCP tools/ })).toHaveCount(0)
+    await selectChoice(p, 'Provider', 'Codex · ChatGPT')
+    await expect(p.getByLabel('Working folder')).toHaveValue('')
+    await expect(mode).toHaveCount(0)
+  })
   test('shows the local plan, sends selected effort and pins the conversation to Claude Code', async ({
     home: { page: p },
   }) => {

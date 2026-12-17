@@ -3,8 +3,7 @@
 use super::*;
 use serde::Deserialize;
 
-const DISABLED: &str =
-    "Set FACTORY_CLAUDE=1 only on your personal machine to use Claude Code in owner chat.";
+const DISABLED: &str = "Set FACTORY_CLAUDE=1 only on your personal machine to use Claude Code.";
 pub(super) const LOGIN: &str =
     "Sign in on the Factory host using claude auth login, then refresh models.";
 const UNAVAILABLE: &str = "Could not read Claude Code models. Update Claude Code and try again.";
@@ -150,7 +149,7 @@ impl Host {
         match self.claude_models(cwd, cancel).await {
             Ok((models, label)) => {
                 row["available"] = json!(true);
-                row["detail"] = json!("Uses your local Claude Code login for owner chat only.");
+                row["detail"] = json!("Uses your personal Claude Code subscription on this host.");
                 row["models"] = json!(models.iter().map(|m| &m.id).collect::<Vec<_>>());
                 row["catalog"] = json!(models);
                 if let Some(label) = label {

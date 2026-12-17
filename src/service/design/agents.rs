@@ -19,7 +19,9 @@ For "make all agent icons different", return one set_agent_avatar per agent on t
 {"op":"configure_agent","id":"writer","enabled":false,"autoSettle":true}
 {"op":"configure_agent","id":"writer","appendInstructions":"Merge your own PRs only after required checks and repository approvals pass."}
 For behavior changes read agentEvidence.agents[].instructions, even for protected agents. For an additional rule use appendInstructions with only the new text, once per applicable agent, even if existing text is truncated or redacted. Preserve existing work, schedules and permissions. For "all agents" cover every agent of the active factory unless explicitly asked across factories. Do not ask users to paste supplied instructions. To revise existing text use instructions with the entire updated brief only when the original is complete and unredacted. Never combine both fields.
-Patch only requested fields: name, instructions, appendInstructions, watches, outputs, agentRouting, provider, model, repo, environment, runtimeMode, autoSettle, enabled. Each supplied board list replaces that list. Use configure_agent for existing protected agent settings. Only use known workspace provider IDs, never commands. Changing provider clears old model and T3 identifiers. Use the exact catalog values for t3-connect (model is a JSON string containing [providerId,modelId], repo is project ID). Never invent credentials, repository, model, environment or provider IDs. Ask if missing. Only change permissions if explicitly requested. T3 runtimeMode is approval-required, auto-accept-edits, auto or full-access.
+Patch only requested fields: name, instructions, appendInstructions, watches, outputs, agentRouting, provider, model, repo, environment, runtimeMode, autoSettle, effort, persistentSession, useMcp, enabled. Each supplied board list replaces that list. Use configure_agent for existing protected agent settings. Only use known workspace provider IDs, never commands. Switching to or from T3 or a direct coding agent clears old project and execution settings. Use the exact catalog values for t3-connect (model is a JSON string containing [providerId,modelId], repo is project ID). Never invent credentials, repository, model, environment or provider IDs. Ask if missing. Only change permissions if explicitly requested. T3 and direct coding projects support runtimeMode approval-required, auto-accept-edits, auto or full-access.
+{"op":"configure_agent","id":"writer","provider":"factory-codex","model":"default"}
+For direct Codex (factory-codex) or Claude Code (factory-claude), use the user's signed-in local CLI subscription. Consult subscriptions for availability, catalog, profiles and profileCatalogs. Use the selected profile's own catalog. Use the selected model ID and optional supported effort, or leave effort empty for its default. Set environment to an existing local profile name or leave empty for the current account. Without repo the agent returns text only. For project work, use an explicitly supplied absolute local folder as repo. Changing the folder resets permissions to read-only, clears persistentSession and turns off MCP. Only enable persistentSession to reuse project sessions when requested. useMcp requires an explicit request and full-access in a project. Never grant permissions to run by editing a definition. The owner must authorize the saved agent.
 {"op":"create_trigger","agent":"writer","id":"weekdays","kind":"schedule","cron":"0 9 * * 1-5","timezone":"America/Los_Angeles","task":"Prepare a draft."}
 {"op":"create_trigger","board":"inbox","id":"incoming","kind":"webhook"}
 {"op":"update_trigger","id":"weekdays","enabled":true,"cron":"0 8 * * 1-5"}
@@ -61,6 +63,9 @@ pub(crate) enum AgentEdit {
         model: Option<String>,
         repo: Option<String>,
         environment: Option<String>,
+        effort: Option<String>,
+        persistent_session: Option<bool>,
+        use_mcp: Option<bool>,
         runtime_mode: Option<RuntimeMode>,
         auto_settle: Option<bool>,
         enabled: Option<bool>,
@@ -123,7 +128,8 @@ pub(crate) fn context(ws: &Workspace) -> Value {
                 return json!({"agents":identities,"truncated":true});
             }
             let (icon, color) = appearance(&f.layout["agentAvatars"][&a.id]);
-            identities.push(json!({"id":a.id,"icon":icon,"color":color,"runtimeMode":a.runtime_mode,"autoSettle":a.auto_settle}));
+            identities.push(json!({"id":a.id,"icon":icon,"color":color,"runtimeMode":a.runtime_mode,"autoSettle":a.auto_settle,
+                "effort":a.effort,"persistentSession":a.persistent_session,"useMcp":a.use_mcp}));
         }
     }
     json!({"agents":identities,"truncated":false})
@@ -331,6 +337,9 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
             model,
             repo,
             environment,
+            effort,
+            persistent_session,
+            use_mcp,
             runtime_mode,
             auto_settle,
             enabled,
@@ -356,10 +365,17 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
                     return Err("Choose a provider ID, never a command or connection URL.".into());
                 }
                 a.model.clear();
-                if p == "t3-connect" || a.provider == "t3-connect" {
+                if [p.as_str(), a.provider.as_str()]
+                    .iter()
+                    .any(|p| matches!(*p, "t3-connect" | "factory-codex" | "factory-claude"))
+                {
                     a.repo.clear();
                     a.environment.clear();
                     a.runtime_mode = RuntimeMode::default();
+                    a.auto_settle = true;
+                    a.effort.clear();
+                    a.persistent_session = false;
+                    a.use_mcp = false;
                 }
                 a.provider = p;
             }
@@ -391,16 +407,37 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
                 (None, None) => {}
             }
             if let Some(v) = model {
+                if a.model != v {
+                    a.effort.clear();
+                }
                 a.model = v;
             }
             if let Some(v) = repo {
+                if a.repo != v && matches!(a.provider.as_str(), "factory-codex" | "factory-claude")
+                {
+                    a.runtime_mode = RuntimeMode::default();
+                    a.persistent_session = false;
+                    a.use_mcp = false;
+                }
                 a.repo = v;
             }
             if let Some(v) = environment {
                 a.environment = v;
             }
+            if let Some(v) = effort {
+                a.effort = v;
+            }
+            if let Some(v) = persistent_session {
+                a.persistent_session = v;
+            }
             if let Some(v) = runtime_mode {
                 a.runtime_mode = v;
+                if v != RuntimeMode::FullAccess {
+                    a.use_mcp = false;
+                }
+            }
+            if let Some(v) = use_mcp {
+                a.use_mcp = v;
             }
             if let Some(v) = auto_settle {
                 a.auto_settle = v;
@@ -428,6 +465,9 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
                 "model",
                 "repo",
                 "environment",
+                "effort",
+                "persistentSession",
+                "useMcp",
                 "runtimeMode",
                 "autoSettle",
                 "enabled",
@@ -458,8 +498,20 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
             if fields.contains(&"provider") {
                 summary.push_str(&format!(" · provider {}", a.provider));
             }
-            if a.provider == "factory-pi" && fields.contains(&"model") {
+            if matches!(
+                a.provider.as_str(),
+                "factory-pi" | "factory-codex" | "factory-claude"
+            ) && fields.contains(&"model")
+                && !a.model.is_empty()
+            {
                 summary.push_str(&format!(" · model {}", a.model));
+            }
+            if fields.contains(&"useMcp") {
+                summary.push_str(if a.use_mcp {
+                    " · allow MCP tools"
+                } else {
+                    " · disable MCP tools"
+                });
             }
             if fields.contains(&"runtimeMode") {
                 summary.push_str(&format!(" · permissions {}", json!(a.runtime_mode)));
@@ -707,6 +759,42 @@ mod tests {
     }
 
     #[test]
+    fn subscription_settings_are_reviewed_and_reset_when_switching_providers() {
+        let ws = sample();
+        let raw = json!({"answer":"Review agent settings.","changes":[
+            {"op":"configure_agent","id":"writer","provider":"factory-claude","repo":"/workspace/demo",
+             "model":"sonnet","environment":"Sales Mac","runtimeMode":"full-access","effort":"high",
+             "persistentSession":true,"useMcp":true}
+        ]}).to_string();
+        assert!(chat_plan::propose(&ws, &raw).is_err());
+        let (_, summary, mut next) = chat_plan::reviewed(&ws, &raw).unwrap();
+        assert!(summary[0].contains("allow MCP tools"));
+        assert!(summary[0].contains("full-access"));
+        let current = context(&next);
+        assert_eq!(current["agents"][0]["useMcp"], true);
+        assert_eq!(current["agents"][0]["persistentSession"], true);
+        assert_eq!(current["agents"][0]["effort"], "high");
+        let mut restricted = next.clone();
+        run(
+            &mut restricted,
+            json!({"op":"configure_agent","id":"writer","runtimeMode":"approval-required"}),
+        )
+        .unwrap();
+        assert!(!restricted.agent("writer").unwrap().use_mcp);
+        run(
+            &mut restricted,
+            json!({"op":"configure_agent","id":"writer","repo":""}),
+        )
+        .unwrap();
+        assert!(!restricted.agent("writer").unwrap().persistent_session);
+        run(&mut next, json!({"op":"configure_agent","id":"writer","provider":"factory-codex","model":"default"})).unwrap();
+        let a = next.agent("writer").unwrap();
+        assert_eq!(a.model, "default");
+        assert!(a.repo.is_empty() && a.environment.is_empty() && a.effort.is_empty());
+        assert!(a.runtime_mode.supervised() && !a.use_mcp && !a.persistent_session);
+    }
+
+    #[test]
     fn trigger_changes_retain_identity_and_secret_references() {
         let mut ws = sample();
         run(
@@ -757,6 +845,13 @@ mod tests {
             json!({"op":"set_agent_avatar","id":"writer","icon":"unknown"}),
             json!({"op":"set_agent_avatar","id":"writer","reset":true,"color":"#000000"}),
             json!({"op":"configure_agent","id":"writer","runtimeMode":"full-access"}),
+            json!({"op":"configure_agent","id":"writer","provider":"factory-codex","runtimeMode":"full-access"}),
+            json!({"op":"configure_agent","id":"writer","provider":"factory-claude","persistentSession":true}),
+            json!({"op":"configure_agent","id":"writer","provider":"factory-codex","repo":"/project","useMcp":true}),
+            json!({"op":"configure_agent","id":"writer","provider":"factory-claude","repo":"../repo"}),
+            json!({"op":"configure_agent","id":"writer","provider":"factory-codex","environment":"../profile"}),
+            json!({"op":"configure_agent","id":"writer","provider":"factory-codex","effort":"--help"}),
+            json!({"op":"configure_agent","id":"writer","provider":"t3-connect","persistentSession":true}),
             json!({"op":"configure_agent","id":"writer","provider":"run a command"}),
             json!({"op":"configure_agent","id":"writer","command":"bad"}),
             json!({"op":"configure_agent","id":"writer","provider":"factory-pi","model":"https://elsewhere.example/chat"}),

@@ -939,6 +939,7 @@ test("design compiles, reviews and fences complete batches over HTTP", async (t)
     {op:"add_agent",factory:"sales",id:"rep",name:"Rep",instructions:"Draft"},
     {op:"clone_agent",id:"rep",newId:"second",name:"Second"},
     {op:"set_agent_avatar",id:"second",icon:"pip"},
+    {op:"configure_agent",id:"second",provider:"factory-claude",model:"default",repo:tmpdir(),persistentSession:true},
     {op:"create_trigger",agent:"second",id:"daily",kind:"schedule",cron:"0 9 * * *",task:"Report"},
     {op:"update_trigger",id:"daily",cron:"0 10 * * *"},
     {op:"add_metric",id:"count",label:"Count",factory:"sales",agent:"rep"},
@@ -948,6 +949,7 @@ test("design compiles, reviews and fences complete batches over HTTP", async (t)
   assert.match(JSON.stringify((await ws.design()).schema), /remove_widget/);
   const draft = await ws.design(edits);
   assert.equal(draft.applied,false);
+  assert.equal(draft.preview.factories[0].agents[1].persistentSession,true);
   assert.equal(draft.preview.factories[0].agents[1].triggers[0].cron,"0 10 * * *");
   assert.equal(draft.preview.factories[0].layout.annotations[0].agentId,"second");
   await assert.rejects(ws.design(edits.slice(0,2),draft.revision));

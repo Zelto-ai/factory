@@ -740,6 +740,14 @@ export function TaskPanel({ task }: { task: Task }) {
         {task.status === 'running' && task.snapshot && (
           <RunningTask key={task.id} task={task} agent={task.snapshot} />
         )}
+        {!!task.directActivity?.length && (
+          <details open={task.status === 'running'}>
+            <summary>Agent activity · {task.directActivity.length}</summary>
+            {task.directActivity.map((event, i) => (
+              <p key={i}>{event}</p>
+            ))}
+          </details>
+        )}
         {origin && /^(Schedule|Webhook|Slack) · /.test(origin) && <small>{origin}</small>}
         {!delivered && task.status === 'queued' && warning && <p className="warning">{warning}</p>}
         {source && (

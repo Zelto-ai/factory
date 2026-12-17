@@ -22,6 +22,7 @@ jobs:
         run: npm ci && npm test && npm run smoke && npm run smoke -- --factory-cli
       - run: python3 scripts/design-sdk.py --check
       - run: python3 scripts/check-mcp.py
+      - run: python3 scripts/check-subscriptions.py
       - name: Update a live server and roll back a broken release
         run: python3 scripts/check-update.py
       - run: node scripts/check-slack.mjs

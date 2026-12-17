@@ -110,7 +110,20 @@ pub struct Agent {
     pub repo: String,
     #[serde(default)]
     pub environment: String,
-    /// T3 execution permission requested by this agent.
+    /// Reasoning level advertised by the selected direct Codex or Claude Code model.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub effort: String,
+    /// Reuse a direct coding agent session for this approved project.
+    #[serde(
+        rename = "persistentSession",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub persistent_session: bool,
+    /// Allow a full-access direct coding agent to use its configured MCP tools.
+    #[serde(rename = "useMcp", default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_mcp: bool,
+    /// Requested execution permission for T3 or a direct coding agent in a project.
     #[serde(
         rename = "runtimeMode",
         default,
@@ -167,6 +180,9 @@ impl Default for Agent {
             model: String::new(),
             repo: String::new(),
             environment: String::new(),
+            effort: String::new(),
+            persistent_session: false,
+            use_mcp: false,
             runtime_mode: RuntimeMode::default(),
             auto_settle: true,
             watches: vec![],
@@ -176,6 +192,53 @@ impl Default for Agent {
             enabled: true,
             triggers: vec![],
         }
+    }
+}
+
+impl Agent {
+    fn validate_execution(&self) -> Result<(), String> {
+        let direct = matches!(self.provider.as_str(), "factory-codex" | "factory-claude");
+        if !direct {
+            if !self.runtime_mode.supervised() && self.provider != "t3-connect" {
+                return Err("Only T3 Code or direct Codex and Claude Code projects can select an elevated runtimeMode.".into());
+            }
+            if !self.effort.is_empty() || self.persistent_session || self.use_mcp {
+                return Err(
+                    "effort, persistentSession and useMcp require direct Codex or Claude Code."
+                        .into(),
+                );
+            }
+            return Ok(());
+        }
+        if !matches!(
+            self.effort.as_str(),
+            "" | "low" | "medium" | "high" | "xhigh" | "max"
+        ) {
+            return Err("Choose a supported reasoning effort or leave it blank.".into());
+        }
+        if self.environment.trim() != self.environment
+            || self.environment.contains(['/', '\\'])
+            || self.environment.chars().any(char::is_control)
+        {
+            return Err(
+                "Use a local profile name or leave environment blank for the default account."
+                    .into(),
+            );
+        }
+        if self.repo.is_empty() {
+            if !self.runtime_mode.supervised() || self.persistent_session || self.use_mcp {
+                return Err(
+                    "Choose a project folder for elevated permissions, persistent sessions or MCP."
+                        .into(),
+                );
+            }
+        } else if !Path::new(&self.repo).is_absolute() || self.repo.chars().any(char::is_control) {
+            return Err("Use an absolute local project folder path for repo.".into());
+        }
+        if self.use_mcp && self.runtime_mode != RuntimeMode::FullAccess {
+            return Err("MCP tools require full-access on a direct coding agent.".into());
+        }
+        Ok(())
     }
 }
 
@@ -421,12 +484,8 @@ impl Workspace {
                         a.id
                     ));
                 }
-                if !a.runtime_mode.supervised() && a.provider != "t3-connect" {
-                    return Err(format!(
-                        "Only T3 Code agents can select an elevated runtimeMode ('{}').",
-                        a.id
-                    ));
-                }
+                a.validate_execution()
+                    .map_err(|e| format!("Agent '{}': {e}", a.id))?;
                 if a.provider == "manual" {
                     return Err(format!(
                         "Agent '{}' uses the retired manual provider. Choose a provider or use unconfigured with enabled: false. Set review: true on channels for human approval.",
@@ -536,6 +595,47 @@ mod tests {
     use super::*;
     fn sample() -> Config {
         Config::parse(include_bytes!("../examples/support/factory.yaml")).unwrap()
+    }
+    #[test]
+    fn direct_agent_snapshots_default_to_restricted_text_and_roundtrip_project_options() {
+        for provider in ["factory-codex", "factory-claude"] {
+            let mut agent: Agent = serde_json::from_value(serde_json::json!({
+                "id":"writer", "name":"Writer", "provider":provider, "model":"default"
+            }))
+            .unwrap();
+            agent.validate_execution().unwrap();
+            let old = serde_json::to_value(&agent).unwrap();
+            for field in ["runtimeMode", "effort", "persistentSession", "useMcp"] {
+                assert!(old.get(field).is_none());
+            }
+            agent.repo = "/projects/Weekly Reports".into();
+            agent.environment = "Sales Mac".into();
+            agent.model = "example".into();
+            agent.effort = "high".into();
+            agent.persistent_session = true;
+            for mode in [
+                RuntimeMode::ApprovalRequired,
+                RuntimeMode::AutoAcceptEdits,
+                RuntimeMode::Auto,
+                RuntimeMode::FullAccess,
+            ] {
+                agent.runtime_mode = mode;
+                agent.validate_execution().unwrap();
+                agent.use_mcp = true;
+                assert_eq!(
+                    agent.validate_execution().is_ok(),
+                    mode == RuntimeMode::FullAccess
+                );
+                agent.use_mcp = false;
+            }
+            agent.use_mcp = true;
+            let wire = serde_json::to_value(&agent).unwrap();
+            assert_eq!(wire["useMcp"], true);
+            assert_eq!(wire["persistentSession"], true);
+            assert_eq!(wire["effort"], "high");
+            let restored: Agent = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(restored).unwrap(), wire);
+        }
     }
     #[test]
     fn isolation_and_shared_boards() {

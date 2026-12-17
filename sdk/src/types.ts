@@ -25,6 +25,9 @@ export type Trigger = TriggerInput & {
 export type T3RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
 export interface Agent {
+  effort?: string;
+  persistentSession?: boolean;
+  useMcp?: boolean;
   autoSettle?: boolean;
   runtimeMode?: T3RuntimeMode;
   id: string;
@@ -212,6 +215,7 @@ export interface RoutedReport extends AgentReport {
   tasks: { board: string; text: string; artifacts?: ArtifactInput[] }[];
 }
 export interface Task {
+  directActivity?: string[];
   /** Failed task removed from active work, retained in history. */
   acknowledged?: boolean;
   /** Failed task this new submission replaced in the same workspace. */
@@ -518,7 +522,7 @@ export type ChatRequest =
     ));
 export type ChatThread = { id: string; title: string; updated: number; provider?: string; model?: string; status?: ChatTurn['status']; factory?: string };
 export type ChatTurn = {artifacts?:Artifact[];id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
-export type ChatState = {command?:string;preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;installCli?:"codex"|"claude";connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
+export type ChatState = {command?:string;preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;profiles?:string[];profileCatalogs?:Record<string,{available:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[]}[];detail:string}>;installCli?:"codex"|"claude";connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;runtimeMode?:T3RuntimeMode;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
 export type AgentConnectionProvider = "pi" | "cursor" | "orca" | "hermes";

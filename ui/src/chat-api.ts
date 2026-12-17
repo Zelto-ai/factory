@@ -3,6 +3,8 @@ import { request, type Artifact, type Workspace } from './api'
 export type ChatProvider = {
   id: string
   name: string
+  profiles?: string[]
+  profileCatalogs?: Record<string, Pick<ChatProvider, 'available' | 'models' | 'catalog' | 'detail'>>
   accountLabel?: string
   installCli?: 'codex' | 'claude'
   models: string[]

@@ -43,7 +43,7 @@ pub async fn invoke_agent(
     invoke_with(argv, &instructions, input, Some((task, agent))).await
 }
 
-fn timeout_seconds() -> Result<u64, String> {
+pub(crate) fn timeout_seconds() -> Result<u64, String> {
     match std::env::var("FACTORY_SESSION_TIMEOUT_SECS") {
         Ok(value) => value
             .parse::<u64>()

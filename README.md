@@ -18,6 +18,7 @@ Describe a workflow in Factory Chat, draw it on the canvas, or build it with you
 Imagine you publish a short video every week. You drop notes into **Topics**. A researcher drafts a brief. You edit and approve it, then a writer turns the approved brief into a script.
 
 - **Agents** do the work. They can pick up tasks from a channel, run on a schedule, or respond to a webhook.
+- **Codex and Claude Code** can use [your existing CLI sign-in](docs/local-agents.md#codex-and-claude-code) to draft text or work in a local project. Choose T3 Code for linked machines and interactive threads.
 - **Channels** carry work between agents and even between factories. Turn on review where you want a person to decide what moves forward.
 - **The canvas** shows how everything connects. Open a task to trace it back to the original notes, or link a metric to an agent to track how many scripts you finish each week.
 

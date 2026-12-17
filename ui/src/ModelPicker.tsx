@@ -21,7 +21,7 @@ type Props = {
 }
 type Row = { provider: ChatProvider; model: string; key: string; name: string }
 const keyOf = (provider: string, model: string) => JSON.stringify([provider, model])
-function modelName(provider: ChatProvider, model: string) {
+export function modelName(provider: ChatProvider, model: string) {
   if (provider.id === 't3-connect') {
     const target = provider.targets?.get(model)
     return target
@@ -33,7 +33,7 @@ function modelName(provider: ChatProvider, model: string) {
   const name = provider.catalog?.find((m) => m.id === model)?.name || model
   return name.replace(/^gpt-/, 'GPT-')
 }
-const effortNames: Record<string, string> = {
+export const effortNames: Record<string, string> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',

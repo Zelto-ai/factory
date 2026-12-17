@@ -210,6 +210,9 @@ async fn local_only(State(port): State<u16>, req: axum::extract::Request, next: 
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if factory::runtime::project_worker::initialize().await? {
+        return Ok(());
+    }
     let result = cli::run().await;
     if let Err(error) = result {
         eprintln!("{error}");

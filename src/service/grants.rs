@@ -1,6 +1,9 @@
 //! Local-model permissions belong to the operator's host, never to project YAML.
 //! A claim must match both the saved route and a still-live local SQLite lease.
-use super::{Service, chat_provider::agents};
+use super::{
+    Service,
+    chat_provider::{agents, subscription},
+};
 use crate::{
     model::{Agent, Config, Destination, Workspace},
     runtime::{Status, Task},
@@ -27,7 +30,7 @@ type Result<T> = std::result::Result<T, String>;
 pub fn is_local(provider: &str) -> bool {
     matches!(
         provider,
-        "factory-codex" | "factory-ollama" | "factory-openrouter" | "factory-pi"
+        "factory-codex" | "factory-claude" | "factory-ollama" | "factory-openrouter" | "factory-pi"
     ) || provider
         .strip_prefix("factory-")
         .and_then(agents::agent_cli)
@@ -38,6 +41,13 @@ pub(super) fn needs_grant(a: &Agent) -> bool {
     is_local(&a.provider)
 }
 
+fn check_binding(ws: &Workspace, agent: &Agent) -> Result<()> {
+    if subscription::supports(agent) {
+        subscription::binding(&ws.id, agent)?;
+    }
+    Ok(())
+}
+
 fn validate(ws: &Workspace, agent: &Agent) -> Result<()> {
     if !agent.enabled {
         return Err("Enable the agent before authorizing it.".into());
@@ -45,19 +55,20 @@ fn validate(ws: &Workspace, agent: &Agent) -> Result<()> {
     if !is_local(&agent.provider) {
         return Err("Select a supported host provider.".into());
     }
-    if agent.outputs.is_empty()
-        || !agent
-            .outputs
-            .iter()
-            .all(|id| ws.board(id).is_ok_and(|board| board.review))
+    if !subscription::project_agent(agent)
+        && (agent.outputs.is_empty()
+            || !agent
+                .outputs
+                .iter()
+                .all(|id| ws.board(id).is_ok_and(|board| board.review)))
     {
         return Err("Connect at least one output channel and require review on every output channel before authorizing this agent.".into());
     }
-    if agent.provider == "factory-codex" {
+    if subscription::supports(agent) {
         // This path also runs in offline status checks. Grant creation and
         // execution verify membership in the installed CLI's actual catalog.
         if !super::chat_provider::valid_codex_id(&agent.model) {
-            return Err("Choose a supported Codex model or default.".into());
+            return Err("Choose a supported subscription model or default.".into());
         }
     } else if agent.provider == "factory-pi" {
         if !super::chat_provider::pi::valid(&agent.model) {
@@ -95,14 +106,14 @@ struct Grant {
     through: i64,
 }
 
-pub(super) struct Store {
-    pub(super) directory: PathBuf,
+pub(crate) struct Store {
+    pub(crate) directory: PathBuf,
     db: PathBuf,
     identity: String,
 }
 
 impl Store {
-    pub(super) fn host(project: &Path) -> Result<Self> {
+    pub(crate) fn host(project: &Path) -> Result<Self> {
         let home = env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -154,7 +165,7 @@ impl Store {
             .map_err(|_| PRIVATE.into())
     }
 
-    pub(super) fn private_dir(&self) -> Result<()> {
+    pub(crate) fn private_dir(&self) -> Result<()> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -252,6 +263,13 @@ impl Store {
         } else {
             fingerprint
         };
+        let fingerprint = if subscription::supports(agent)
+            && (!agent.environment.is_empty() || !agent.repo.is_empty())
+        {
+            hash(json!([fingerprint, subscription::binding(&ws.id, agent).ok()]).to_string())
+        } else {
+            fingerprint
+        };
         (fingerprint, triggers)
     }
 
@@ -260,7 +278,7 @@ impl Store {
         for a in ws.agents().filter(|a| needs_grant(a)) {
             let (fingerprint, triggers) = self.profile(ws, a);
             let stored = self.read(&ws.id, &a.id)?;
-            let valid = validate(ws, a);
+            let valid = validate(ws, a).and_then(|_| check_binding(ws, a));
             let granted = valid.is_ok()
                 && stored
                     .as_ref()
@@ -340,7 +358,7 @@ impl Store {
             || json!(task.snapshot) != json!(a)
             // Tasks remember their routing policy at bind time. A later edit
             // enabling review cannot make an ungated queued task safe.
-            || (is_local(&a.provider) && !a.outputs.iter().all(|id| task.review_outputs.contains(id)))
+            || (!subscription::project_agent(a) && !a.outputs.iter().all(|id| task.review_outputs.contains(id)))
             || (!task.board.is_empty() && !a.watches.contains(&task.board))
         {
             return Err(STALE.into());
@@ -466,7 +484,16 @@ impl Service {
             return Err("Confirm model use before granting access.".into());
         }
         // Probe outside the edit lock. Revalidate the exact saved profile inside it.
-        let local = is_local(&self.config()?.workspace(workspace)?.agent(agent)?.provider);
+        let cfg = self.config()?;
+        let ws = cfg.workspace(workspace)?;
+        let candidate = ws.agent(agent)?;
+        let direct = subscription::supports(candidate);
+        if direct {
+            validate(ws, candidate)?;
+            check_binding(ws, candidate)?;
+            subscription::verify(workspace, candidate)?;
+        }
+        let local = !direct && is_local(&candidate.provider);
         let providers = if local {
             self.model_providers(workspace)?
         } else {
@@ -478,6 +505,13 @@ impl Service {
         let store = Store::host(&self.path)?;
         let worker = ws.agent(agent)?;
         validate(ws, worker)?;
+        if json!(candidate) != json!(worker) {
+            return Err(STALE.into());
+        }
+        if direct {
+            store.grant(ws, agent, fingerprint, confirm)?;
+            return store.list(ws);
+        }
         let id = worker.provider.trim_start_matches("factory-");
         super::agent_connection::require(&self.path, workspace, id)?;
         let provider = providers
@@ -521,6 +555,13 @@ pub(crate) fn revision_scope(project: &Path, ws: &Workspace, agent: &Agent) -> R
         return Err(STALE.into());
     }
     Ok(format!("{}:{}:", grant.fingerprint, grant.through))
+}
+
+pub(crate) fn authorized_scope(project: &Path, task: &Task) -> Result<String> {
+    let config = Config::load(project)?;
+    let ws = config.workspace(&task.workspace)?;
+    Store::host(project)?.check(ws, task)?;
+    revision_scope(project, ws, ws.agent(&task.agent)?)
 }
 
 pub fn authorize(project: &Path, task: &Task) -> Result<()> {

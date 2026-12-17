@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { request } from './api'
 import type { ChatProvider } from './chat-api'
 import { useEditor } from './editor'
-import { chatProviderIcon, connectionNames, type ConnectionId } from './providers'
+import { chatProviderIcon, connectionNames, type ConnectionId, type SubscriptionId } from './providers'
 import { describe } from './store'
 
 const instructions = {
@@ -14,7 +14,7 @@ const instructions = {
     'Install Hermes Agent on the Factory host, sign in and set FACTORY_HERMES=1. Factory runs Hermes in safe mode with tools disabled.',
 }
 
-export function AgentConnectionSettings({ provider }: { provider: ConnectionId }) {
+export function AgentConnectionSettings({ provider }: { provider: Exclude<ConnectionId, SubscriptionId> }) {
   const { workspace, refresh } = useEditor()
   const name = connectionNames[provider]
   const pi = provider === 'pi'

@@ -7,9 +7,10 @@ import { ImagePanel } from './CanvasImage'
 import { BoardSync } from './BoardSync'
 import { useAuth, useViewer } from './Auth'
 import { request, type Agent, type Trigger } from './api'
-import type { ChatProvider } from './chat-api'
+import { chat, type ChatProvider } from './chat-api'
+import { SubscriptionAgent, profileReady, type SubscriptionFields } from './SubscriptionAgent'
 import { Select } from './Select'
-import { chatProviderIcon } from './providers'
+import { chatProviderIcon, isSubscription, localProviders } from './providers'
 import { AgentIcon, Shift, AvatarPicker } from './AgentIcon'
 import { defaultAvatar, readAvatar, randomAvatar, saveAvatar } from './avatars'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -136,12 +137,38 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
     snapshot.workspaceProviders?.some(
       (p) => p.workspace === workspace.id && p.provider === 'factory-pi' && p.connected,
     )
-  const [pi, setPi] = useState(false)
+  const creatingAgent = panel.kind === 'create' && panel.item === 'agent'
+  const [providers, setProviders] = useState<ChatProvider[]>([])
+  const [provider, setProvider] = useState('mock')
+  const [direct, setDirect] = useState<SubscriptionFields>({ repo: '', environment: '', model: 'default' })
+  const pi = provider === 'factory-pi'
+  const host = providers.find((p) => 'factory-' + p.id === provider)
+  const ready = host && profileReady(host, direct)
+  useEffect(() => {
+    if (!creatingAgent || !user.owner) return
+    let active = true
+    chat(workspace.id, { operation: 'providers' })
+      .then(({ providers }) => {
+        if (active)
+          setProviders(
+            (providers ?? []).filter(
+              (p) => isSubscription(p.id) && (p.profiles?.length || (p.available && p.models.length)),
+            ),
+          )
+      })
+      .catch(() => {
+        if (active) setProblem('Could not check subscriptions. You can change providers after creation.')
+      })
+    return () => {
+      active = false
+    }
+  }, [creatingAgent, user.owner, workspace.id])
   const [models, setModels] = useState<string[]>([])
   const [model, setModel] = useState('')
   const [output, setOutput] = useState('')
   const [problem, setProblem] = useState('')
-  const reviewed = workspace.boards.filter((b) => b.review)
+  const project = host && !!direct.repo
+  const channelsForOutput = workspace.boards.filter((b) => project || b.review)
   useEffect(() => {
     if (!pi || !piConnected) return
     const controller = new AbortController()
@@ -164,7 +191,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
     return () => controller.abort()
   }, [pi, piConnected, workspace.id])
   const edited =
-    pi ||
+    provider !== 'mock' ||
     avatar.icon !== initialAvatar.icon ||
     avatar.color !== initialAvatar.color ||
     name !== initial ||
@@ -192,13 +219,14 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
           id,
           name: label,
           watches: [],
-          outputs: pi && output ? [output] : [],
-          provider: pi ? 'factory-pi' : 'mock',
+          outputs: provider !== 'mock' && output ? [output] : [],
+          provider,
           model: pi ? model : '',
           instructions: '{{input}}',
-          enabled: !pi,
+          enabled: provider === 'mock',
           environment: '',
           repo: '',
+          ...(host ? direct : {}),
           triggers: [],
         })
         saveAvatar(f, id, avatar, { create: true })
@@ -220,7 +248,6 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
     }
   }
 
-  const creatingAgent = panel.kind === 'create' && panel.item === 'agent'
   const form = (
     <form
       onSubmit={(e) => {
@@ -249,27 +276,44 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
             )}
           </FormField>
         )}
-        {creatingAgent && user.owner && !piConnected && !pi && (
-          <small>To run an agent with Pi, connect a model service in Settings → Pi.</small>
+        {creatingAgent && user.owner && !piConnected && !pi && !host && (
+          <small>Connect more providers in workspace settings.</small>
         )}
-        {creatingAgent && (piConnected || pi) && (
+        {creatingAgent && !pi && problem && <small role="alert">{problem}</small>}
+        {creatingAgent && (!!providers.length || piConnected || pi) && (
           <>
             <label>
               Provider
               <Select
                 label="Provider"
-                value={pi ? 'factory-pi' : 'mock'}
-                onChange={(value) => setPi(value === 'factory-pi')}
+                value={provider}
+                onChange={(value) => {
+                  setOutput('')
+                  setProvider(value)
+                  setDirect({ repo: '', environment: '', model: 'default' })
+                  setProblem('')
+                }}
                 options={[
                   { value: 'mock', label: 'Local template' },
-                  {
-                    value: 'factory-pi',
-                    label: 'Pi',
-                    icon: <img alt="" width={18} height={18} src={chatProviderIcon('pi')} />,
-                  },
+                  ...[...providers.map((p) => p.id), ...(piConnected || pi ? ['pi'] : [])].map((id) => ({
+                    value: 'factory-' + id,
+                    label: localProviders['factory-' + id],
+                    icon: <img alt="" width={18} height={18} src={chatProviderIcon(id)} />,
+                  })),
                 ]}
               />
             </label>
+            {host && (
+              <SubscriptionAgent
+                host={host}
+                agent={direct}
+                update={(patch) => {
+                  if (patch.repo === '' && !workspace.boards.find((b) => b.id === output)?.review)
+                    setOutput('')
+                  setDirect((old) => ({ ...old, ...patch }))
+                }}
+              />
+            )}
             {pi && (
               <>
                 <label>
@@ -285,23 +329,27 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
                 {(!piConnected || problem) && (
                   <small role="alert">{!piConnected ? 'Reconnect Pi in Settings.' : problem}</small>
                 )}
-                {reviewed.length > 0 && (
+              </>
+            )}
+            {(pi || host) && (
+              <>
+                {channelsForOutput.length > 0 && (
                   <label>
-                    Review channel
+                    {project ? 'Output channel' : 'Review channel'}
                     <Select
-                      label="Review channel"
+                      label={project ? 'Output channel' : 'Review channel'}
                       value={output}
                       onChange={setOutput}
                       options={[
                         { value: '', label: 'Connect later' },
-                        ...reviewed.map((b) => ({ value: b.id, label: b.name })),
+                        ...channelsForOutput.map((b) => ({ value: b.id, label: b.name })),
                       ]}
                     />
                   </label>
                 )}
                 <small>
-                  Add instructions {output ? '' : 'and connect a review channel '}after creation. Enable the
-                  agent and authorize Pi when ready.
+                  Add instructions {output || (host && direct.repo) ? '' : 'and connect a review channel '}
+                  after creation. Enable the agent and authorize {pi ? 'Pi' : host?.name} when ready.
                 </small>
               </>
             )}
@@ -319,7 +367,12 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
           <button type="button" disabled={busy} onClick={() => open()}>
             Cancel
           </button>
-          <Submit busy={busy} disabled={!name.trim() || (pi && (!piConnected || !models.includes(model)))}>
+          <Submit
+            busy={busy}
+            disabled={
+              !name.trim() || (!!host && !ready) || (pi && (!piConnected || !models.includes(model)))
+            }
+          >
             Create agent
           </Submit>
         </footer>

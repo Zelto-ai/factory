@@ -42,6 +42,8 @@ const captions: Partial<Record<NonNullable<Selection['page']>, string>> = {
   definition: 'Settings',
   t3: 'Settings',
   updates: 'Settings',
+  codex: 'Settings',
+  claude: 'Settings',
   cursor: 'Settings',
   orca: 'Settings',
   pi: 'Settings',

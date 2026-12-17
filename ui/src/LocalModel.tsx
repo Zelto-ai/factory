@@ -4,7 +4,8 @@ import { request, type Agent } from './api'
 import { useCliInstall } from './CliInstall'
 import { chat, type ChatProvider } from './chat-api'
 import { useEditor } from './editor'
-import { isConnection, localProviders } from './providers'
+import { SubscriptionAgent, profileReady } from './SubscriptionAgent'
+import { isConnection, isDirect, localProviders } from './providers'
 
 type Permission = {
   agent: string
@@ -43,6 +44,12 @@ export function LocalModel({
   const name = localProviders[agent.provider].split(' · ')[0]
   const providerId = agent.provider.slice('factory-'.length)
   const connection = isConnection(providerId) ? providerId : undefined
+  const direct = isDirect(agent.provider)
+  const project = direct && !!agent.repo
+  const ready =
+    !!host &&
+    'factory-' + host.id === agent.provider &&
+    (direct ? profileReady(host, agent) : host.available && host.models.includes(agent.model))
   const orca = agent.provider === 'factory-orca'
   const field = orca ? 'Orca agent' : 'Model'
   const active = permission?.triggers.filter((t) => t.enabled) ?? []
@@ -87,13 +94,9 @@ export function LocalModel({
   }, [base, workspace, agent.id, agent.provider, agent.model, saved, onAccess, refresh])
 
   useEffect(() => {
-    onReady?.(
-      host?.available && host.models.includes(agent.model) && 'factory-' + host.id === agent.provider
-        ? agent.provider
-        : undefined,
-    )
+    onReady?.(ready ? agent.provider : undefined)
     return () => onReady?.(undefined)
-  }, [host, agent.provider, agent.model, onReady])
+  }, [ready, agent.provider, onReady])
 
   async function authorize() {
     if (!saved || !permission || pending) return
@@ -128,7 +131,9 @@ export function LocalModel({
       {!reviewOnly && (
         <>
           {connection && <strong>{name}</strong>}
-          {connection && host === null ? (
+          {direct ? (
+            <SubscriptionAgent agent={agent} update={update} host={host} />
+          ) : connection && host === null ? (
             <small>
               Connect {name} in workspace settings to choose {orca ? 'an agent' : 'a model'}.
             </small>
@@ -147,12 +152,13 @@ export function LocalModel({
               />
             </label>
           )}
-          {host?.available && !host.models.includes(agent.model) && agent.model && (
+          {!direct && host?.available && !host.models.includes(agent.model) && agent.model && (
             <small>This selection is unavailable. Choose a listed {field.toLowerCase()}.</small>
           )}
           {(orca || agent.provider === 'factory-openrouter' || agent.provider === 'factory-pi') &&
             host?.available && <small>{host.detail}</small>}
-          {!(connection && host === null) && !host?.available && (
+          {direct && host === null && <small>Enable {name} in workspace settings.</small>}
+          {!(connection && host === null) && !host?.available && !(direct && agent.environment) && (
             <small>{host?.detail ?? 'Checking this host…'}</small>
           )}
           {host && !host.available && installCli(host)}
@@ -199,10 +205,15 @@ export function LocalModel({
                   ? 'run on this host with Ollama'
                   : agent.provider === 'factory-codex'
                     ? 'send input to Codex and use this host’s ChatGPT allowance'
-                    : agent.provider === 'factory-openrouter'
-                      ? 'send input to OpenRouter and the selected model provider and may spend API credits before review'
-                      : 'send input to ' + name + ' and may use paid credits or tools before review'}
-              . Results go to your review channels.
+                    : agent.provider === 'factory-claude'
+                      ? 'send input to Claude Code and use your Claude subscription'
+                      : agent.provider === 'factory-openrouter'
+                        ? 'send input to OpenRouter and the selected model provider and may spend API credits before review'
+                        : 'send input to ' + name + ' and may use paid credits or tools before review'}
+              .{' '}
+              {project
+                ? 'Project tools run before any channel review.'
+                : 'Results go to your review channels.'}
             </small>
             {active.length > 0 && (
               <small>
@@ -220,16 +231,12 @@ export function LocalModel({
                 Revoke access
               </button>
             ) : !agent.enabled ||
-              !agent.outputs.length ||
-              !agent.outputs.every((id) => base.boards.some((b) => b.id === id && b.review)) ? (
+              (!project &&
+                (!agent.outputs.length ||
+                  !agent.outputs.every((id) => base.boards.some((b) => b.id === id && b.review)))) ? (
               <small>{permission.reason}</small>
             ) : (
-              <button
-                className="primary"
-                type="button"
-                disabled={pending || !host?.available || !host.models.includes(agent.model)}
-                onClick={authorize}
-              >
+              <button className="primary" type="button" disabled={pending || !ready} onClick={authorize}>
                 Authorize {name} for new tasks
               </button>
             )}

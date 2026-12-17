@@ -1,4 +1,5 @@
 ---
+import { macUrl, macLabel } from "../lib/download";
 import "@fontsource-variable/inter/wght.css";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "../styles/base.css";
@@ -91,12 +92,14 @@ const schema = {
           <img src="/assets/github.svg" width="19" height="19" alt="" />
           GitHub ↗
         </a>
-        <a class="site-btn" href="/download">
-          {lang === "es"
-            ? "Descargar"
-            : lang === "pt-BR"
-              ? "Baixar"
-              : "Download"}
+        <a class="site-btn" href={macUrl || "/download"}>
+          {macUrl
+            ? macLabel(lang)
+            : lang === "es"
+              ? "Descargar"
+              : lang === "pt-BR"
+                ? "Baixar"
+                : "Download"}
         </a>
         <button
           aria-controls="main-nav"

@@ -1,4 +1,5 @@
 ---
+import { macUrl, macLabel } from "../lib/download";
 import Layout from "../layouts/Layout.astro";
 const version = "v0.1.0-preview.2";
 const releases = "https://github.com/Zelto-ai/factory/releases";
@@ -13,8 +14,24 @@ const builds = [
   description="Install the open-source Factory CLI and visual editor. Run your first content workflow offline with two local template agents."
 >
   <main class="wrap">
-    <small>FACTORY / {version}</small>
+    <small>FACTORY / DOWNLOADS</small>
     <h1>Run Factory locally.</h1>
+    {macUrl && (
+      <section>
+        <h2>Factory for Mac</h2>
+        <p>Apple Silicon · macOS 14 or later</p>
+        <a class="site-btn" href={macUrl}>
+          {macLabel("en")} ↓
+        </a>
+        <a href={macUrl + ".sha256"}>SHA-256 checksum</a>
+        <p>
+          Open the disk image, drag Factory to Applications and launch it.
+          Create your local account to start. The editor, runtime and automatic
+          updates are included.
+        </p>
+      </section>
+    )}
+    <h2>CLI and self-hosting · {version}</h2>
     <p>
       One archive includes the visual editor, CLI, workers and MCP server. You
       can try the starter without a model account.

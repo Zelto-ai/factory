@@ -489,3 +489,10 @@
     padding-inline: 10px;
   }
 }
+
+@media (max-width: 520px) {
+  .buttons:has(a[href$=".dmg"]) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

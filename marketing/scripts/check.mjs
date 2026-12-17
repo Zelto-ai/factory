@@ -45,3 +45,22 @@ for (const slug of ["content", "research", "support"]) {
 console.log(
   "Checked " + urls.length + " pages and three downloadable templates.",
 );
+
+import { macDownload } from "../src/lib/mac-release.mjs";
+const base =
+  "https://github.com/Zelto-ai/factory/releases/download/v1.0.0/Factory-Mac-arm64";
+const release = {
+  tag_name: "v1.0.0",
+  assets: [".dmg", ".dmg.sha256", ".xml"].map((ext) => ({
+    state: "uploaded",
+    size: 1,
+    browser_download_url: base + ext,
+  })),
+};
+assert.equal(macDownload(release), base + ".dmg");
+assert.equal(macDownload({ ...release, draft: true }), null);
+assert.equal(
+  macDownload({ ...release, assets: release.assets.slice(0, 2) }),
+  null,
+);
+assert.equal(macDownload({ ...release, tag_name: "v2.0.0" }), null);

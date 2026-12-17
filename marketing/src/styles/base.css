@@ -159,3 +159,17 @@ p {
     flex-basis: 100%;
   }
 }
+
+@media (max-width: 480px) {
+  .mast .site-btn[href$=".dmg"] {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .mast .wrap:has(a[href$=".dmg"]) {
+    gap: 6px;
+  }
+  .mast .wrap:has(a[href$=".dmg"]) img {
+    width: 104px;
+    object-fit: contain;
+  }
+}

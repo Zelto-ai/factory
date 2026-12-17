@@ -1,4 +1,5 @@
 ---
+import { macUrl, macLabel } from "../lib/download";
 import Layout from "../layouts/Layout.astro";
 import { faces } from "../../../ui/src/avatars";
 import "../styles/home.css";
@@ -171,13 +172,18 @@ const commands = "factory init --template content\nfactory serve";
       </h1>
       <p>{c.description}</p>
       <div class="buttons">
-        <a href="/download" class="site-btn">
-          {c.start} <span>→</span>
+        <a href={macUrl || "/download"} class="site-btn">
+          {macUrl ? macLabel(lang) : c.start} <span>→</span>
         </a>
         <a href="/templates" class="site-btn secondary">
           {c.examples}
         </a>
       </div>
+      {macUrl && (
+        <p>
+          <a href="/download">CLI · Linux · Self-hosting →</a>
+        </p>
+      )}
     </section>
     <section
       class="blueprint"

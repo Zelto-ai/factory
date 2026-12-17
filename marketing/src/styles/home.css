@@ -1,0 +1,491 @@
+.home {
+  padding-bottom: 38px;
+}
+.intro {
+  text-align: center;
+  padding: 76px 0 56px;
+}
+.eyeline,
+.clients small,
+.demo-top small {
+  font: 500 12px var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.eyeline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.eyeline i {
+  background: #82f4c8;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px #113540;
+}
+.intro h1 {
+  font-size: clamp(46px, 6.2vw, 84px);
+  font-weight: 620;
+  letter-spacing: -0.067em;
+  line-height: 1.06;
+  margin: 23px auto 17px;
+  text-wrap: balance;
+}
+.intro em {
+  font-style: normal;
+  color: #99caff;
+}
+.intro p {
+  font-size: clamp(17px, 1.5vw, 21px);
+  max-width: 610px;
+  margin: 0 auto 28px;
+  text-wrap: balance;
+  color: #b6cae4;
+  line-height: 1.5;
+}
+.buttons {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+.buttons .site-btn {
+  padding: 14px 23px;
+  font-size: 16px;
+}
+.buttons span {
+  font-size: 21px;
+  line-height: 1;
+}
+.site-btn.secondary {
+  background: #10243d;
+  border-color: #314967;
+  color: var(--text) !important;
+}
+.secondary:hover {
+  background: #193355;
+}
+.blueprint {
+  overflow: hidden;
+  background: #124888 url("/grid.svg") center;
+  border: 1px solid #4776ab;
+  border-radius: 18px;
+  box-shadow: 0 16px 46px #020a1540;
+}
+.demo-top,
+.demo-bottom,
+.demo-top > div,
+.clients div,
+.clients a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.demo-top,
+.demo-bottom {
+  justify-content: space-between;
+  background: #0b2444;
+  border-color: #588ac288;
+  padding: 16px 24px;
+}
+.demo-top {
+  border-bottom: 1px solid #5386be80;
+  font-weight: 580;
+}
+.demo-top svg {
+  color: var(--accent);
+}
+.demo-top small {
+  font-size: 11px;
+}
+.graph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 70px 4% 90px;
+  min-height: 288px;
+}
+.piece {
+  position: relative;
+  text-align: center;
+  flex-shrink: 0;
+}
+.piece strong {
+  font-size: 15px;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+.piece small {
+  font: 12px var(--mono);
+  color: #bcd9ff;
+}
+.channel {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  text-align: left;
+  background: #103867;
+  border: 1px solid #8ab9ef;
+  box-shadow: 0 5px 0 #092951;
+  padding: 15px;
+  column-gap: 8px;
+  border-radius: 12px;
+  width: 19%;
+}
+.hash {
+  color: #abd5ff;
+  font: 20px/1 var(--mono);
+}
+.hash svg {
+  display: block;
+  color: #ffdb8c;
+}
+.channel small {
+  grid-column: 1/-1;
+  border-top: 1px solid #3c6495;
+  padding-top: 12px;
+  margin-top: 11px;
+}
+.bot {
+  width: 92px;
+}
+.orb {
+  display: grid;
+  place-items: center;
+  background: #0b3050;
+  border-radius: 50%;
+  border: 1px solid #98c6fb;
+  box-shadow:
+    inset 0 0 0 5px #092646,
+    inset 0 0 0 6px #397584,
+    0 4px #092951;
+  width: 92px;
+  height: 92px;
+  color: #88f4ce;
+}
+.bot:nth-child(7) .orb {
+  color: #d4b4ff;
+}
+.bot strong,
+.bot small {
+  display: block;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  top: calc(100% + 12px);
+}
+.bot small {
+  top: calc(100% + 35px);
+}
+.wire {
+  flex: 1;
+  height: 2px;
+  background: #c6e3ff;
+  position: relative;
+  z-index: 1;
+}
+.wire:before,
+.wire:after {
+  position: absolute;
+  content: "";
+  background: #0a284c;
+  border: 2px solid #d3e9ff;
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  top: -4px;
+  left: -5px;
+}
+.wire:after {
+  left: auto;
+  right: -5px;
+}
+[data-step="1"] .gate,
+[data-step="2"] .piece:last-child {
+  border-color: #ffda87;
+  outline: 5px solid #ffda8726;
+}
+[data-step="1"] .gate small,
+[data-step="2"] .piece:last-child small {
+  color: #ffda87;
+}
+[data-step="1"] .wire:nth-child(-n + 4),
+[data-step="2"] .wire {
+  background: #78ffce;
+  height: 3px;
+}
+.demo-bottom {
+  background: #0b213d;
+  border-top: 1px solid #5386be80;
+  min-height: 92px;
+}
+.demo-bottom strong {
+  font-weight: 550;
+  font-size: 15px;
+}
+.demo-bottom p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #afc4df;
+}
+.demo-bottom button {
+  flex-shrink: 0;
+  font-size: 14px;
+  background: #89f3cd;
+  padding: 12px 18px;
+}
+.demo-bottom button:hover {
+  background: #baffec;
+}
+.clients {
+  text-align: center;
+  padding: 64px 0;
+}
+.clients small {
+  color: var(--muted);
+}
+.clients div {
+  justify-content: center;
+  gap: 24px 48px;
+  flex-wrap: wrap;
+  margin-top: 24px;
+}
+.clients a {
+  font-weight: 580;
+  font-size: 19px;
+  letter-spacing: -0.03em;
+}
+.clients img {
+  border-radius: 7px;
+}
+.sample-section,
+.cli {
+  border-top: 1px solid var(--line);
+  padding: 68px 0;
+}
+.home h2 {
+  font-size: clamp(32px, 4vw, 49px);
+  margin: 0;
+  line-height: 1.1;
+  letter-spacing: -0.055em;
+  font-weight: 600;
+}
+.sample-section p,
+.cli p {
+  color: var(--muted);
+  max-width: 610px;
+  font-size: 18px;
+}
+.examples,
+.cli {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(3, 1fr);
+}
+.examples {
+  margin-top: 34px;
+}
+.examples a,
+.terminal {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 28px;
+}
+.examples a:hover {
+  border-color: var(--accent);
+}
+.examples svg {
+  color: #86f8cf;
+}
+.examples a:nth-child(2) svg {
+  color: #c0acff;
+}
+.examples a:nth-child(3) svg {
+  color: #ffbd91;
+}
+.examples h3 {
+  font-size: 22px;
+  margin: 30px 0 14px;
+}
+.examples span,
+.cli a {
+  font-size: 15px;
+  color: var(--accent);
+}
+.cli {
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 6%;
+}
+.terminal {
+  position: relative;
+  min-width: 0;
+  background: #041122;
+}
+.terminal button {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  background: none;
+  color: var(--accent);
+  border: 0;
+  font-size: 13px;
+}
+.terminal pre {
+  white-space: pre-wrap;
+  color: #92ecc9;
+  line-height: 2;
+  font-size: 15px;
+}
+@media (max-width: 1000px) {
+  .graph {
+    padding-inline: 2%;
+  }
+  .channel {
+    width: 21%;
+    padding: 11px;
+    column-gap: 4px;
+  }
+  .piece strong {
+    font-size: 13px;
+  }
+  .bot,
+  .orb {
+    width: 72px;
+  }
+  .orb {
+    height: 72px;
+  }
+  .piece small {
+    font-size: 11px;
+  }
+  .clients div {
+    gap: 22px;
+  }
+}
+@media (max-width: 760px) {
+  .intro {
+    padding: 48px 0 36px;
+  }
+  .intro h1 {
+    font-size: clamp(40px, 9vw, 60px);
+  }
+  .intro p {
+    font-size: 16px;
+  }
+  .buttons .site-btn {
+    padding: 12px 13px;
+    font-size: 14px;
+  }
+  .demo-top,
+  .demo-bottom {
+    padding: 16px;
+    flex-wrap: wrap;
+  }
+  .demo-top small {
+    font-size: 9px;
+  }
+  .graph {
+    flex-direction: column;
+    padding: 24px 0;
+  }
+  .wire {
+    width: 2px;
+    height: 28px;
+    flex: none;
+  }
+  .wire:before,
+  .wire:after {
+    left: -4px;
+    top: -5px;
+  }
+  .wire:after {
+    top: auto;
+    bottom: -5px;
+  }
+  .channel,
+  .bot {
+    width: 80%;
+    max-width: 310px;
+  }
+  .channel {
+    grid-template-columns: auto 1fr auto;
+  }
+  .channel small {
+    grid-column: auto;
+    padding: 0;
+    border: 0;
+    margin: 0;
+  }
+  .bot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: #0d3055;
+    border: 1px solid #799dcd;
+    border-radius: 32px;
+    padding: 5px 14px 5px 5px;
+  }
+  .orb {
+    width: 42px;
+    height: 42px;
+    box-shadow: none;
+  }
+  .orb svg {
+    width: 25px;
+  }
+  .bot strong,
+  .bot small {
+    position: static;
+    transform: none;
+  }
+  .bot small {
+    margin-left: auto;
+  }
+  .demo-bottom button {
+    width: 100%;
+  }
+  .clients {
+    padding: 40px 0;
+  }
+  .clients a {
+    font-size: 16px;
+  }
+  .examples,
+  .cli {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .sample-section,
+  .cli {
+    padding: 40px 0;
+  }
+  .terminal {
+    padding: 20px;
+  }
+  .terminal pre {
+    font-size: 13px;
+  }
+  [data-step="1"] .wire:nth-child(-n + 4),
+  [data-step="2"] .wire {
+    height: 28px;
+  }
+}
+@media (max-width: 420px) {
+  .channel,
+  .bot {
+    width: 94%;
+  }
+  .demo-top small {
+    display: none;
+  }
+  .buttons {
+    gap: 7px;
+  }
+  .buttons .site-btn {
+    padding-inline: 10px;
+  }
+}

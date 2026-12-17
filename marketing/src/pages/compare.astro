@@ -1,0 +1,66 @@
+---
+import Layout from "../layouts/Layout.astro";
+import "../styles/resources.css";
+
+const options = [
+  {
+    name: "A single agent conversation",
+    when: "You want to explore a problem, refine the request as you go and review the result yourself.",
+    example:
+      "Ask a coding agent why an export failed and work through its explanation.",
+    tradeoff:
+      "For the next ticket, someone has to bring the right context back to the conversation.",
+  },
+  {
+    name: "A script on a schedule",
+    when: "You know the exact transformation and can verify it with a test or exit code.",
+    example: "Export yesterday’s ticket counts and write a CSV every morning.",
+    tradeoff:
+      "If someone needs to edit an intermediate result, you’ll need a place to store it and a way to resume the script.",
+  },
+  {
+    name: "A Factory workflow",
+    when: "The same work recurs, several people or agents contribute, and you need to trace what each one received.",
+    example:
+      "Route a report to a spec writer, let a reviewer edit the spec, then send the approved text to engineering.",
+    tradeoff:
+      "You maintain the workflow and provider permissions. For unattended schedules, you also keep a Factory server running.",
+  },
+];
+---
+
+<Layout
+  title="Factory, a script or a single AI agent?"
+  description="Compare the work involved in a one-off agent conversation, a scheduled script and a repeatable Factory workflow with human review."
+>
+  <main class="resources">
+    <div class="resources__kicker">Compare approaches</div>
+    <h1>When does a task need a workflow?</h1>
+    <p class="resources__lead">
+      Consider a team handling support tickets. The best tool depends on what
+      repeats and where a person needs to decide.
+    </p>
+    <div class="resources__grid">
+      {options.map((option) => (
+        <section class="resources__card">
+          <h2>{option.name}</h2>
+          <dl>
+            <dt>Choose it when</dt>
+            <dd>{option.when}</dd>
+            <dt>Example</dt>
+            <dd>{option.example}</dd>
+            <dt>Tradeoff</dt>
+            <dd>{option.tradeoff}</dd>
+          </dl>
+        </section>
+      ))}
+    </div>
+    <aside>
+      <strong>Start with one handoff</strong>
+      We recommend running the mock support project before connecting a model.
+      Edit one spec and check what engineering receives. If that review captures
+      a decision your team already makes, you’ve found a useful place to start.
+      <a href="/guides/support-handoff">Try the support walkthrough →</a>
+    </aside>
+  </main>
+</Layout>

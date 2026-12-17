@@ -1,0 +1,92 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import { integrations } from "../../lib/resources";
+import "../../styles/resources.css";
+
+export function getStaticPaths() {
+  return [undefined, ...integrations.map(({ id }) => id)].map((slug) => ({
+    params: { slug },
+  }));
+}
+
+const item = integrations.find(({ id }) => id === Astro.params.slug);
+const title = item
+  ? `Connect ${item.name} to Factory`
+  : "Factory integrations for coding agents";
+const description =
+  item?.description ??
+  "Connect T3 Code, Codex or Claude Code to Factory. Choose where tasks run and which tools can inspect your project.";
+---
+
+<Layout title={title} description={description}>
+  <main class:list={["resources", { "resources--article": item }]}>
+    {item ? (
+      <>
+        <a href="/integrations" class="resources__back">
+          ← All integrations
+        </a>
+        <img
+          src={`/assets/client-${item.icon}.png`}
+          alt=""
+          width="52"
+          height="52"
+        />
+        <h1>{title}</h1>
+        <p class="resources__lead">{description}</p>
+        <aside>
+          <strong>Before you start</strong>
+          {item.requires}
+        </aside>
+        <ol>
+          {item.steps.map((step) => (
+            <li>
+              <h2>{step.title}</h2>
+              <p>{step.text}</p>
+              {"command" in step &&
+                step.command && <pre tabindex="0"><code>{step.command}</code></pre>}
+            </li>
+          ))}
+        </ol>
+        <aside>
+          <strong>What to expect</strong>
+          {item.note}
+        </aside>
+        <div class="resources__links">
+          <a href={item.learn}>{item.learnLabel} →</a>
+          <a href="/docs/agents">MCP access and tools →</a>
+        </div>
+      </>
+    ) : (
+      <>
+        <div class="resources__kicker">Integrations</div>
+        <h1>Connect your coding agent</h1>
+        <p class="resources__lead">
+          Design a factory in Chat, inspect a project from your terminal, or run
+          a task in a T3 thread. Pick a connection to get started.
+        </p>
+        <div class="resources__grid">
+          {integrations.map((provider) => (
+            <a class="resources__card" href={`/integrations/${provider.id}`}>
+              <img
+                src={`/assets/client-${provider.icon}.png`}
+                alt=""
+                width="42"
+                height="42"
+              />
+              <h2>{provider.name}</h2>
+              <p>{provider.description}</p>
+              <span>Set up {provider.name} →</span>
+            </a>
+          ))}
+        </div>
+        <aside>
+          <strong>Which permissions do I need?</strong>
+          Chat helps you change a workflow. Canvas agents execute the work. An
+          MCP connection gives another client access to your project. We
+          configure each separately so you can choose which tools may act.
+          <a href="/docs/agents">Read the MCP guide →</a>
+        </aside>
+      </>
+    )}
+  </main>
+</Layout>

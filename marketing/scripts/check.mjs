@@ -1,0 +1,47 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+
+const read = (file) => readFileSync(file, "utf8");
+const site = new URL(process.env.SITE_URL || "https://factory.zelto.ai");
+const urls = [...read("dist/sitemap-0.xml").matchAll(/<loc>(.*?)<\/loc>/g)].map(
+  (m) => m[1],
+);
+assert(urls.length > 0);
+assert(
+  read("dist/robots.txt").includes(new URL("/sitemap-index.xml", site).href),
+);
+function resolve(url) {
+  const file = join("dist", url.pathname);
+  assert(existsSync(file), "Missing " + url);
+  return statSync(file).isDirectory() ? join(file, "index.html") : file;
+}
+for (const url of urls) {
+  assert.equal(new URL(url).origin, site.origin);
+  const html = read(resolve(new URL(url)));
+  assert(html.includes('rel="canonical" href="' + url + '"'), url);
+  assert.equal(html.match(/<h1[ >]/g)?.length, 1, url);
+  assert(html.includes('name="description" content="'), url);
+  for (const [, href] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    const target = new URL(href, url);
+    if (target.origin !== site.origin) continue;
+    const file = resolve(target);
+    assert(existsSync(file), url + " links to missing file " + href);
+    if (target.hash)
+      assert(
+        read(file).includes(
+          'id="' + decodeURIComponent(target.hash.slice(1)) + '"',
+        ),
+        url + " links to missing anchor " + href,
+      );
+  }
+}
+for (const slug of ["content", "research", "support"]) {
+  assert.equal(
+    read("dist/templates/" + slug + "/factory.yaml"),
+    read("../examples/" + slug + "/factory.yaml"),
+  );
+}
+console.log(
+  "Checked " + urls.length + " pages and three downloadable templates.",
+);

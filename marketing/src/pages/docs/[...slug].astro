@@ -1,0 +1,278 @@
+---
+import { readFileSync } from "node:fs";
+import { resolve, basename } from "node:path";
+import { Marked } from "marked";
+import Layout from "../../layouts/Layout.astro";
+import "../../styles/docs.css";
+
+export function getStaticPaths() {
+  const groups = [
+    {
+      name: "Get started",
+      pages: [
+        [
+          "install",
+          "Install Factory",
+          "Install the Factory binary, create a project and start your first local server.",
+        ],
+        [
+          "using-factory",
+          "Workspace and canvas",
+          "Draw connections, group metrics, share reviews and trace a task from support to engineering.",
+        ],
+        [
+          "accounts",
+          "Accounts and roles",
+          "Invite teammates, manage workspace access and choose who can edit workflows.",
+        ],
+        [
+          "updates",
+          "Updates",
+          "Keep your Factory installation up to date and recover a previous version.",
+        ],
+      ],
+    },
+    {
+      name: "Build a workflow",
+      pages: [
+        [
+          "chat-providers",
+          "Factory Chat",
+          "Connect a model to Factory Chat and preview changes to your workflow.",
+        ],
+        [
+          "local-agents",
+          "Agent providers",
+          "Configure a model on the worker machine and authorize a canvas agent to run it.",
+        ],
+        [
+          "t3",
+          "T3 Code",
+          "Connect a T3 Code server, pick a repository and run a thread for each task.",
+          "integrations/t3/README.md",
+        ],
+        [
+          "channels",
+          "Channels and reviews",
+          "Claim tasks, edit drafts, approve a handoff and manage subscriptions.",
+        ],
+        [
+          "triggers",
+          "Schedules and webhooks",
+          "Start an agent or send work to a channel with a schedule, signed webhook or Slack event.",
+        ],
+        [
+          "board-sync",
+          "Vercel Board sync",
+          "Connect Linear, Slack, Jira or GitHub and route incoming work through Factory.",
+        ],
+        [
+          "canvas-comments",
+          "Canvas comments",
+          "Pin feedback to a workflow and send the relevant context to Factory Chat.",
+        ],
+      ],
+    },
+    {
+      name: "Developer reference",
+      pages: [
+        [
+          "agents",
+          "MCP tools",
+          "Connect your coding agent to Factory, validate a definition and operate workflows over MCP.",
+        ],
+        [
+          "sdk",
+          "TypeScript SDK",
+          "Send typed commands to a Factory server and follow task results from TypeScript.",
+          "sdk/README.md",
+        ],
+        [
+          "runtime",
+          "CLI and HTTP API",
+          "Diagnose a workspace, run local workers and connect to the control API.",
+        ],
+        [
+          "spec",
+          "Definition format",
+          "Define workspaces, channels, agents, triggers and canvas layouts in factory.yaml.",
+          "SPEC.md",
+        ],
+      ],
+    },
+  ];
+  const pages = groups.flatMap(({ name, pages }) =>
+    pages.map(([slug, label, description, file]) => ({
+      slug,
+      label,
+      description,
+      group: name,
+      file: file ?? "docs/" + slug + ".md",
+    })),
+  );
+  const index = {
+    slug: undefined,
+    label: "Documentation",
+    description:
+      "Learn how to install Factory, connect your first agent and review a task before it moves to the next agent.",
+    group: "Factory",
+    file: "",
+  };
+  return [index, ...pages].map((page) => ({
+    params: { slug: page.slug },
+    props: { page, pages, groups },
+  }));
+}
+
+const { page, pages, groups } = Astro.props;
+const repo = "https://github.com/Zelto-ai/factory/blob/main/";
+const repoRoot =
+  basename(process.cwd()) === "marketing" ? resolve("..") : process.cwd();
+const source = page.file
+  ? readFileSync(resolve(repoRoot, page.file), "utf8")
+  : "";
+const title = source.match(/^# (.+)/)?.[1] ?? page.label;
+const next = pages[pages.findIndex((p) => p.slug === page.slug) + 1];
+const headings: { id: string; label: string }[] = [];
+const ids = new Set<string>();
+const markdown = new Marked({
+  renderer: {
+    html() {
+      return "";
+    },
+    image({ text }) {
+      return this.parser.parseInline([{ type: "text", raw: text, text }]);
+    },
+    heading({ depth, tokens, text }) {
+      const label = text.replace(/[`*_]/g, "");
+      const base = label
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N} -]/gu, "")
+        .replace(/ /g, "-");
+      let id = base;
+      for (let i = 1; ids.has(id); i++) id = base + "-" + i;
+      ids.add(id);
+      if (depth === 2) headings.push({ id, label });
+      return (
+        "<h" +
+        depth +
+        ' id="' +
+        id +
+        '">' +
+        this.parser.parseInline(tokens) +
+        "</h" +
+        depth +
+        ">"
+      );
+    },
+  },
+  walkTokens(token) {
+    if (token.type !== "link" || token.href.startsWith("#")) return;
+    const url = new URL(token.href, repo + page.file);
+    if (!["https:", "http:"].includes(url.protocol))
+      throw new Error("Unsupported documentation link in " + page.file);
+    const linked = pages.find((p) => url.href.split("#")[0] === repo + p.file);
+    token.href = linked ? "/docs/" + linked.slug + url.hash : url.href;
+  },
+});
+const article = markdown.parse(source.replace(/^# .+\n/, ""), { async: false });
+---
+
+<Layout title={title} description={page.description}>
+  <div class="docs-wrap">
+    <aside class="docs-index">
+      <details open>
+        <summary>Documentation</summary>
+        <nav aria-label="Documentation">
+          <a href="/docs" aria-current={!page.slug ? "page" : undefined}>
+            Overview
+          </a>
+          {groups.map((group) => (
+            <section>
+              <h2>{group.name}</h2>
+              {group.pages.map(([slug, label]) => (
+                <a
+                  href={"/docs/" + slug}
+                  aria-current={page.slug === slug ? "page" : undefined}
+                >
+                  {label}
+                </a>
+              ))}
+            </section>
+          ))}
+        </nav>
+      </details>
+    </aside>
+    <article class="docs-guide">
+      <div class="docs-crumb">
+        <a href="/docs">Docs</a> / {page.group}
+      </div>
+      <h1>{title}</h1>
+      {page.slug ? (
+        <div class="docs-prose" set:html={article} />
+      ) : (
+        <>
+          <p class="docs-intro">
+            Start with a workflow you can run offline. Then connect a model,
+            invite your team or give your coding agent the tools to build a
+            factory.
+          </p>
+          <div class="docs-first">
+            <h2>Run your first workflow</h2>
+            <p>
+              Turn a topic into a video script with two agents and two reviews.
+              The starter uses templates and needs no API keys.
+            </p>
+            <a href="/docs/install">
+              Install Factory <span aria-hidden="true">→</span>
+            </a>
+            <a href="/docs/using-factory#try-the-support-example">
+              Try a support workflow <span aria-hidden="true">→</span>
+            </a>
+          </div>
+          {groups.map((group) => (
+            <section class="docs-list">
+              <h2>{group.name}</h2>
+              {group.pages.map(([slug, label, description]) => (
+                <a href={"/docs/" + slug}>
+                  <strong>{label}</strong>
+                  <span>{description}</span>
+                </a>
+              ))}
+            </section>
+          ))}
+        </>
+      )}
+      {page.slug && (
+        <div class="docs-end">
+          {page.slug !== "using-factory" && (
+            <a href={repo + page.file}>View source on GitHub ↗</a>
+          )}
+          {next && <a href={"/docs/" + next.slug}>Next · {next.label} →</a>}
+        </div>
+      )}
+    </article>
+    {headings.length > 0 && (
+      <aside class="docs-outline">
+        <nav aria-label="On this page">
+          <h2>On this page</h2>
+          {headings.map(({ id, label }) => (
+            <a href={"#" + id}>{label}</a>
+          ))}
+        </nav>
+      </aside>
+    )}
+  </div>
+</Layout>
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>(
+    ".docs-index details",
+  );
+  const mobile = window.matchMedia("(max-width: 760px)");
+  if (menu) {
+    menu.open = !mobile.matches;
+    mobile.addEventListener("change", () => {
+      menu.open = !mobile.matches;
+    });
+  }
+</script>

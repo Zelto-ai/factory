@@ -1,0 +1,127 @@
+---
+import Layout from "../layouts/Layout.astro";
+const version = "v0.1.0-preview.2";
+const releases = "https://github.com/Zelto-ai/factory/releases";
+const builds = [
+  ["macOS", "Apple Silicon", "aarch64-apple-darwin"],
+  ["Linux", "x86-64 · glibc", "x86_64-unknown-linux-gnu"],
+];
+---
+
+<Layout
+  title="Download Factory for macOS and Linux"
+  description="Install the open-source Factory CLI and visual editor. Run your first content workflow offline with two local template agents."
+>
+  <main class="wrap">
+    <small>FACTORY / {version}</small>
+    <h1>Run Factory locally.</h1>
+    <p>
+      One archive includes the visual editor, CLI, workers and MCP server. You
+      can try the starter without a model account.
+    </p>
+    <div class="platforms">
+      {builds.map(([os, cpu, target]) => {
+        const url =
+          releases +
+          "/download/" +
+          version +
+          "/factory-" +
+          version +
+          "-" +
+          target +
+          ".tar.gz";
+        return (
+          <section>
+            <h2>{os}</h2>
+            <p>{cpu}</p>
+            <a class="site-btn" href={url}>
+              Download .tar.gz ↓
+            </a>
+            <a href={url + ".sha256"}>SHA-256 checksum</a>
+          </section>
+        );
+      })}
+    </div>
+    <p>
+      These preview builds are command-line tools. The Mac binary has not been
+      notarized by Apple.{" "}
+      <a href="/docs/install">Verify and install the binary →</a>
+    </p>
+    <p>
+      <a href={releases}>All releases ↗</a> ·{" "}
+      <a href="/docs/install#build-from-github-on-macos-or-linux">
+        Build from source
+      </a>
+    </p>
+    <h2>Start your first factory</h2>
+    <p>
+      After adding <code>factory</code> to your PATH, run these commands in a
+      terminal.
+    </p>
+    <pre><code>{'mkdir my-factory && cd my-factory\nfactory init --template content\nfactory serve'}</code></pre>
+    <p>
+      Open the local address printed in the terminal and create your owner
+      account. Then{" "}
+      <a href="/templates/content">walk through the content template →</a>
+    </p>
+  </main>
+</Layout>
+<style>
+  main.wrap {
+    max-width: 840px;
+    padding: 75px 0;
+  }
+  small {
+    font: 13px var(--mono);
+    color: var(--accent);
+  }
+  h1 {
+    font-size: clamp(40px, 6vw, 70px);
+    line-height: 1.05;
+    margin: 20px 0;
+  }
+  p {
+    color: var(--muted);
+    font-size: 17px;
+    max-width: 680px;
+  }
+  a {
+    color: var(--accent);
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  .platforms {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+    gap: 20px;
+    margin: 36px 0;
+  }
+  section,
+  pre {
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    padding: 26px;
+  }
+  section h2 {
+    margin: 0;
+  }
+  section a {
+    font-size: 14px;
+  }
+  section .site-btn {
+    display: flex;
+    margin: 24px 0 14px;
+    text-decoration: none;
+  }
+  main > h2 {
+    margin-top: 52px;
+    font-size: 32px;
+  }
+  pre {
+    overflow: auto;
+    line-height: 1.8;
+    color: #8df6d6;
+  }
+</style>

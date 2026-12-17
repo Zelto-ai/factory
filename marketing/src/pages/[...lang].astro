@@ -1,0 +1,368 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { faces } from "../../../ui/src/avatars";
+import "../styles/home.css";
+
+export function getStaticPaths() {
+  return [undefined, "es", "pt-br"].map((lang) => ({ params: { lang } }));
+}
+const lang = Astro.params.lang || "en";
+const copy = {
+  en: {
+    title: "Factory — Open-source AI agent workflows",
+    tag: "Open source · Runs locally",
+    headline: "Build your team of",
+    em: "AI agents.",
+    description:
+      "Connect agents on a canvas, give them work, and decide where a human steps in. Run it all on your machine.",
+    start: "Get started",
+    examples: "Explore templates",
+    demo: "Content factory",
+    sample: "Interactive demo",
+    nodes: [
+      "Topics",
+      "Researcher",
+      "Brief review",
+      "Scriptwriter",
+      "Ready to record",
+    ],
+    labels: ["1 task", "Waiting", "Human review", "Waiting", "0 scripts"],
+    actions: ["Run demo", "Approve brief", "Run again"],
+    states: [
+      "A new topic is waiting in the queue.",
+      "Brief ready. Review the outline before it goes to the writer.",
+      "Script ready for review. Nothing was published.",
+    ],
+    topic: "How we plan a launch in 15 minutes",
+    brief: "Collect questions first. Use the meeting to make decisions.",
+    script:
+      "What would you do with 45 minutes back? Start your next launch with one shared list of questions.",
+    providers: "Bring your own tools",
+    work: "Start with a working factory.",
+    desc: "Open a template to inspect the agents, see their instructions, and download the workflow.",
+    cards: [
+      "Write a video script",
+      "Triage a support ticket",
+      "Review a research report",
+    ],
+    docs: "Read the docs",
+    dev: "Build from your terminal.",
+    detail:
+      "Use the CLI to start a project. Keep the workflow in Git, or let a coding agent make changes through MCP.",
+    done: "Complete",
+    review: "Needs review",
+    ready: "1 script",
+    copy: "Copy",
+    copied: "Copied",
+    source: "View template",
+  },
+  es: {
+    title: "Factory — Flujos de trabajo con agentes de IA",
+    tag: "Código abierto · Ejecución local",
+    headline: "Crea tu equipo de",
+    em: "agentes de IA.",
+    description:
+      "Conecta agentes en un lienzo, asígnales tareas y decide cuándo interviene una persona. Todo se ejecuta en tu equipo.",
+    start: "Empezar",
+    examples: "Ver plantillas",
+    demo: "Fábrica de contenido",
+    sample: "Demo interactiva",
+    nodes: ["Temas", "Investigador", "Revisión", "Guionista", "Para grabar"],
+    labels: [
+      "1 tarea",
+      "En espera",
+      "Revisión humana",
+      "En espera",
+      "0 guiones",
+    ],
+    actions: ["Probar demo", "Aprobar resumen", "Repetir"],
+    states: [
+      "Hay un tema en espera.",
+      "Revisa el resumen antes de enviarlo al guionista.",
+      "El guion está listo para revisar. No se publicó nada.",
+    ],
+    topic: "Cómo planificar un lanzamiento en 15 minutos",
+    brief: "Reúne las preguntas antes. Usa la reunión para tomar decisiones.",
+    script:
+      "¿Qué harías con 45 minutos extra? Empieza tu próximo lanzamiento con una lista de preguntas compartida.",
+    providers: "Usa tus propias herramientas",
+    work: "Empieza con una plantilla.",
+    desc: "Explora los agentes, lee sus instrucciones y descarga el flujo de trabajo.",
+    cards: [
+      "Escribir un guion",
+      "Clasificar un ticket",
+      "Revisar una investigación",
+    ],
+    docs: "Documentación",
+    dev: "Desde la terminal.",
+    detail:
+      "Inicia un proyecto con la CLI. Guarda el flujo en Git o deja que un agente lo edite a través de MCP.",
+    done: "Listo",
+    review: "Por revisar",
+    ready: "1 guion",
+    copy: "Copiar",
+    copied: "Copiado",
+    source: "Ver plantilla",
+  },
+  "pt-br": {
+    title: "Factory — Fluxos de trabalho com agentes de IA",
+    tag: "Código aberto · Execução local",
+    headline: "Monte sua equipe de",
+    em: "agentes de IA.",
+    description:
+      "Conecte agentes em uma tela, atribua tarefas e decida quando uma pessoa deve intervir. Tudo roda no seu computador.",
+    start: "Começar",
+    examples: "Ver modelos",
+    demo: "Fábrica de conteúdo",
+    sample: "Demo interativa",
+    nodes: ["Temas", "Pesquisador", "Revisão", "Roteirista", "Para gravar"],
+    labels: [
+      "1 tarefa",
+      "Aguardando",
+      "Revisão humana",
+      "Aguardando",
+      "0 roteiros",
+    ],
+    actions: ["Iniciar demo", "Aprovar resumo", "Repetir"],
+    states: [
+      "Um tema aguarda na fila.",
+      "Revise o resumo antes de enviá-lo ao roteirista.",
+      "Roteiro pronto para revisão. Nada foi publicado.",
+    ],
+    topic: "Como planejar um lançamento em 15 minutos",
+    brief: "Reúna as perguntas antes. Use a reunião para tomar decisões.",
+    script:
+      "O que você faria com 45 minutos a mais? Comece o próximo lançamento com uma lista compartilhada de perguntas.",
+    providers: "Use suas ferramentas",
+    work: "Comece com um modelo.",
+    desc: "Conheça os agentes, leia as instruções e baixe o fluxo de trabalho.",
+    cards: ["Escrever um roteiro", "Triar um chamado", "Revisar uma pesquisa"],
+    docs: "Documentação",
+    dev: "Comece pelo terminal.",
+    detail:
+      "Inicie um projeto com a CLI. Salve o fluxo no Git ou deixe um agente editá-lo via MCP.",
+    done: "Pronto",
+    review: "Revisar",
+    ready: "1 roteiro",
+    copy: "Copiar",
+    copied: "Copiado",
+    source: "Ver modelo",
+  },
+};
+const c = copy[lang as keyof typeof copy];
+const eyes =
+  "M7.3 12a1.5 1.5 0 0 1 3 0v3a1.5 1.5 0 0 1 -3 0ZM14.3 12a1.5 1.5 0 0 1 3 0v3a1.5 1.5 0 0 1 -3 0Z";
+const commands = "factory init --template content\nfactory serve";
+---
+
+<Layout
+  title={c.title}
+  description={c.description}
+  lang={lang === "pt-br" ? "pt-BR" : lang}
+>
+  <main class="home wrap">
+    <section class="intro">
+      <a href="https://github.com/Zelto-ai/factory" class="eyeline">
+        <i></i>
+        {c.tag}
+      </a>
+      <h1>
+        {c.headline} <em>{c.em}</em>
+      </h1>
+      <p>{c.description}</p>
+      <div class="buttons">
+        <a href="/download" class="site-btn">
+          {c.start} <span>→</span>
+        </a>
+        <a href="/templates" class="site-btn secondary">
+          {c.examples}
+        </a>
+      </div>
+    </section>
+    <section
+      class="blueprint"
+      data-copy={JSON.stringify(c)}
+      aria-label={c.sample}
+    >
+      <div class="demo-top">
+        <div>
+          <svg
+            width="21"
+            height="21"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <rect x="2" y="2" width="8" height="8" rx="2" />
+            <path d="M6 10v4q0 4 4 4h4" />
+            <rect x="14" y="14" width="8" height="8" rx="2" />
+          </svg>
+          {c.demo}
+        </div>
+        <small>{c.sample}</small>
+      </div>
+      <div class="graph">
+        {c.nodes.map((name, i) => (
+          <>
+            {i > 0 && <div class="wire"></div>}
+            <div
+              class:list={[
+                "piece",
+                i % 2 ? "bot" : "channel",
+                i === 2 && "gate",
+              ]}
+            >
+              {i % 2 ? (
+                <div class="orb">
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="46"
+                    height="46"
+                    fill="currentColor"
+                  >
+                    <path
+                      fill-rule="evenodd"
+                      d={(i === 1 ? faces.gable : faces.scout) + eyes}
+                    />
+                  </svg>
+                </div>
+              ) : (
+                <span class="hash">
+                  {i === 2 ? (
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="19"
+                      height="19"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path d="M12 2 3 6v6c0 5 6 9 9 10 3-1 9-5 9-10V6Z" />
+                      <path d="m8 12 3 3 5-6" />
+                    </svg>
+                  ) : (
+                    "#"
+                  )}
+                </span>
+              )}
+              <strong>{name}</strong>
+              <small>{c.labels[i]}</small>
+            </div>
+          </>
+        ))}
+      </div>
+      <div class="demo-bottom">
+        <div aria-live="polite">
+          <strong>{c.topic}</strong>
+          <p>{c.states[0]}</p>
+        </div>
+        <button class="site-btn" id="play">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M3 1v14l12-7z" />
+          </svg>
+          <span>{c.actions[0]}</span>
+        </button>
+      </div>
+    </section>
+    <section class="clients">
+      <small>{c.providers}</small>
+      <div>
+        {[
+          ["codex", "Codex"],
+          ["claude", "Claude Code"],
+          ["t3", "T3 Code"],
+          ["cursor", "Cursor"],
+          ["ollama", "Ollama"],
+        ].map(([icon, name]) => (
+          <a
+            href={
+              "/" +
+              (["cursor", "ollama"].includes(icon)
+                ? "docs/chat-providers"
+                : "integrations/" + name.toLowerCase().replace(" ", "-"))
+            }
+          >
+            <img
+              src={"/assets/client-" + icon + ".png"}
+              width="30"
+              height="30"
+              alt=""
+            />
+            {name}
+          </a>
+        ))}
+      </div>
+    </section>
+    <section class="sample-section">
+      <h2>{c.work}</h2>
+      <p>{c.desc}</p>
+      <div class="examples">
+        {["content", "support", "research"].map((slug, i) => (
+          <a href={"/templates/" + slug}>
+            <svg viewBox="0 0 24 24" width="39" height="39" fill="currentColor">
+              <path
+                fill-rule="evenodd"
+                d={[faces.gable, faces.scout, faces.ridge][i] + eyes}
+              />
+            </svg>
+            <h3>{c.cards[i]}</h3>
+            <span>{c.source} →</span>
+          </a>
+        ))}
+      </div>
+    </section>
+    <section class="cli">
+      <div>
+        <h2>{c.dev}</h2>
+        <p>{c.detail}</p>
+        <a href="/docs/agents">{c.docs} →</a>
+      </div>
+      <div class="terminal">
+        <button data-success={c.copied}>{c.copy}</button>
+        <pre><code>{commands}</code></pre>
+      </div>
+    </section>
+  </main>
+</Layout>
+<script>
+  const demo = document.querySelector<HTMLElement>(".blueprint")!;
+  const c = JSON.parse(demo.dataset.copy!);
+  let step = 0;
+  demo.querySelector("#play")!.addEventListener("click", () => {
+    step = (step + 1) % 3;
+    demo.dataset.step = String(step);
+    demo.querySelector("#play span")!.textContent = c.actions[step];
+    demo.querySelector(".demo-bottom strong")!.textContent = [
+      c.topic,
+      c.brief,
+      c.script,
+    ][step];
+    demo.querySelector(".demo-bottom p")!.textContent = c.states[step];
+    demo.querySelectorAll(".piece small").forEach((el, i) => {
+      el.textContent =
+        i < step * 2
+          ? c.done
+          : i === step * 2 && step
+            ? step === 1
+              ? c.review
+              : c.ready
+            : c.labels[i];
+    });
+  });
+  const button = document.querySelector<HTMLButtonElement>(".terminal button")!;
+  button.onclick = async () => {
+    const label = button.textContent;
+    try {
+      await navigator.clipboard.writeText(
+        document.querySelector(".terminal code")!.textContent!,
+      );
+      button.textContent = button.dataset.success!;
+    } catch {
+      window
+        .getSelection()
+        ?.selectAllChildren(document.querySelector(".terminal code")!);
+    }
+    setTimeout(() => (button.textContent = label), 1400);
+  };
+</script>

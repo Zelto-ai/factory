@@ -1,0 +1,153 @@
+---
+import Layout from "../../../layouts/Layout.astro";
+import { templates } from "../../../lib/templates";
+import "../../../styles/templates.css";
+
+export const getStaticPaths = () =>
+  templates.map((template) => ({
+    params: { slug: template.slug },
+    props: { template },
+  }));
+
+interface Props {
+  template: (typeof templates)[number];
+}
+const { template: t } = Astro.props;
+const selected = t.nodes.find((n) => n.factory)?.key;
+---
+
+<Layout title={`${t.title} · Workflow template`} description={t.description}>
+  <main class="tpl">
+    <header>
+      <a class="tpl-back" href="/templates">
+        ← All templates
+      </a>
+      <h1>{t.title}</h1>
+      <p>{t.description}</p>
+      <a
+        class="tpl-download"
+        href={`/templates/${t.slug}/factory.yaml`}
+        download="factory.yaml"
+      >
+        <svg
+          width="17"
+          height="17"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          viewBox="0 0 20 20"
+          aria-hidden="true"
+        >
+          <path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4" />
+        </svg>
+        Download factory.yaml
+      </a>
+    </header>
+    <section class="tpl-preview" aria-label="Interactive workflow">
+      <div class="tpl-bar">
+        <strong>{t.workspace.name} workspace</strong>
+        <span>Choose a step to inspect it</span>
+      </div>
+      <div class="tpl-art">
+        <div class="tpl-map" style={`--cols:${t.columns};--rows:${t.rows}`}>
+          <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+            <g>
+              {t.edges.map((d) => (
+                <path
+                  d={d}
+                  stroke="#a9caff"
+                  fill="none"
+                  stroke-width="2"
+                  vector-effect="non-scaling-stroke"
+                />
+              ))}
+            </g>
+          </svg>
+          {t.nodes.map((n) => (
+            <button
+              type="button"
+              style={`--x:${n.x * 100}%;--y:${n.y * 100}%`}
+              aria-controls={n.key}
+              aria-pressed={n.key === selected ? "true" : "false"}
+            >
+              <span
+                class:list={[
+                  "tpl-kind",
+                  { agent: n.factory, review: n.kind === "Review channel" },
+                ]}
+              >
+                {n.kind}
+              </span>
+              <strong>{n.name}</strong>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div class="tpl-panels" aria-live="polite">
+        {t.nodes.map((n) => (
+          <article id={n.key}>
+            <div>
+              <span class="tpl-label">
+                {n.factory ? n.factory + " · Instructions" : n.kind}
+              </span>
+              <h2>{n.name}</h2>
+              <p class:list={{ "tpl-instructions": n.factory }}>{n.body}</p>
+            </div>
+            <dl>
+              <dt>Receives from</dt>
+              <dd>
+                {n.inputs.join(", ") ||
+                  (n.factory ? "Direct task" : "New submission")}
+              </dd>
+              <dt>Sends to</dt>
+              <dd>{n.outputs.join(", ") || "End of workflow"}</dd>
+            </dl>
+          </article>
+        ))}
+      </div>
+    </section>
+    <section class="tpl-run">
+      <div>
+        <h2>Run locally</h2>
+        <p>
+          <a href="/download">Install Factory</a> and save the downloaded{" "}
+          <code>factory.yaml</code> in an empty folder. Open a terminal there
+          and run these commands.
+        </p>
+        <pre><code>{`factory validate &&\nfactory plan -w ${t.workspace.id} &&\nfactory serve`}</code></pre>
+        <p>
+          Open the printed local URL and create your account. All agents use
+          mock templates. Schedules and webhooks start off.
+        </p>
+      </div>
+      <div>
+        <h2>Try a handoff</h2>
+        <p>{t.start} Try this input.</p>
+        <blockquote>{t.sample}</blockquote>
+        <p>
+          In <strong>Channels → Available</strong>, pick up a review. Open it in{" "}
+          <strong>Assigned to me</strong>. {t.result}
+        </p>
+      </div>
+    </section>
+    <a class="tpl-back" href="/templates">
+      ← Explore the other templates
+    </a>
+  </main>
+</Layout>
+<script>
+  const controls =
+    document.querySelectorAll<HTMLButtonElement>(".tpl-map button");
+  function inspect(selected: HTMLButtonElement) {
+    for (const control of controls) {
+      const active = control === selected;
+      control.setAttribute("aria-pressed", String(active));
+      document.getElementById(control.getAttribute("aria-controls")!)!.hidden =
+        !active;
+    }
+  }
+  for (const control of controls) {
+    if (control.getAttribute("aria-pressed") === "true") inspect(control);
+    control.addEventListener("click", () => inspect(control));
+  }
+</script>

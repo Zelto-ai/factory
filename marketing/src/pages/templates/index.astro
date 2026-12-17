@@ -1,0 +1,88 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import { templates } from "../../lib/templates";
+import "../../styles/templates.css";
+import { faces } from "../../../../ui/src/avatars";
+
+const eyes =
+  "M7.3 12a1.5 1.5 0 0 1 3 0v3a1.5 1.5 0 0 1-3 0ZM13.8 12a1.5 1.5 0 0 1 3 0v3a1.5 1.5 0 0 1-3 0Z";
+---
+
+<Layout
+  title="AI agent workflow templates"
+  description="Explore and download open-source Factory workflows for video scripts, support tickets and research. Inspect every agent and try a handoff offline."
+>
+  <main class="tpl">
+    <header>
+      <span class="tpl-label">Template library</span>
+      <h1>Start with a working factory</h1>
+      <p>
+        Inspect the instructions, follow the handoffs and download the whole
+        workflow. Every template runs locally with mock agents and no API keys.
+      </p>
+    </header>
+    <div class="tpl-gallery">
+      {templates.map((t) => (
+        <a class="tpl-card" href={`/templates/${t.slug}`}>
+          <div class="tpl-art" aria-hidden="true">
+            <svg viewBox="0 0 300 120">
+              <g transform="translate(0 5) scale(300 110)">
+                {t.edges.map((d) => (
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="#a8cbff"
+                    vector-effect="non-scaling-stroke"
+                  />
+                ))}
+              </g>
+              {t.nodes.map((n) => (
+                <g transform={`translate(${300 * n.x} ${5 + 110 * n.y})`}>
+                  {n.factory ? (
+                    <>
+                      <circle r="17" fill="#103455" stroke="#86f8cf" />
+                      <path
+                        transform="translate(-11 -11) scale(.92)"
+                        fill="#86f8cf"
+                        fill-rule="evenodd"
+                        d={(n.x > 0.5 ? faces.scout : faces.gable) + eyes}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <rect
+                        x="-21"
+                        y="-15"
+                        width="42"
+                        height="30"
+                        fill="#0e3059"
+                        stroke="#99c1fb"
+                        rx="5"
+                      />
+                      <path
+                        d="M-14 -5H12M-14 1H5M-14 7H9"
+                        stroke="#99c1fb"
+                        stroke-width="2"
+                      />
+                      {n.kind === "Review channel" && (
+                        <circle cx="17" cy="-12" r="4" fill="#ffda82" />
+                      )}
+                    </>
+                  )}
+                </g>
+              ))}
+            </svg>
+          </div>
+          <div class="tpl-info">
+            <span class="tpl-label">{t.category}</span>
+            <h2>{t.title}</h2>
+            <p>{t.description}</p>
+            <span class="tpl-link">
+              Explore template <span aria-hidden="true">→</span>
+            </span>
+          </div>
+        </a>
+      ))}
+    </div>
+  </main>
+</Layout>

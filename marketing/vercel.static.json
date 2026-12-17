@@ -1,0 +1,18 @@
+{
+  "framework": null,
+  "buildCommand": null,
+  "installCommand": null,
+  "outputDirectory": ".",
+  "trailingSlash": false,
+  "cleanUrls": true,
+  "headers": [
+    {"source": "/templates/:slug/factory.yaml", "headers":[
+      {"key":"Content-Disposition","value":"attachment; filename=\"factory.yaml\""},
+      {"key":"Content-Type","value":"application/yaml; charset=utf-8"}
+    ]},
+    {"source": "/(.*)", "headers":[
+      {"key":"X-Content-Type-Options","value":"nosniff"},
+      {"key":"Referrer-Policy","value":"strict-origin-when-cross-origin"}
+    ]}
+  ]
+}

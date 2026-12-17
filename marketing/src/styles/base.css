@@ -1,0 +1,161 @@
+:root {
+  color-scheme: dark;
+  --text: #f4f8ff;
+  --muted: #a5bad4;
+  --line: #253d59;
+  --panel: #0e223c;
+  --accent: #9accff;
+  --bg: #07172b;
+  --mono: "IBM Plex Mono", monospace;
+  font-family: "Inter Variable", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button,
+input {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+  color: inherit;
+}
+code,
+pre {
+  font-family: var(--mono);
+}
+:focus-visible {
+  outline: 3px solid #ffd378;
+  outline-offset: 4px;
+}
+img {
+  max-width: 100%;
+}
+h1,
+h2,
+h3 {
+  letter-spacing: -0.035em;
+}
+p {
+  line-height: 1.6;
+}
+.wrap {
+  width: min(1160px, 92%);
+  margin: auto;
+}
+.mast {
+  border-bottom: 1px solid var(--line);
+  position: relative;
+  z-index: 10;
+  background: var(--bg);
+}
+.mast .wrap,
+.mast nav,
+.git,
+.site-foot .wrap,
+.site-btn {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.mast .wrap {
+  height: 74px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.mast img {
+  display: block;
+}
+.mast nav {
+  margin-left: 32px;
+  gap: 30px;
+}
+.mast nav a,
+.git,
+.site-foot {
+  color: #b9cbe1;
+}
+.mast a:hover,
+.mast [aria-current],
+.site-foot a:hover {
+  color: white;
+}
+.git {
+  margin-left: auto;
+  gap: 8px;
+}
+.git img {
+  filter: brightness(0) invert(1);
+}
+.site-btn {
+  display: inline-flex;
+  background: #cde6ff;
+  color: #092040 !important;
+  justify-content: center;
+  border-radius: 8px;
+  font-weight: 600;
+  padding: 10px 16px;
+  gap: 10px;
+  border: 1px solid transparent;
+}
+.site-btn:hover {
+  background: #eaf6ff;
+}
+.site-foot {
+  border-top: 1px solid var(--line);
+  padding: 38px 0;
+  font-size: 14px;
+}
+.site-foot .wrap {
+  flex-wrap: wrap;
+}
+.site-foot span {
+  flex: 1;
+}
+.menu {
+  display: none;
+}
+@media (max-width: 810px) {
+  .mast .wrap {
+    height: 62px;
+    gap: 14px;
+  }
+  .mast .site-btn {
+    margin-left: auto;
+  }
+  .mast nav,
+  .git {
+    display: none;
+  }
+  .mast nav.open {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    inset: 100% 0 auto;
+    margin: 0;
+    background: var(--panel);
+    padding: 25px;
+  }
+  .menu {
+    display: block;
+    background: none;
+    border: 0;
+    font-size: 21px;
+  }
+  .site-foot .wrap {
+    gap: 16px;
+  }
+  .site-foot span {
+    flex-basis: 100%;
+  }
+}

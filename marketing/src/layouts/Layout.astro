@@ -1,0 +1,133 @@
+---
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource/ibm-plex-mono/latin-500.css";
+import "../styles/base.css";
+const { title, description, lang = "en" } = Astro.props;
+const path = Astro.url.pathname.replace(/\/$/, "") || "/";
+const canonical = new URL(path, Astro.site);
+const full = title.includes("Factory") ? title : title + " · Factory";
+const home = ["/", "/es", "/pt-br"].includes(path);
+const nav = [
+  ["/templates", "Templates"],
+  ["/integrations", "Integrations"],
+  ["/guides", "Guides"],
+  ["/docs", "Docs"],
+];
+const project = "https://github.com/Zelto-ai/factory";
+const schema = {
+  "@context": "https://schema.org",
+  "@type": home ? "SoftwareApplication" : "WebPage",
+  name: home ? "Factory" : full,
+  url: canonical,
+  description,
+  inLanguage: lang,
+  ...(home
+    ? {
+        operatingSystem: "macOS, Linux",
+        applicationCategory: "DeveloperApplication",
+        license: project + "/blob/main/LICENSE",
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+        author: {
+          "@type": "Organization",
+          name: "Zelto",
+          url: "https://zelto.ai",
+        },
+      }
+    : {}),
+};
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>{full}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/assets/app-blue.svg" />
+    {home &&
+      [
+        ["en", "/"],
+        ["es", "/es"],
+        ["pt-BR", "/pt-br"],
+        ["x-default", "/"],
+      ].map(([code, url]) => (
+        <link rel="alternate" hreflang={code} href={new URL(url, Astro.site)} />
+      ))}
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={full} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL("/social.png", Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script
+      type="application/ld+json"
+      set:html={JSON.stringify(schema).replaceAll("<", "\\u003c")}
+    />
+  </head>
+  <body>
+    <header class="mast">
+      <div class="wrap">
+        <a href="/" aria-label="Factory home">
+          <img
+            src="/assets/factory-dark.svg"
+            alt="Factory"
+            width="125"
+            height="31"
+          />
+        </a>
+        <nav id="main-nav">
+          {nav.map(([url, label]) => (
+            <a
+              href={url}
+              aria-current={path.startsWith(url) ? "page" : undefined}
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+        <a class="git" href={project}>
+          <img src="/assets/github.svg" width="19" height="19" alt="" />
+          GitHub ↗
+        </a>
+        <a class="site-btn" href="/download">
+          {lang === "es"
+            ? "Descargar"
+            : lang === "pt-BR"
+              ? "Baixar"
+              : "Download"}
+        </a>
+        <button
+          aria-controls="main-nav"
+          aria-expanded="false"
+          class="menu"
+          aria-label="Menu"
+        >
+          ☰
+        </button>
+      </div>
+    </header>
+    <slot />
+    <footer class="site-foot">
+      <div class="wrap">
+        <a href="https://zelto.ai">Factory by Zelto ↗</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/compare">Compare</a>
+        <a href={project}>GitHub</a>
+        <span></span>
+        <a href="/">English</a>
+        <a href="/es">Español</a>
+        <a href="/pt-br">Português</a>
+      </div>
+    </footer>
+    <script>
+      const menu = document.querySelector(".menu")!;
+      menu.addEventListener("click", () => {
+        const open = menu.getAttribute("aria-expanded") !== "true";
+        menu.setAttribute("aria-expanded", String(open));
+        document.querySelector("#main-nav")!.classList.toggle("open", open);
+      });
+    </script>
+  </body>
+</html>

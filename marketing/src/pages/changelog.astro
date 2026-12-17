@@ -1,0 +1,78 @@
+---
+import Layout from "../layouts/Layout.astro";
+import "../styles/resources.css";
+
+// Only include changes merged into the public repository. These dates track
+// merges, since packaged releases may include multiple entries.
+const entries = [
+  {
+    date: "2026-12-16",
+    title: "Run a local factory from the Mac app",
+    note: "Open an offline sample project with the bundled engine and editor on macOS 14 or later. The new Pi option can run agents with OpenRouter or local Ollama.",
+    changes: [60],
+  },
+  {
+    date: "2026-12-15",
+    title: "Track metrics on the canvas",
+    note: "Link an agent to a metric, group several readings on one card and inspect the full set in the sidebar. Review proposed changes inline before applying them in Chat.",
+    changes: [58, 57],
+  },
+  {
+    date: "2026-12-15",
+    title: "Install Factory as a web app",
+    note: "Open Factory in its own window. On a reload in the same tab, Factory can restore unsent task text, comments and other drafts for up to 24 hours.",
+    changes: [56, 54],
+  },
+  {
+    date: "2026-12-15",
+    title: "Keep completed T3 threads out of the way",
+    note: "Factory can settle a successful T3 thread after saving the result. Threads waiting for approval or reporting a failure stay open.",
+    changes: [52],
+  },
+  {
+    date: "2026-12-14",
+    title: "Choose where agent outputs go",
+    note: "Allow an agent to send a report to one channel and a question to another. A reviewer can also send a result back to the agent with feedback.",
+    changes: [45, 44],
+  },
+];
+const dateFormat = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+---
+
+<Layout
+  title="Factory changelog"
+  description="Follow changes to the open-source Factory engine, canvas, integrations and review workflow. Each entry links to the merged code."
+>
+  <main class="resources resources--article">
+    <div class="resources__kicker">Changelog</div>
+    <h1>What’s new in Factory</h1>
+    <p class="resources__lead">
+      Highlights from the main branch, dated by merge. Check the{" "}
+      <a href="https://github.com/Zelto-ai/factory/releases">
+        packaged releases
+      </a>{" "}
+      to see what’s available to download.
+    </p>
+    {entries.map((entry) => (
+      <article>
+        <time class="resources__kicker" datetime={entry.date}>
+          {dateFormat.format(new Date(entry.date))}
+        </time>
+        <h2>{entry.title}</h2>
+        <p>{entry.note}</p>
+        <div class="resources__links">
+          {entry.changes.map((id) => (
+            <a href={`https://github.com/Zelto-ai/factory/pull/${id}`}>
+              PR #{id} ↗
+            </a>
+          ))}
+        </div>
+      </article>
+    ))}
+  </main>
+</Layout>

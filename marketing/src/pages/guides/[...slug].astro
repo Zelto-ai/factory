@@ -1,0 +1,75 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import { guides } from "../../lib/resources";
+import "../../styles/resources.css";
+
+export function getStaticPaths() {
+  return [undefined, ...guides.map(({ id }) => id)].map((slug) => ({
+    params: { slug },
+  }));
+}
+
+const guide = guides.find(({ id }) => id === Astro.params.slug);
+const title = guide?.title ?? "Hands-on Factory guides";
+const description =
+  guide?.description ??
+  "Practice human review and agent handoffs with the Factory CLI and canvas. Both examples run offline with mock agents.";
+---
+
+<Layout title={title} description={description}>
+  <main class:list={["resources", { "resources--article": guide }]}>
+    {guide ? (
+      <>
+        <a href="/guides" class="resources__back">
+          ← All guides
+        </a>
+        <div class="resources__kicker">{guide.label} · Offline tutorial</div>
+        <h1>{guide.title}</h1>
+        <p class="resources__lead">{description}</p>
+        <a href="/download">Install Factory →</a>
+        <ol>
+          {guide.steps.map((step) => (
+            <li>
+              <h2>{step.title}</h2>
+              <p>{step.text}</p>
+              {step.command && <pre tabindex="0"><code>{step.command}</code></pre>}
+            </li>
+          ))}
+        </ol>
+        <aside>
+          <strong>Check your result</strong>
+          {guide.outcome}
+        </aside>
+        <div class="resources__links">
+          <a href={`/templates/${guide.template}`}>Explore the template →</a>
+          <a href="/integrations">Connect your agent →</a>
+        </div>
+      </>
+    ) : (
+      <>
+        <div class="resources__kicker">Guides</div>
+        <h1>Follow a task from start to finish</h1>
+        <p class="resources__lead">
+          Practice with the two projects built into Factory. Both run locally
+          with mock agents, so you can check each handoff without an API key.
+        </p>
+        <div class="resources__grid">
+          {guides.map((item) => (
+            <a class="resources__card" href={`/guides/${item.id}`}>
+              <div class="resources__kicker">
+                {item.label} · {item.steps.length} steps
+              </div>
+              <h2>{item.title}</h2>
+              <p>{item.description}</p>
+              <span>Start the guide →</span>
+            </a>
+          ))}
+        </div>
+        <div class="resources__links">
+          <a href="/docs">Read the docs →</a>
+          <a href="/templates">Browse templates →</a>
+        </div>
+      </>
+    )}
+  </main>
+</Layout>

@@ -1,0 +1,68 @@
+---
+import "@fontsource-variable/inter/wght.css";
+import GitHub from "../components/GitHub.astro";
+import "../styles/base.css";
+const { title, description, lang = "en" } = Astro.props;
+const path = Astro.url.pathname.replace(/\/$/, "") || "/";
+const canonical = new URL(path, Astro.site);
+const schema = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Factory",
+  url: canonical,
+  description,
+  inLanguage: lang,
+  operatingSystem: "macOS, Linux",
+  applicationCategory: "DeveloperApplication",
+  license: "https://github.com/Zelto-ai/factory/blob/main/LICENSE",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  author: { "@type": "Organization", name: "Zelto", url: "https://zelto.ai" },
+};
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/assets/app-blue.svg" />
+    {[
+      ["en", "/"],
+      ["es", "/es"],
+      ["pt-BR", "/pt-br"],
+      ["x-default", "/"],
+    ].map(([code, url]) => (
+      <link rel="alternate" hreflang={code} href={new URL(url, Astro.site)} />
+    ))}
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL("/social.png", Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script
+      type="application/ld+json"
+      set:html={JSON.stringify(schema).replaceAll("<", "\\u003c")}
+    />
+  </head>
+  <body>
+    <header class="brand">
+      <a href={path}>
+        <img
+          src="/assets/factory-dark.svg"
+          alt="Factory"
+          width="136"
+          height="34"
+        />
+      </a>
+    </header>
+    <slot />
+    <footer class="site-foot wrap">
+      <span>© {new Date().getFullYear()} Zelto</span>
+      <GitHub />
+    </footer>
+  </body>
+</html>

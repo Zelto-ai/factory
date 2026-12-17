@@ -62,9 +62,9 @@ assert.equal(
 assert.equal(macDownload({ ...release, tag_name: "v2.0.0" }), null);
 
 for (const [locale, label] of [
-  ["", "Download for macOS"],
-  ["es/", "Descargar para macOS"],
-  ["pt-br/", "Baixar para macOS"],
+  ["", "macOS · Coming soon"],
+  ["es/", "macOS · Próximamente"],
+  ["pt-br/", "macOS · Em breve"],
 ]) {
   const html = read("dist/" + locale + "index.html");
   assert.match(html, /class="product-shot"[^>]*>\s*<\/main>\s*<footer/);
@@ -76,7 +76,7 @@ for (const [locale, label] of [
   const links = [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map(
     (match) => match[1],
   );
-  assert.equal(links.length, 4);
+  assert.equal(links.length, 3);
   assert.equal(
     links.filter((url) => url === "https://github.com/Zelto-ai/factory").length,
     2,
@@ -86,16 +86,12 @@ for (const [locale, label] of [
     1,
   );
   const buttons = [
-    ...html.matchAll(/<a [^>]*class="site-btn mac-download"[^>]*>(.*?)<\/a>/gs),
+    ...html.matchAll(/<button [^>]*class="site-btn mac-download"[^>]*>(.*?)<\/button>/gs),
   ];
   assert.equal(buttons.length, 1);
-  for (const [link, text] of buttons) {
-    assert(text.includes(label));
-    assert.match(
-      link,
-      /href="https:\/\/github.com\/Zelto-ai\/factory\/releases\/download\/[^"]+\/(Factory-Mac-arm64\.dmg|factory-[^"]+-aarch64-apple-darwin\.tar\.gz)"/,
-    );
-  }
+  assert.match(buttons[0][0], /<button [^>]*\sdisabled[\s>]/);
+  assert(buttons[0][1].includes(label));
+  assert.doesNotMatch(html, /href="[^"]*releases\/download\//);
 }
 console.log(
   "Checked the landing page, footer and both actions in all three languages.",

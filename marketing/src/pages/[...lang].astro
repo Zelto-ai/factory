@@ -1,6 +1,5 @@
 ---
 import MacLabel from "../components/MacLabel.astro";
-import { primaryDownload } from "../lib/download";
 import Layout from "../layouts/Layout.astro";
 import GitHub from "../components/GitHub.astro";
 import "@fontsource-variable/newsreader/standard.css";
@@ -148,9 +147,9 @@ const icons = [
       </h1>
       <p>{c.description}</p>
       <div class="buttons">
-        <a href={primaryDownload} class="site-btn mac-download">
+        <button type="button" class="site-btn mac-download" disabled>
           <MacLabel lang={lang} />
-        </a>
+        </button>
         <GitHub label={c.github} />
       </div>
     </section>

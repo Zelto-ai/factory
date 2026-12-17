@@ -26,7 +26,8 @@ fi
 unset FACTORY_UPDATE_KEY
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 ../scripts/install.sh --force --bin-dir "$PWD/build/engine"
-swift build -c release
+. ./sparkle.sh
+swift build -c release -Xswiftc "-F$sparkle" -Xlinker "-F$sparkle" -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 app=build/Factory.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -54,6 +55,7 @@ iconutil -c icns "$icons" -o "$app/Contents/Resources/Factory.icns"
 rm -rf "$icons"
 
 sh runtime.sh "$PWD/$app/Contents"
+embed_sparkle
 
 # "-" signs for this Mac only. Pass a Developer ID to distribute the app.
 identity=${CODESIGN_IDENTITY:--}
@@ -74,3 +76,4 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
   ditto -c -k --keepParent "$app" "$archive"
 fi
 echo "Built $PWD/$app and $PWD/$archive"
+sh dmg.sh

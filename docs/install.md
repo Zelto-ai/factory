@@ -4,9 +4,13 @@ Factory runs as one native executable with the browser editor, CLI, MCP server, 
 
 ## Use the Mac app
 
-With a [Factory for Mac](https://github.com/Zelto-ai/factory/blob/main/mac/README.md) ZIP for your Mac, unzip it, move **Factory.app** to Applications and open it. The app starts its own local project and includes the full editor. macOS 14 or later is required. Development ZIPs use a local signature and may be blocked by macOS.
+On Apple Silicon with macOS 14 or later, look for `Factory-Mac-arm64.dmg` on [GitHub Releases](https://github.com/Zelto-ai/factory/releases). If the release only includes command-line archives, follow the terminal instructions below.
 
-The Mac app includes Node and [Pi](local-agents.md#run-pi-inside-factory). The standalone package embeds the Pi worker and needs Node.js 24 on PATH to run it. For a development build, run `npm --prefix integrations/pi ci --ignore-scripts` and `npm --prefix integrations/pi run build` before compiling Rust. The install and packaging scripts do this automatically.
+1. Open the DMG, drag **Factory.app** onto **Applications**, and eject the disk image.
+2. Launch Factory from Applications and create your local account. The editor and sample project are included. You do not need to install developer tools.
+3. Keep the app open to run local agents. Signed releases update automatically. Your local account and project remain in `~/Library/Application Support/Factory/Local/`.
+
+The Mac app includes Node and [Pi](https://github.com/Zelto-ai/factory/blob/main/docs/local-agents.md#run-pi-inside-factory). The standalone package embeds the Pi worker and needs Node.js 24 on PATH to run it. For a development build, run `npm --prefix integrations/pi ci --ignore-scripts` and `npm --prefix integrations/pi run build` before compiling Rust. The install and packaging scripts do this automatically.
 
 The following instructions are for the standalone CLI and server.
 

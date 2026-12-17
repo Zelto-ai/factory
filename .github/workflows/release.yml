@@ -30,8 +30,71 @@ jobs:
     with:
       update_key: ${{ vars.FACTORY_UPDATE_KEY }}
 
+  mac:
+    needs: check
+    if: vars.FACTORY_MAC_RELEASE == 'true'
+    runs-on: macos-15
+    env:
+      FACTORY_MAC_BUILD: ${{ github.run_number }}
+      SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+      CODESIGN_IDENTITY: ${{ vars.MAC_DEVELOPER_ID }}
+      NOTARY_PROFILE: factory-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Configure Apple signing on the disposable runner
+        env:
+          SIGNING_CERT: ${{ secrets.MAC_CERTIFICATE_P12_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MAC_NOTARY_P8_BASE64 }}
+          KEY_ID: ${{ vars.MAC_NOTARY_KEY_ID }}
+          ISSUER: ${{ vars.MAC_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          [[ "$CODESIGN_IDENTITY" == "Developer ID Application: "* ]]
+          test -n "$SPARKLE_PUBLIC_KEY"
+          umask 077
+          cd "$RUNNER_TEMP"
+          trap 'rm -f signing.p12 notary.p8' EXIT
+          printf %s "$SIGNING_CERT" | base64 -D > signing.p12
+          printf %s "$NOTARY_KEY" | base64 -D > notary.p8
+          keychain="$RUNNER_TEMP/factory.keychain-db"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security import signing.p12 -P "$SIGNING_PASSWORD" -k "$keychain" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          xcrun notarytool store-credentials "$NOTARY_PROFILE" --key notary.p8 --key-id "$KEY_ID" --issuer "$ISSUER"
+      - run: ./mac/build.sh
+      - run: ./mac/installer/check.sh
+      - name: Sign and validate the Mac update
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: ./mac/appcast.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Factory-Mac-release
+          path: |
+            mac/build/Factory-Mac-arm64.dmg
+            mac/build/Factory-Mac-arm64.dmg.sha256
+            mac/build/Factory-Mac-arm64.xml
+          if-no-files-found: error
+
   publish:
-    needs: package
+    needs: [package, mac]
+    if: >-
+      always() && needs.package.result == 'success' &&
+      (needs.mac.result == 'success' || (vars.FACTORY_MAC_RELEASE != 'true' && needs.mac.result == 'skipped'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write

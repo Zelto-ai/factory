@@ -1,6 +1,8 @@
 # Factory for Mac
 
-Factory runs on macOS 14 or later. Unzip the Mac download, move **Factory.app** to Applications and open it. You don't need Terminal, a separate server, Node.js, npm, Rust or a source checkout.
+Factory runs on macOS 14 or later. Open the **Factory-Mac-arm64.dmg** disk image on Apple Silicon, drag **Factory.app** onto **Applications**, then eject the disk image and open Factory from Applications. You don't need Terminal, a separate server, Node.js, npm, Rust or a source checkout.
+
+Signed releases check for updates automatically and can install them when you quit. Choose **Factory → Check for Updates…** to check manually. Local development builds have updates disabled.
 
 ## Start on this Mac
 
@@ -45,23 +47,16 @@ For more actions, choose **Open editor** on a local workspace or use the remote 
 
 ## Build and distribute
 
-Building from source requires Swift 5.10 or newer, the Xcode Command Line Tools, stable Rust, Node.js 24 with npm, Python 3 and network access. Run from the repository root.
+Building from source requires Swift 5.10 or newer, the Xcode Command Line Tools, stable Rust, Node.js 24 with npm, Python 3.11 or later with pip and network access. Run from the repository root.
 
 ```sh
 ./mac/build.sh
 open mac/build/Factory.app
 ```
 
-The build produces `mac/build/Factory-<architecture>.zip` for the build Mac’s architecture. It embeds the editor and Pi agent runtime, signs the Rust helper and a checksum-pinned Node runtime, includes the locked Board adapter and signs the app. Update the entire bundle together. The bundled engine has no CLI update key.
+The build produces a drag-to-Applications disk image and its SHA-256 checksum in `mac/build/`, plus a ZIP for tests. It includes the editor, engine, Pi, Node, Board adapter and Sparkle. The app uses a local signature by default. macOS may block an ad hoc build downloaded from another machine.
 
-Local and Mac CI test builds use ad hoc signatures. macOS can block these downloads. For public distribution, configure a Developer ID Application certificate and a notarytool keychain profile on the build Mac. With Xcode installed, run the following with your own identity and profile.
-
-```sh
-CODESIGN_IDENTITY="Developer ID Application: Your Company (TEAMID)" \
-  NOTARY_PROFILE="factory-notary" ./mac/build.sh
-```
-
-The script submits the archive for notarization, staples the ticket, checks Gatekeeper and rebuilds the ZIP. Distribute that final ZIP only after the command succeeds.
+See [release setup and testing](RELEASING.md) for notarization, signed automatic updates and GitHub Releases.
 
 ## Develop
 

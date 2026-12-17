@@ -134,7 +134,12 @@ struct ServerView: View {
       ScrollView {
       Group {
         switch server.phase {
-        case .connecting: box { ProgressView(); Text("Connecting to \(server.profile.name)…").foregroundStyle(Color.soft) }
+        case .connecting:
+          box {
+            ProgressView()
+            Text(server.builtIn ? "Opening your local project…" : "Connecting to \(server.profile.name)…")
+              .foregroundStyle(Color.soft)
+          }
         case .signedOut(let initialized): SignInForm(server: server, initialized: initialized).id(initialized)
         case .offline(let reason):
           box {
@@ -240,10 +245,24 @@ private struct SignInForm: View {
   private var instructions: String {
     if mode == .setup {
       return server.builtIn
-        ? "Create a local account to try a sample project on this Mac. Choose a password of 12 to 128 characters."
+        ? "Create your local account to open a sample project. Your account and project stay on this Mac."
         : "This server has no accounts yet. You will become its owner."
     }
     return "Each server has its own accounts. The session stays in your keychain. Your password is not saved."
+  }
+
+  private var actionLabel: String {
+    switch mode {
+    case .setup: server.builtIn ? "Create local account" : "Create owner account"
+    case .login: "Sign in"
+    case .accept: "Join"
+    }
+  }
+
+  private var canSubmit: Bool {
+    !busy && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
+      && (mode != .setup || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      && (mode != .accept || !invitation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
 
   var body: some View {
@@ -253,15 +272,33 @@ private struct SignInForm: View {
         Text(title).font(.ui(24, .semibold)).tracking(-0.7)
         Text(instructions).foregroundStyle(Color.soft).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
       }.padding(.top, 8)
-      if mode == .accept { Labeled(title: "Invitation link") { TextField("", text: $invitation).modifier(FieldBox(height: 42)) } }
-      if mode != .login { Labeled(title: "Name") { TextField("", text: $name).textContentType(.name).modifier(FieldBox(height: 42)) } }
-      Labeled(title: "Email") { TextField("", text: $email).textContentType(.username).modifier(FieldBox(height: 42)) }
+      if mode == .accept {
+        Labeled(title: "Invitation link") {
+          TextField("Invitation link", text: $invitation, prompt: Text("Paste your invitation link"))
+            .modifier(FieldBox(height: 42))
+        }
+      }
+      if mode != .login {
+        Labeled(title: "Name") {
+          TextField("Name", text: $name, prompt: Text("Your name"))
+            .textContentType(.name).modifier(FieldBox(height: 42))
+        }
+      }
+      Labeled(title: "Email") {
+        TextField("Email", text: $email, prompt: Text("you@example.com"))
+          .textContentType(.username).modifier(FieldBox(height: 42))
+      }
       Labeled(title: "Password") {
-        SecureField("", text: $password).textContentType(.password).onSubmit(submit).modifier(FieldBox(height: 42))
+        SecureField("Password", text: $password)
+          .textContentType(mode == .setup ? .newPassword : .password)
+          .onSubmit(submit).modifier(FieldBox(height: 42))
+        if mode == .setup {
+          Text("Use 12 to 128 characters.").font(.ui(12)).foregroundStyle(Color.soft)
+        }
       }
       if let error { Text(error).foregroundStyle(Color.alarm) }
-      Button(mode == .login ? "Sign in" : mode == .accept ? "Join" : "Create owner account", action: submit)
-        .buttonStyle(FactoryButton(kind: .primary, wide: true, height: 42)).disabled(busy || email.isEmpty || password.isEmpty)
+      Button(busy ? "Please wait…" : actionLabel, action: submit)
+        .buttonStyle(FactoryButton(kind: .primary, wide: true, height: 42)).disabled(!canSubmit)
       if mode != .setup {
         Button(mode == .login ? "Use an invitation" : "Sign in instead") { mode = mode == .login ? .accept : .login }
           .buttonStyle(.textLink).frame(maxWidth: .infinity)
@@ -270,7 +307,7 @@ private struct SignInForm: View {
   }
 
   private func submit() {
-    guard !busy else { return }
+    guard canSubmit else { return }
     busy = true
     error = nil
     let request: FactoryClient.SignIn =

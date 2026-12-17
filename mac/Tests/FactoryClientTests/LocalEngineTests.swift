@@ -19,6 +19,42 @@ struct LocalEngineTests {
     try #require(!engine.isRunning)
   }
 
+  @Test func localAccountRequiresExplicitSetupAndSurvivesSignOut() async throws {
+    let project = directory
+    defer { try? FileManager.default.removeItem(at: project) }
+    let environment = ["HOME": project.path, "PATH": "/usr/bin:/bin"]
+    let first = LocalEngine()
+    let base = try await first.start(binary: binary, project: project, environment: environment)
+    defer { first.stop() }
+    let client = FactoryClient(base: base)
+    let email = "owner@example.com"
+    let password = UUID().uuidString
+    let initial = try await client.currentSession()
+    #expect(!initial.initialized && initial.user == nil && !initial.local)
+    await #expect(throws: FactoryError.self) {
+      _ = try await client.signIn(.setup(name: "Owner", email: email, password: String(password.prefix(6))))
+    }
+    #expect(try await !client.currentSession().initialized)
+    let owner = try await client.signIn(.setup(name: "Owner", email: email, password: password))
+    #expect(owner.user?.owner == true)
+    try await client.signOut()
+    try await stop(first)
+
+    let next = LocalEngine()
+    let restarted = try await next.start(binary: binary, project: project, environment: environment)
+    defer { next.stop() }
+    let returning = FactoryClient(base: restarted)
+    let session = try await returning.currentSession()
+    #expect(session.initialized && session.user == nil)
+    await #expect(throws: FactoryError.self) {
+      _ = try await returning.signIn(.setup(name: "Another owner", email: "other@example.com", password: password))
+    }
+    let signedIn = try await returning.signIn(.login(email: email, password: password))
+    #expect(signedIn.user == owner.user)
+    #expect(try await returning.state()?.config.workspaces.first?.id == "studio")
+    try await stop(next)
+  }
+
   @Test func standaloneProjectSurvivesRestart() async throws {
     let project = directory
     defer { try? FileManager.default.removeItem(at: project) }

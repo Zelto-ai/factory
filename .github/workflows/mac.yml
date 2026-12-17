@@ -30,8 +30,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - run: rustup toolchain install stable --profile minimal
       - run: ./mac/build.sh
+      - name: Verify drag-to-Applications disk image
+        run: ./mac/installer/check.sh
+      - name: Verify Sparkle with a temporary update key
+        run: ./mac/installer/check-update.sh
       - name: Verify the extracted app, local project and SSH connection
         run: |
           ditto -x -k mac/build/Factory-*.zip "$RUNNER_TEMP/Factory test"
@@ -45,5 +52,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Factory-Mac-test-build
-          path: mac/build/Factory-*.zip
+          path: |
+            mac/build/Factory-*.zip
+            mac/build/Factory-Mac-*.dmg
+            mac/build/Factory-Mac-*.dmg.sha256
           if-no-files-found: error

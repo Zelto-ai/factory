@@ -1,5 +1,8 @@
 import FactoryClient
 import SwiftUI
+#if canImport(Sparkle)
+import Sparkle
+#endif
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   @MainActor var store: Store?
@@ -14,8 +17,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct FactoryApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
   @State private var store: Store
+  #if canImport(Sparkle)
+  private let updates: SPUStandardUpdaterController?
+  #endif
 
   init() {
+    #if canImport(Sparkle)
+    // A development build must never poll the production release feed.
+    updates = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") == nil ? nil :
+      SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    #endif
     Assets.registerFonts()
     _store = State(initialValue: Store())
   }
@@ -27,6 +38,13 @@ struct FactoryApp: App {
     .windowStyle(.hiddenTitleBar)
     .defaultSize(width: 1240, height: 780)
     .commands {
+      #if canImport(Sparkle)
+      CommandGroup(after: .appInfo) {
+        if let updates {
+          Button("Check for Updates…") { updates.checkForUpdates(nil) }
+        }
+      }
+      #endif
       CommandGroup(replacing: .newItem) {
         Button("New Task") { if let scope = store.scope { store.detail = .newTask(scope, board: nil, agent: nil) } }
           .keyboardShortcut("n").disabled(store.scope == nil)
@@ -55,12 +73,26 @@ struct RootView: View {
   var body: some View {
     @Bindable var store = store
     VStack(spacing: 0) {
-      Header()
-      HStack(spacing: 0) {
-        Rail()
-        if store.sidebar { sidebar }
-        page.frame(maxWidth: .infinity, maxHeight: .infinity)
-        if store.detail != nil { DetailPanel() }
+      // Keep the first local account screen independent of workspace navigation.
+      // A saved remote profile always keeps its usual server switcher.
+      if let local = store.servers.first, local.builtIn, store.servers.count == 1,
+        store.page == .server(local.id), local.snapshot == nil
+      {
+        HStack {
+          Spacer()
+          Button("Connect to another server") { store.addingServer = true }.buttonStyle(.textLink)
+        }
+        .padding(.trailing, 24).frame(height: WindowChrome.height)
+        .background(WindowDrag()).background(Color.field)
+        ServerView(server: local)
+      } else {
+        Header()
+        HStack(spacing: 0) {
+          Rail()
+          if store.sidebar { sidebar }
+          page.frame(maxWidth: .infinity, maxHeight: .infinity)
+          if store.detail != nil { DetailPanel() }
+        }
       }
     }
     .ignoresSafeArea()

@@ -161,14 +161,14 @@ p {
 }
 
 @media (max-width: 480px) {
-  .mast .site-btn[href$=".dmg"] {
+  .mast .site-btn.mac-download {
     padding-inline: 8px;
     font-size: 12px;
   }
-  .mast .wrap:has(a[href$=".dmg"]) {
+  .mast .wrap:has(a.mac-download) {
     gap: 6px;
   }
-  .mast .wrap:has(a[href$=".dmg"]) img {
+  .mast .wrap:has(a.mac-download) img {
     width: 104px;
     object-fit: contain;
   }

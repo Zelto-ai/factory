@@ -22,4 +22,4 @@ cp vercel.static.json dist/vercel.json &&
 
 For a domain change, set `SITE_URL` to the new HTTPS origin when building. Verify canonicals and the sitemap on the destination before permanently redirecting every old path to its counterpart. Update Search Console and all published links.
 
-The build checks the latest public GitHub Release for the Apple Silicon DMG, checksum and signed feed. It shows **Download for Mac** only when all three assets are uploaded to that release. Rebuild and deploy after publishing a release. If GitHub is unavailable, the site keeps the versioned CLI links.
+The build checks the latest public GitHub Release for the Apple Silicon DMG, checksum and signed feed. The primary **Download for Mac** button links to the versioned Apple Silicon CLI archive until all three assets are available. Rebuild and deploy after publishing a release. If GitHub is unavailable, the site keeps the versioned CLI links.

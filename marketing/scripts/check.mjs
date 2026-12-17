@@ -64,3 +64,22 @@ assert.equal(
   null,
 );
 assert.equal(macDownload({ ...release, tag_name: "v2.0.0" }), null);
+
+for (const [locale, label] of [
+  ["", "Download for Mac"],
+  ["es/", "Descargar para Mac"],
+  ["pt-br/", "Baixar para Mac"],
+]) {
+  const html = read("dist/" + locale + "index.html");
+  const buttons = [
+    ...html.matchAll(/<a [^>]*class="site-btn mac-download"[^>]*>(.*?)<\/a>/gs),
+  ];
+  assert.equal(buttons.length, 2);
+  for (const [link, text] of buttons) {
+    assert(text.includes(label));
+    assert.match(
+      link,
+      /href="https:\/\/github.com\/Zelto-ai\/factory\/releases\/download\/[^"]+\/(Factory-Mac-arm64\.dmg|factory-[^"]+-aarch64-apple-darwin\.tar\.gz)"/,
+    );
+  }
+}

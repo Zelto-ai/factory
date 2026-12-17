@@ -1,8 +1,6 @@
 ---
-import { macUrl, macLabel } from "../lib/download";
+import { macUrl, macLabel, version, releases, cliUrl } from "../lib/download";
 import Layout from "../layouts/Layout.astro";
-const version = "v0.1.0-preview.2";
-const releases = "https://github.com/Zelto-ai/factory/releases";
 const builds = [
   ["macOS", "Apple Silicon", "aarch64-apple-darwin"],
   ["Linux", "x86-64 · glibc", "x86_64-unknown-linux-gnu"],
@@ -38,15 +36,7 @@ const builds = [
     </p>
     <div class="platforms">
       {builds.map(([os, cpu, target]) => {
-        const url =
-          releases +
-          "/download/" +
-          version +
-          "/factory-" +
-          version +
-          "-" +
-          target +
-          ".tar.gz";
+        const url = cliUrl(target);
         return (
           <section>
             <h2>{os}</h2>

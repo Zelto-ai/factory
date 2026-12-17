@@ -491,8 +491,23 @@
 }
 
 @media (max-width: 520px) {
-  .buttons:has(a[href$=".dmg"]) {
+  .buttons:has(a.mac-download) {
     flex-direction: column;
     align-items: stretch;
   }
+}
+.download-info {
+  margin: 16px auto 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.download-info a {
+  color: var(--accent);
+}
+.download-info a:hover {
+  text-decoration: underline;
 }

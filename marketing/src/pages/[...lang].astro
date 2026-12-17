@@ -1,5 +1,5 @@
 ---
-import { macUrl, macLabel } from "../lib/download";
+import { macUrl, macLabel, primaryDownload } from "../lib/download";
 import Layout from "../layouts/Layout.astro";
 import { faces } from "../../../ui/src/avatars";
 import "../styles/home.css";
@@ -16,7 +16,7 @@ const copy = {
     em: "AI agents.",
     description:
       "Connect agents on a canvas, give them work, and decide where a human steps in. Run it all on your machine.",
-    start: "Get started",
+    install: "Install guide & other platforms",
     examples: "Explore templates",
     demo: "Content factory",
     sample: "Interactive demo",
@@ -64,7 +64,7 @@ const copy = {
     em: "agentes de IA.",
     description:
       "Conecta agentes en un lienzo, asígnales tareas y decide cuándo interviene una persona. Todo se ejecuta en tu equipo.",
-    start: "Empezar",
+    install: "Instalación y otras plataformas",
     examples: "Ver plantillas",
     demo: "Fábrica de contenido",
     sample: "Demo interactiva",
@@ -112,7 +112,7 @@ const copy = {
     em: "agentes de IA.",
     description:
       "Conecte agentes em uma tela, atribua tarefas e decida quando uma pessoa deve intervir. Tudo roda no seu computador.",
-    start: "Começar",
+    install: "Instalação e outras plataformas",
     examples: "Ver modelos",
     demo: "Fábrica de conteúdo",
     sample: "Demo interativa",
@@ -172,18 +172,17 @@ const commands = "factory init --template content\nfactory serve";
       </h1>
       <p>{c.description}</p>
       <div class="buttons">
-        <a href={macUrl || "/download"} class="site-btn">
-          {macUrl ? macLabel(lang) : c.start} <span>→</span>
+        <a href={primaryDownload} class="site-btn mac-download">
+          {macLabel(lang)} <span aria-hidden="true">↓</span>
         </a>
         <a href="/templates" class="site-btn secondary">
           {c.examples}
         </a>
       </div>
-      {macUrl && (
-        <p>
-          <a href="/download">CLI · Linux · Self-hosting →</a>
-        </p>
-      )}
+      <div class="download-info">
+        Apple Silicon · {macUrl ? "macOS 14+ · .dmg" : "CLI · .tar.gz"}
+        <a href="/download">{c.install} →</a>
+      </div>
     </section>
     <section
       class="blueprint"

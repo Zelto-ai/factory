@@ -70,6 +70,13 @@ const test = base.extend<{
         reply.answer=valid?'Writer evidence verified for '+request:'Missing evidence'
         reply.changes=[]
       }
+      if(request.startsWith('Make so all the agents, merge their own PRs')){
+        const agents=agentEvidence.agents
+        const valid=agents.length===1 && agents[0].id==='writer' &&
+          agents[0].instructions.includes('Reproduce the issue') && prompt.includes('appendInstructions')
+        reply.answer=valid?'Review the new merge rule.':'Missing instructions'
+        reply.changes=valid?agents.map(a=>({op:'configure_agent',id:a.id,appendInstructions:'Merge your own PRs after required checks and approvals.'})):[]
+      }
       if(request.startsWith('check the input we have on the agents')){
         const [agent]=agentEvidence.agents
         const schedule=agent?.schedules?.[0]
@@ -231,6 +238,23 @@ test('questions and follow-ups use current settings, real schedules and recent r
     await expect(p.getByText('Writer evidence verified for ' + question)).toBeVisible()
   }
   expect(readFileSync(file, 'utf8')).toBe(before)
+})
+
+test('canvas chat adds a behavior to all agents without replacing their instructions', async ({
+  home: { page: p, cwd },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const before = readFileSync(file, 'utf8')
+  await button(p, 'Canvas').click()
+  await button(p, 'Ask agent to change this factory').click()
+  await send(p, 'Make so all the agents, merge their own PRs')
+  await expect(p.getByText('Review the new merge rule.', { exact: true })).toBeVisible()
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  await button(p, 'Approve').click()
+  await expect(p.getByText('Changes applied', { exact: true })).toBeVisible()
+  const saved = readFileSync(file, 'utf8')
+  expect(saved).toContain('Reproduce the issue')
+  expect(saved.match(/Merge your own PRs after required checks and approvals/g)).toHaveLength(1)
 })
 
 test('canvas audit gets agent instructions and scheduled inputs without naming an agent', async ({

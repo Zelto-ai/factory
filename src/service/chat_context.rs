@@ -18,10 +18,11 @@ fn words(s: &str) -> String {
 }
 
 fn canvas(text: &str) -> Option<&str> {
-    text.split_once("\n\nActive factory: ")?
-        .1
-        .split_once('.')
+    let scope = text.split_once("\n\nActive factory: ")?.1;
+    scope
+        .split_once(". ")
         .map(|(id, _)| id)
+        .or_else(|| scope.strip_suffix('.'))
 }
 
 fn matches<'a>(ws: &'a Workspace, text: &str, scope: Option<&str>) -> (Vec<&'a Agent>, bool) {
@@ -51,6 +52,8 @@ fn matches<'a>(ws: &'a Workspace, text: &str, scope: Option<&str>) -> (Vec<&'a A
     let collective = [
         "agents",
         "workers",
+        "every worker",
+        "each worker",
         "each agent",
         "every agent",
         "agentes",
@@ -86,7 +89,16 @@ fn matches<'a>(ws: &'a Workspace, text: &str, scope: Option<&str>) -> (Vec<&'a A
     ]
     .iter()
     .any(|s| mentions(s));
-    if (collective && (inputs || audit)) || (named.is_empty() && inputs && active.is_some()) {
+    // Behavior requests often describe the desired outcome without saying
+    // "instructions". Keep appearance-only requests free of private briefs.
+    let appearance = [
+        "icons", "icon", "avatars", "avatar", "colors", "faces", "iconos", "colores",
+    ]
+    .iter()
+    .any(|s| mentions(s));
+    if (collective && (!appearance || inputs || audit))
+        || (named.is_empty() && inputs && active.is_some())
+    {
         return (candidates.collect(), true);
     }
     (named, false)
@@ -274,6 +286,14 @@ mod tests {
         let request = "check the input we have on the agents, make sure they have sense, example the agenda on dosen't has that much sense\n\nActive factory: support. Work on this factory.";
         let v = evidence(path, &ws, request, &[]).unwrap();
         assert_eq!(v["agents"].as_array().unwrap().len(), 5);
+        for prompt in [
+            "Make so all the agents, merge their own PRs",
+            "Have every agent write a report",
+            "Que todos los agentes hagan merge",
+        ] {
+            let text = format!("{prompt}\n\nActive factory: support. Work on this factory.");
+            assert_eq!(evidence(path, &ws, &text, &[]).unwrap(), v);
+        }
         assert_eq!(v["truncated"], false);
         let last = &v["agents"][4];
         assert!(

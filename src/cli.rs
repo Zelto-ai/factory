@@ -48,7 +48,7 @@ enum Command {
     },
     /// Preview workspace edits, apply with --revision, or list the JSON schema with no edits
     Design {
-        /// JSON object or ordered array. Use - to read stdin
+        /// JSON object or ordered array. Use - to read stdin. Use configure_agent with appendInstructions to extend a brief
         edits: Option<String>,
         /// Commit the exact edits from this preview
         #[arg(long, requires = "edits")]

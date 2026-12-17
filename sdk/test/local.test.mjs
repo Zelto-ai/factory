@@ -1000,3 +1000,20 @@ test("connecting a first watcher preserves previous deliveries", async (t) => {
   const tasks = (await client.state()).tasks;
   assert.equal(tasks.find((task) => task.parent === old.id).status, "delivered");
 });
+
+test("extend an agent brief without rewriting its template", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  await ws.createFactory({ id: "sales", name: "Sales" });
+  const instructions = "Review {{input}}";
+  await ws.createAgent("sales", { id: "writer", name: "Writer", provider: "mock", instructions });
+  const edit = { op: "configure_agent", id: "writer", appendInstructions: "Merge your own PRs." };
+  await assert.rejects(ws.design([{ ...edit, instructions }]));
+  await assert.rejects(ws.design([{ ...edit, appendInstructions: " " }]));
+  const draft = await ws.design([edit]);
+  const expected = instructions + "\n\nMerge your own PRs.";
+  assert.equal(draft.preview.factories[0].agents[0].instructions, expected);
+  await ws.design([edit], draft.revision);
+  await assert.rejects(ws.design([edit], draft.revision));
+  assert.equal((await client.state()).config.workspaces[0].factories[0].agents[0].instructions, expected);
+});

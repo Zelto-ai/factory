@@ -48,7 +48,7 @@ await studio.design(edits, draft.revision)
 
 ## Agent settings
 
-`configure_agent` patches an existing agent by workspace-wide ID. Supply only fields you want to change. Each supplied board list replaces that list. For example, after creating the clone, give it a separate instruction and a single output.
+`configure_agent` patches an existing agent by workspace-wide ID. Supply only fields you want to change. To add a rule without rewriting the existing brief, use `{"op":"configure_agent","id":"writer","appendInstructions":"Merge your own PRs after required checks and approvals."}`. This preserves the original text, including templates and any lines omitted from Chat context. Use either `instructions` for a complete replacement or `appendInstructions` for an addition. Review the preview before applying. Each supplied board list replaces that list. For example, after creating the clone, give it a separate instruction and a single output.
 
 ```json
 {"op":"configure_agent","id":"writer-en","instructions":"Write a spec in English from {{input}}.","outputs":["specs"],"enabled":false}

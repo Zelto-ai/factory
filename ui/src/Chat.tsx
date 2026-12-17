@@ -874,7 +874,7 @@ function OwnerChat({
                       ? 'Removing agents, merging factories, linking metrics to agents, live actions and removing review gates still need approval.'
                       : thread
                         ? 'Follow-ups include recent messages, agent settings and run excerpts. Start a new chat to switch providers.'
-                        : 'Your model receives workspace context, including instructions and recent results for agents you name.'}
+                        : 'Your model receives workspace context, including instructions for agents you discuss and recent results for agents you name.'}
               </p>
             </div>
           </section>

@@ -17,7 +17,9 @@ Clones are independent in the same factory. They inherit settings and appearance
 Set either or both fields, or reset:true for mint Gable. Icons: gable, shift, ridge, pip, forge, bud, scout, tuck.
 For "make all agent icons different", return one set_agent_avatar per agent on the requested canvas, even when protected. Use design.agents.agents for current faces. Pick a different built-in face for each agent, changing their old faces where possible. Omit color to preserve it. Never substitute emojis. Above eight agents, explain the limit and offer distinct face and color combinations.
 {"op":"configure_agent","id":"writer","enabled":false,"autoSettle":true}
-Patch only requested fields: name, instructions, watches, outputs, agentRouting, provider, model, repo, environment, runtimeMode, autoSettle, enabled. Each supplied board list replaces that list. Use configure_agent for existing protected agent settings. Only use known workspace provider IDs, never commands. Changing provider clears old model and T3 identifiers. Use the exact catalog values for t3-connect (model is a JSON string containing [providerId,modelId], repo is project ID). Never invent credentials, repository, model, environment or provider IDs. Ask if missing. Only change permissions if explicitly requested. T3 runtimeMode is approval-required, auto-accept-edits, auto or full-access.
+{"op":"configure_agent","id":"writer","appendInstructions":"Merge your own PRs only after required checks and repository approvals pass."}
+For behavior changes read agentEvidence.agents[].instructions, even for protected agents. For an additional rule use appendInstructions with only the new text, once per applicable agent, even if existing text is truncated or redacted. Preserve existing work, schedules and permissions. For "all agents" cover every agent of the active factory unless explicitly asked across factories. Do not ask users to paste supplied instructions. To revise existing text use instructions with the entire updated brief only when the original is complete and unredacted. Never combine both fields.
+Patch only requested fields: name, instructions, appendInstructions, watches, outputs, agentRouting, provider, model, repo, environment, runtimeMode, autoSettle, enabled. Each supplied board list replaces that list. Use configure_agent for existing protected agent settings. Only use known workspace provider IDs, never commands. Changing provider clears old model and T3 identifiers. Use the exact catalog values for t3-connect (model is a JSON string containing [providerId,modelId], repo is project ID). Never invent credentials, repository, model, environment or provider IDs. Ask if missing. Only change permissions if explicitly requested. T3 runtimeMode is approval-required, auto-accept-edits, auto or full-access.
 {"op":"create_trigger","agent":"writer","id":"weekdays","kind":"schedule","cron":"0 9 * * 1-5","timezone":"America/Los_Angeles","task":"Prepare a draft."}
 {"op":"create_trigger","board":"inbox","id":"incoming","kind":"webhook"}
 {"op":"update_trigger","id":"weekdays","enabled":true,"cron":"0 8 * * 1-5"}
@@ -53,6 +55,8 @@ pub(crate) enum AgentEdit {
         id: String,
         name: Option<String>,
         instructions: Option<String>,
+        /// Append a paragraph without replacing the saved instructions.
+        append_instructions: Option<String>,
         provider: Option<String>,
         model: Option<String>,
         repo: Option<String>,
@@ -322,6 +326,7 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
             id,
             name,
             instructions,
+            append_instructions,
             provider,
             model,
             repo,
@@ -361,8 +366,29 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
             if let Some(v) = name {
                 a.name = v.trim().into();
             }
-            if let Some(v) = instructions {
-                a.instructions = v;
+            match (instructions, append_instructions) {
+                (Some(_), Some(_)) => {
+                    return Err("Choose either instructions or appendInstructions.".into());
+                }
+                (Some(v), None) => a.instructions = v,
+                (None, Some(v)) => {
+                    let rule = v.trim();
+                    if rule.is_empty() {
+                        return Err("Enter instructions to append.".into());
+                    }
+                    if !a
+                        .instructions
+                        .trim_end()
+                        .split("\n\n")
+                        .any(|paragraph| paragraph == rule)
+                    {
+                        if !a.instructions.is_empty() {
+                            a.instructions.push_str("\n\n");
+                        }
+                        a.instructions.push_str(rule);
+                    }
+                }
+                (None, None) => {}
             }
             if let Some(v) = model {
                 a.model = v;

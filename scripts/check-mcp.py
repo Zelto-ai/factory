@@ -211,9 +211,12 @@ def check(exe, cwd, env, read_only):
             assert not next(t for t in tools if t["name"] == "factory_design")["annotations"]["readOnlyHint"]
             assert "clone_agent" in json.dumps(call("design", workspace="studio")["schema"])
             edits = [{"op":"clone_agent","id":"writer","newId":"writer-two","name":"Second writer"},
-                     {"op":"set_agent_avatar","id":"writer-two","icon":"pip"}]
+                     {"op":"set_agent_avatar","id":"writer-two","icon":"pip"},
+                     {"op":"configure_agent","id":"writer-two","appendInstructions":"Merge your own PRs."}]
             args = [exe, "-w", "studio", "design", json.dumps(edits), "--json"]
             draft = json.loads(subprocess.check_output(args, cwd=cwd, env=env))
+            writer, clone = draft["preview"]["factories"][0]["agents"]
+            assert clone["instructions"] == writer["instructions"] + "\n\nMerge your own PRs."
             assert draft["revision"] == call("design",workspace="studio",edits=edits)["revision"]
             assert call("design",workspace="studio",edits=edits,revision=draft["revision"])["applied"]
             assert call("remove_agent",workspace="studio",factory="support",agent="writer-two")["removed"]=="writer-two"

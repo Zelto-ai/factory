@@ -74,6 +74,33 @@ impl Accounts {
             }),
         }
     }
+    pub(super) fn mcp_scope(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<factory::auth::McpScope, ApiError> {
+        let denied = || {
+            reject(
+                StatusCode::UNAUTHORIZED,
+                "Provide an active Factory MCP key.",
+            )
+        };
+        let token = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|h| h.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .ok_or_else(denied)?;
+        self.auth
+            .as_ref()
+            .ok_or_else(denied)?
+            .mcp_scope(token)
+            .map_err(|_| {
+                reject(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Account storage unavailable.",
+                )
+            })?
+            .ok_or_else(denied)
+    }
     pub(super) fn require(&self, headers: &HeaderMap) -> Result<User, ApiError> {
         self.lookup(self.token(headers))?
             .ok_or_else(|| reject(StatusCode::UNAUTHORIZED, "Sign in to use Factory."))

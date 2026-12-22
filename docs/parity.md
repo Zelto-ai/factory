@@ -20,7 +20,8 @@ Use the inspector or canvas in the UI. In Factory Chat, name the target factory 
 
 - Named-agent questions include saved configuration and bounded run evidence. For activity and a specific task, use the [reviewed actions](parity-actions.md) in Chat, the inspector, or state and task methods in clients.
 - Task assignment, review, send-back, retry, acknowledgement, measurements, discussion and membership operations use existing service actions. Chat proposes one operational command at a time. Approval is required even in Auto-apply. Definition edits cannot be bundled with a live action.
-- Chat opens trusted controls for sign-in, connections, uploads, installing software and invitation links. These flows require a person or an authenticated host client. The model does not receive credentials or private installation commands. Raw project replacement remains an advanced client operation.
+- Chat can propose a [reviewed Codex installation](chat-providers.md#install-a-missing-cli-from-factory) on the host. Chat opens trusted controls for sign-in, connections, uploads and invitation links. These flows require a person or an authenticated host client. The model does not receive credentials or private installation commands. Raw project replacement remains an advanced client operation.
+- [Remote MCP](remote-mcp.md) lets T3 agents read one workspace definition and preview paused schedules. Saving requires an explicit write grant and a current revision.
 - The local MCP process has project access. Use authenticated HTTP sessions for user-level access restrictions. See [MCP design](mcp-architecture.md).
 
 ## Evidence

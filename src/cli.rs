@@ -121,6 +121,11 @@ enum Command {
     },
     /// Open the original factory.json pipeline editor
     Legacy,
+    /// Manage private remote MCP keys for one workspace
+    McpAccess {
+        #[command(subcommand)]
+        request: factory::auth::McpAccess,
+    },
     /// Serve Factory tools over MCP stdio (use serve separately for background workers)
     Mcp {
         /// Expose read-only tools, including channels, reviews and diagnostics
@@ -579,9 +584,14 @@ async fn execute(cli: &Cli) -> Output {
                 factory::service::cli_install::Cli::Claude => "auth login",
             };
             let login = format!("'{}' {args}", path.replace('\'', "'\\''"));
+            let remote = if matches!(client, factory::service::cli_install::Cli::Codex) {
+                format!(" Without a browser on this host, run {login} --device-auth.")
+            } else {
+                String::new()
+            };
             return Ok((
                 report,
-                format!("{status} at {path}. To sign in, run {login}."),
+                format!("{status} at {path}. To sign in, run {login}.{remote}"),
             ));
         }
         Command::Connect { client, write } => {
@@ -864,6 +874,16 @@ async fn execute(cli: &Cli) -> Output {
                     json!({"workspace":ws.id,"board":board,"review":mode=="on"}),
                     format!("#{} · review {} for new arrivals", board, mode),
                 ));
+            }
+            if let Command::McpAccess { request } = &cli.command {
+                let report = Service::execute_at(
+                    &cli.config,
+                    Action::McpAccess {
+                        workspace: ws.id.clone(),
+                        request: request.clone(),
+                    },
+                )?;
+                return Ok((report, String::new()));
             }
             let permission = match &cli.command {
                 Command::AgentGrants => Some(Action::AgentGrants {

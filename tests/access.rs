@@ -591,6 +591,18 @@ fn personal_pictures_follow_live_memberships_and_leave_no_message_copy() {
 }
 
 #[test]
+fn only_project_owners_can_issue_remote_mcp_keys() {
+    let (_dir, app) = project();
+    for role in ["admin", "editor", "viewer"] {
+        denied(call(
+            &app,
+            &member(role),
+            json!({"action":"mcp_access","workspace":"studio","request":{"operation":"create","write":true}}),
+        ));
+    }
+}
+
+#[test]
 fn host_cli_installation_is_owner_only_and_never_accepts_an_install_command() {
     let (_dir, app) = project();
     for client in ["codex", "claude"] {

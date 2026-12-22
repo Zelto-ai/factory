@@ -187,6 +187,14 @@ type Command =
     }
   | { action: 't3'; workspace: string; connection?: string; operation: 'status' | 'refresh' | 'disconnect' }
   | { action: 't3'; workspace: string; connection?: string; operation: 'connect'; url: string }
+  | {
+      action: 'mcp_access'
+      workspace: string
+      request:
+        | { operation: 'list' }
+        | { operation: 'create'; write: boolean }
+        | { operation: 'revoke'; id: string }
+    }
   | { action: 'connection' }
   | {
       action: 'update'

@@ -95,6 +95,10 @@ impl Template {
 pub enum Action {
     State,
     Connection,
+    McpAccess {
+        workspace: String,
+        request: crate::auth::McpAccess,
+    },
     /// Read your picture, set an inline PNG, or send an empty string to remove it.
     Profile {
         picture: Option<String>,
@@ -664,6 +668,9 @@ impl Service {
                 confirm,
             } => self.grant_agent(&workspace, &agent, &fingerprint, confirm),
             RevokeAgent { workspace, agent } => self.revoke_agent(&workspace, &agent),
+            McpAccess { workspace, request } => {
+                self.membership(&workspace, |auth| auth.mcp_access(&workspace, request))
+            }
             Connection => {
                 // Keep a symlink, which can outlive the version behind it.
                 let executable = std::env::current_exe()

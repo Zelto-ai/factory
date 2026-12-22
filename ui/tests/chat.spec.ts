@@ -70,6 +70,10 @@ const test = base.extend<{
         reply.answer=valid?'Writer evidence verified for '+request:'Missing evidence'
         reply.changes=[]
       }
+      if(request==='Instalá Codex en la máquina de Factory' && prompt.includes('"action":"install_cli"') && prompt.includes('"codexInstalled":true')){
+        reply.answer='Review the host installation.'
+        reply.changes=[{op:'command',action:'install_cli',client:'codex'}]
+      }
       if(request==='Record 12 leads' && prompt.includes('op "command"')){
         reply.answer='Record the supplied value.'
         reply.changes=[{op:'command',action:'metrics',request:{operation:'record',id:'leads',value:12}}]
@@ -80,6 +84,14 @@ const test = base.extend<{
           {op:'set_agent_avatar',id:'second',icon:'pip'},
           {op:'add_metric',factory:'support',id:'leads',label:'Leads',agent:'second',display:'counter'},
           {op:'update_metric',factory:'support',id:'leads',display:'kpi'}]
+      }
+      if(request==='Creá una rutina para writer de lunes a viernes a las 9 de Montevideo' && prompt.includes('create_trigger')){
+        reply.answer='Revisá la rutina en pausa.'
+        reply.changes=[{op:'create_trigger',kind:'schedule',agent:'writer',id:'daily-uy',cron:'0 9 * * 1-5',timezone:'America/Montevideo',task:'Prepare a draft.'}]
+      }
+      if(request==='Conectá T3 al MCP remoto de Factory para crear rutinas' && prompt.includes('remote_mcp')){
+        reply.answer='Set up a workspace key in Factory.'
+        reply.changes=[{op:'open',page:'remote_mcp'}]
       }
       if(request==='Help me connect T3' && prompt.includes('op":"open')){
         reply.answer='Approve access in T3 settings.'
@@ -263,6 +275,41 @@ test('live actions and compound design changes require exact review', async ({
   await expect(list).toBeHidden()
   expect(readFileSync(file, 'utf8')).toContain('Second writer')
   expect(readFileSync(file, 'utf8')).toContain('display: kpi')
+})
+
+test('Chat reviews and saves a paused weekday routine for an existing agent', async ({
+  home: { page: p, cwd, url },
+}) => {
+  const file = join(cwd, 'factory.yaml')
+  const before = readFileSync(file, 'utf8')
+  await send(p, 'Creá una rutina para writer de lunes a viernes a las 9 de Montevideo')
+  const review = p.locator('.chat-approval')
+  await review.getByText('Exact operations').click()
+  await expect(review.locator('pre')).toContainText('America/Montevideo')
+  await expect(review.locator('pre')).toContainText('0 9 * * 1-5')
+  expect(readFileSync(file, 'utf8')).toBe(before)
+  await button(p, 'Approve').click()
+  await expect(p.getByText('Changes applied', { exact: true })).toBeVisible()
+  const state = await (await p.request.get(url + '/api/v1/state')).json()
+  const agents = state.config.workspaces[0].factories.flatMap((f: { agents: unknown[] }) => f.agents)
+  const writer = agents.find((a: { id: string }) => a.id === 'writer')
+  expect(writer.triggers).toContainEqual(
+    expect.objectContaining({
+      id: 'daily-uy',
+      enabled: false,
+      cron: '0 9 * * 1-5',
+      timezone: 'America/Montevideo',
+    }),
+  )
+})
+
+test('Chat opens private remote MCP setup instead of the reverse T3 integration', async ({
+  home: { page: p },
+}) => {
+  await send(p, 'Conectá T3 al MCP remoto de Factory para crear rutinas')
+  await button(p, 'Connect T3 to Factory').click()
+  await expect(button(p, 'Remote URL')).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.getByText('Owner account required')).toBeVisible()
 })
 
 test('Chat hands off private T3 setup without sending credentials or editing the workspace', async ({
@@ -1079,6 +1126,88 @@ test.describe('OpenRouter', () => {
     await button(p, 'Revoke access').click()
     await expect(button(p, 'Run once')).toBeDisabled()
   })
+})
+
+test('Codex settings guide the owner from a missing CLI to a verified ChatGPT login', async ({
+  home: { page: p, cwd },
+}) => {
+  const backup = join(cwd, 'saved-codex')
+  renameSync(join(cwd, 'codex'), backup)
+  const bin = join(cwd, '.local/bin')
+  const path = join(bin, 'codex')
+  let downloads = 0
+  await p.route('**/api/v1/command', async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action !== 'install_cli') return route.continue()
+    expect(body).toEqual({ action: 'install_cli', client: 'codex' })
+    downloads++
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(path, '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+    await route.fulfill({ json: { client: 'codex', installed: true, path } })
+  })
+  await button(p, 'Settings').click()
+  await button(p, 'Codex').click()
+  await expect(p.getByText('Not installed', { exact: true })).toBeVisible()
+  expect(downloads).toBe(0)
+  await button(p, 'Install Codex CLI').click()
+  await expect(p.getByText('Sign-in required')).toBeVisible()
+  await expect(button(p, 'Install Codex CLI')).toHaveCount(0)
+  await p.getByText('Server without a browser?').click()
+  await expect(p.locator('details pre')).toContainText('login --device-auth')
+  await expect(p.locator('details pre')).toContainText(path)
+  await p.setViewportSize({ width: 390, height: 844 })
+  await expect(button(p, 'Copy device sign-in command')).toBeVisible()
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  renameSync(backup, path)
+  await button(p, 'Check again').click()
+  await expect(p.getByText('Ready', { exact: true })).toBeVisible()
+  await button(p, 'Open Chat').click()
+  await expect(p).toHaveURL(/page=chat/)
+  expect(downloads).toBe(1)
+})
+
+test('Add provider offers the host installer before Codex can be selected', async ({
+  home: { page: p, cwd },
+}) => {
+  const backup = join(cwd, 'saved-codex')
+  renameSync(join(cwd, 'codex'), backup)
+  await p.route('**/api/v1/command', async (route) => {
+    if (route.request().postDataJSON().action !== 'install_cli') return route.continue()
+    const path = join(cwd, 'codex')
+    renameSync(backup, path)
+    await route.fulfill({ json: { client: 'codex', installed: true, path } })
+  })
+  await button(p, 'Factories').first().click()
+  await p.getByTestId('rf__node-agent:writer').click()
+  await selectChoice(p, 'Provider', '＋ Add provider')
+  await button(p, 'Codex · ChatGPT').click()
+  await button(p, 'Install Codex CLI').click()
+  await button(p, 'Use Codex · ChatGPT').click()
+  await expect(p.getByRole('combobox', { name: 'Provider', exact: true })).toHaveText('Codex · ChatGPT')
+})
+
+test('Chat requires owner approval before ensuring Codex even with Auto-apply', async ({
+  home: { page: p, cwd },
+}) => {
+  await choosePermission(p, 'Auto-apply')
+  await send(p, 'Instalá Codex en la máquina de Factory')
+  await expect(p.locator('.chat-approval li')).toContainText('Install Codex CLI in ~/.local/bin')
+  // Change the host after preview. Apply must use the installer and preserve a conflicting file.
+  const executable = join(cwd, 'codex')
+  const backup = join(cwd, 'saved-codex')
+  renameSync(executable, backup)
+  mkdirSync(join(cwd, '.local/bin'), { recursive: true })
+  const conflict = join(cwd, '.local/bin/codex')
+  writeFileSync(conflict, 'keep me')
+  await button(p, 'Approve').click()
+  await expect(p.getByText(/A file already exists at the CLI destination/)).toBeVisible()
+  expect(readFileSync(conflict, 'utf8')).toBe('keep me')
+  renameSync(backup, executable)
+  await button(p, 'Approve').click()
+  await expect(p.getByText(/Codex CLI is already installed/)).toBeVisible()
+  await expect(p.locator('.chat-reply')).not.toContainText(cwd)
+  await button(p, 'Codex settings').click()
+  await expect(p.getByText('Ready', { exact: true })).toBeVisible()
 })
 
 test('missing host CLIs install only on request and refresh without losing a draft', async ({

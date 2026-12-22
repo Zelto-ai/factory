@@ -27,6 +27,10 @@ To run the example against an authenticated server, first create the owner accou
 
 For a separate ESM project, run `npm pack` inside `sdk/` and install the resulting tarball with `npm install /path/to/zelto-factory-0.1.0.tgz`. The default server is `http://127.0.0.1:4141`. Use `--local-no-auth` only for a disposable, trusted local project. It gives every local caller owner access. A project with existing accounts rejects this flag.
 
+## Remote MCP for T3 agents
+
+An authenticated owner can list keys with `await client.mcpAccess("studio")`, issue one with `await client.mcpAccess("studio", { operation: "create", write: true })` and revoke it with `await client.mcpAccess("studio", { operation: "revoke", id })`. Omit `write` for preview access. Creation returns a private token once. Keep it out of logs. The returned `path` is relative to the HTTPS proxy. See [remote MCP setup and permissions](../docs/remote-mcp.md).
+
 ## Sign in and manage access
 
 A normal `factory serve` requires an account. Use a trusted local server. For first-time setup, open Factory in a browser or call `client.setup({ name, email, password })` when `(await client.session()).initialized` is false. The first account owns the instance. New passwords must be 12–128 characters.
@@ -325,6 +329,16 @@ await studio.setAgentAvatar("support", "archivist", null); // Reset to mint Gabl
 ```
 
 The exported `agentIcons` and `agentColors` list the presets. Custom colors accept six-digit hex values such as `#33cc99`. Appearance lives under the factory's `layout.agentAvatars`. Reset preserves unrelated metadata.
+
+## Install Codex on the Factory host
+
+With the installation owner’s approval, call `await client.installCli("codex")`. The response gives the executable `path` and whether Factory installed it (`installed: true`) or reused it. [Sign in with ChatGPT](../docs/chat-providers.md#install-a-missing-cli-from-factory) separately on the host.
+
+```ts
+const { providers } = await client.chat("studio", { operation: "providers" });
+const codex = providers?.find(p => p.id === "codex");
+console.log(codex?.cliPath, codex?.available);
+```
 
 ## Cursor, Orca and Hermes
 

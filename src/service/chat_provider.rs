@@ -348,12 +348,21 @@ impl Host {
             let Some(id @ ("codex" | "claude")) = row["id"].as_str() else {
                 continue;
             };
-            if row["available"] == true || super::cli_install::find(id, &self.path, None).is_some()
+            let on_path = super::cli_install::find(id, &self.path, None);
+            let in_path = on_path.is_some();
+            let binary = on_path.or_else(|| {
+                super::cli_install::find(id, std::ffi::OsStr::new(""), self.home.as_deref())
+            });
+            if id == "codex"
+                && let Some(path) = binary.as_deref().and_then(Path::to_str)
             {
+                row["cliPath"] = json!(path);
+            }
+            if row["available"] == true || in_path {
                 continue;
             }
-            if super::cli_install::find(id, &self.path, self.home.as_deref()).is_none() {
-                row["installCli"] = json!(id);
+            if binary.is_none() {
+                row["installCli"] = row["id"].clone();
                 row["detail"] = json!(if row["id"] == "claude" && !self.claude {
                     "Claude Code is missing on this host. After installation, start Factory with FACTORY_CLAUDE=1 on your personal machine to enable chat."
                 } else {
@@ -896,6 +905,8 @@ echo "Logged in using an API key - private" >&2
         );
         let list = host.discover(cwd, &[]).await.unwrap();
         assert_eq!(list[0]["available"], false);
+        assert_eq!(list[0]["cliPath"], json!(cwd.join("codex")));
+        assert!(list[0].get("installCli").is_none());
         assert!(!list.to_string().contains("private"));
         let denied = host
             .reply(

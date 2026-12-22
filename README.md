@@ -51,7 +51,9 @@ Choose an agent on the canvas and look under **Provider**. An unconfigured agent
 
 ## Connect T3 Code
 
-In T3 Code, open **Settings → Sharing & access → Use in another app (MCP)** and copy the MCP URL. In Factory, open **Settings → T3 Code** in the intended workspace. Paste the URL and approve access in T3. Choose a T3 environment, project, provider and model in agent settings or the Chat picker. [Connection guide and permissions](integrations/t3/README.md)
+**Create routines from T3 agents.** In Factory, open **Connect your agent → T3 Code → Remote URL**. Use the workspace’s HTTPS MCP endpoint and a private key. Enable **Save paused routines** to let agents save schedules after review. [Publish the endpoint and verify tool discovery](docs/remote-mcp.md)
+
+**Run Factory agents through T3.** In T3 Code, open **Settings → Sharing & access → Use in another app (MCP)** and copy the MCP URL. In Factory, open **Settings → T3 Code** in the intended workspace. Paste the URL and approve access in T3. Choose a T3 environment, project, provider and model in agent settings or the Chat picker. [Connection guide and permissions](integrations/t3/README.md)
 
 Existing manual agents load disabled and keep their connections. Select a provider, enable the agent and save. Human approvals stay on channels.
 
@@ -61,7 +63,9 @@ Existing manual agents load disabled and keep their connections. Select a provid
 
 ## Start in Chat
 
-Choose a provider and model in the composer. If Codex or Claude Code is missing, the owner can [install its CLI from the model picker](docs/chat-providers.md#install-a-missing-cli-from-factory). [Set up Codex, Claude Code or Ollama](docs/chat-providers.md), [connect Antigravity](docs/chat-providers.md#use-orca-antigravity-cursor-or-hermes), or [enable Grok or OpenRouter](docs/chat-providers.md#use-grok-or-openrouter). Connect [Cursor, Orca or Hermes](docs/chat-providers.md#use-orca-antigravity-cursor-or-hermes) in workspace **Settings** to use them in Chat and on the canvas. Try “Build a podcast factory with an episode ideas board, an outline writer and a human review step.” Review the proposed changes, request a revision, then choose **Approve** and **Open canvas**. No model is required to edit the canvas directly.
+To use Codex, open **Settings → Codex** as the owner. Choose **Install Codex CLI** if needed, follow the sign-in instructions on the machine running Factory, then choose **Check again**. On a server without a browser, expand **Server without a browser?** for the device code command. [Codex setup](docs/chat-providers.md#install-a-missing-cli-from-factory)
+
+Choose a provider and model in the composer. The model picker can also install Codex or Claude Code. [Set up Codex, Claude Code or Ollama](docs/chat-providers.md), [connect Antigravity](docs/chat-providers.md#use-orca-antigravity-cursor-or-hermes), or [enable Grok or OpenRouter](docs/chat-providers.md#use-grok-or-openrouter). Connect [Cursor, Orca or Hermes](docs/chat-providers.md#use-orca-antigravity-cursor-or-hermes) in workspace **Settings** to use them in Chat and on the canvas. Try “Build a podcast factory with an episode ideas board, an outline writer and a human review step.” Review the proposed changes, request a revision, then choose **Approve** and **Open canvas**. No model is required to edit the canvas directly.
 
 [![Chat proposing a podcast factory](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat-proposal.png)](https://raw.githubusercontent.com/Zelto-ai/factory/09d811f014f2232e6e5a2d729c21d454e1a98e37/chat.mp4)
 
@@ -120,7 +124,7 @@ Use **Insert metric** in agent instructions, a task or a scheduled brief. For ex
 
 ## Run headlessly
 
-Rust alone builds the CLI, workers, API and stdio MCP server. Use an isolated copy of the starter to experiment without changing the repository.
+Rust alone builds the CLI, workers, API and both MCP transports. Use an isolated copy of the starter to experiment without changing the repository.
 
 ```sh
 cargo build --locked

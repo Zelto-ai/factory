@@ -119,7 +119,7 @@ impl Service {
             for id in before.symmetric_difference(&after) {
                 if auth.has_access(id)? {
                     return Err(format!(
-                        "Remove members and revoke invitations before changing workspace ID '{id}'."
+                        "Remove members and revoke invitations and MCP keys before changing workspace ID '{id}'."
                     ));
                 }
             }
@@ -291,6 +291,7 @@ impl Service {
                 return Ok(body);
             }
             Connection
+            | McpAccess { .. }
             | T3 { .. }
             | AgentConnection { .. }
             | AgentGrants { .. }

@@ -20,6 +20,7 @@ import type {
   Board,
   BoardRequest,
   ChatRequest,
+  McpAccessRequest,
   AgentConnectionProvider,
   AgentConnectionOperation,
   T3Request,
@@ -181,8 +182,10 @@ function writeAvatar(
   layout.agentAvatars = next;
 }
 
-function requestTimeout(action?: string): number {
-  switch (action) {
+function requestTimeout(command?: Command | AuthRequest): number {
+  if (command?.action === "chat" && command.request.operation === "apply")
+    return 300_000;
+  switch (command?.action) {
     case "install_cli":
       return 300_000;
     case "board_sync":
@@ -254,7 +257,7 @@ export class Factory {
       method: command ? "POST" : "GET",
       headers,
       body: command ? JSON.stringify(command) : undefined,
-      signal: deadline(this.#timeout ?? requestTimeout(command?.action), signal),
+      signal: deadline(this.#timeout ?? requestTimeout(command), signal),
       redirect: "error",
     });
     if (response.status === 401 && identity === this.#identity) this.#reset();
@@ -270,7 +273,7 @@ export class Factory {
       data = JSON.parse(body);
     } catch {
       const message =
-        response.ok || path === "session" || command?.action === "invite"
+        response.ok || path === "session" || command?.action === "invite" || command?.action === "mcp_access"
           ? "Factory returned invalid JSON."
           : body.slice(0, 240);
       throw new FactoryError(message || response.statusText, response.status);
@@ -381,6 +384,11 @@ export class Factory {
     return structuredClone(
       await this.#request<State>("state", undefined, signal),
     );
+  }
+
+  /** Owner only. Keys authenticate remote MCP clients for this workspace. */
+  mcpAccess(workspace: string, request: McpAccessRequest = { operation: "list" }) {
+    return this.command({ action: "mcp_access", workspace, request });
   }
 
   /** Owner only. Contains absolute host paths and no credentials. */

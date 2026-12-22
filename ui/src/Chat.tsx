@@ -71,12 +71,14 @@ function SetupControl({ details }: { details: string }) {
   if (control?.op !== 'open') return null
   const labels = {
     t3: 'T3 Code settings',
+    codex: 'Codex settings',
     members: 'Workspace members',
     settings: 'Workspace settings',
     definition: 'Workspace definition',
     updates: 'Updates',
     new_workspace: 'New workspace',
     connect_agent: 'Connect your agent',
+    remote_mcp: 'Connect T3 to Factory',
     cursor: 'Cursor',
     pi: 'Pi',
     hermes: 'Hermes',
@@ -91,6 +93,8 @@ function SetupControl({ details }: { details: string }) {
     switch (page) {
       case 'new_workspace':
         return open({ kind: 'create', item: 'workspace' })
+      case 'remote_mcp':
+        return open({ kind: 'help', remoteMcp: true })
       case 'connect_agent':
         return open({ kind: 'help' })
       case 'channels':
@@ -190,6 +194,7 @@ function Turn({
           </>
         )}
         {turn.status === 'answered' && turn.details && <SetupControl details={turn.details} />}
+        {applied && command && operations[0].action === 'install_cli' && <CodexSettingsLink />}
         {turn.status === 'failed' && !turn.answer && (
           <p className="error">The provider couldn’t finish this request. Check the model and try again.</p>
         )}
@@ -264,8 +269,17 @@ function Turn({
                 )}
                 {actionable && (
                   <button className="primary" disabled={busy || !verified} onClick={apply}>
-                    <Check />
-                    Approve
+                    {busy && command && operations[0].action === 'install_cli' ? (
+                      <>
+                        <LoaderCircle className="spin" />
+                        Installing…
+                      </>
+                    ) : (
+                      <>
+                        <Check />
+                        Approve
+                      </>
+                    )}
                   </button>
                 )}
               </div>
@@ -274,6 +288,15 @@ function Turn({
         )}
       </div>
     </article>
+  )
+}
+
+function CodexSettingsLink() {
+  const { openSettings } = useEditor()
+  return (
+    <button type="button" className="link" onClick={() => openSettings('codex')}>
+      Codex settings
+    </button>
   )
 }
 
@@ -569,6 +592,8 @@ function OwnerChat({
         }
       }
       if (operation === 'apply') {
+        if (JSON.parse(turn?.details ?? '{}').changes?.[0]?.action === 'install_cli')
+          setReload((n) => n + 1)
         await refresh()
         if (id === generation.current)
           notify(reviewed?.state?.command ? 'Action completed' : 'Changes applied to the canvas')
@@ -825,6 +850,10 @@ function OwnerChat({
                       'Choose a provider in the model picker to get started.'}
                   </p>
                   {!providerError && provider && !provider.available && installCli(provider)}
+                  {!providerError &&
+                    provider?.id === 'codex' &&
+                    !provider.available &&
+                    !provider.installCli && <CodexSettingsLink />}
                   {disconnected && (
                     <button className="link" onClick={() => openSettings(disconnected)}>
                       {connectionNames[disconnected]} connection settings

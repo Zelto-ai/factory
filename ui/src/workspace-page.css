@@ -749,3 +749,21 @@
   margin: 10px 0;
   line-height: 1.5;
 }
+.codex-settings .t3-connection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding-inline: 0;
+}
+.codex-settings .t3-heading {
+  justify-content: space-between;
+}
+.codex-settings h2 {
+  font-size: 16px;
+}
+.codex-settings .t3-connection > button {
+  justify-self: start;
+}
+.codex-settings details {
+  margin-top: 0;
+}

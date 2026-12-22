@@ -1,7 +1,9 @@
 //! Private identity store. The service authorizes the caller before it changes a
 //! workspace. This module owns credentials, immutable ownership and token lifetimes.
+mod mcp;
 mod picture;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+pub use mcp::{McpAccess, McpScope};
 use rand::{RngCore, rngs::OsRng};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
@@ -166,6 +168,10 @@ impl Auth {
             CREATE TABLE IF NOT EXISTS sessions(
               token_hash BLOB PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS mcp_keys(
+              id TEXT PRIMARY KEY, workspace TEXT NOT NULL, token_hash BLOB NOT NULL UNIQUE,
+              can_write INTEGER NOT NULL CHECK(can_write IN (0,1)), expires INTEGER NOT NULL, last_seen INTEGER, last_discovery INTEGER
+            );
             CREATE TABLE IF NOT EXISTS memberships(
               workspace TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id),
               role TEXT NOT NULL CHECK(role IN ('admin','editor','viewer')),
@@ -297,12 +303,13 @@ impl Auth {
     }
 
     /// Prevent workspace ID reuse from inheriting old grants. Ownership is
-    /// instance-wide, so only explicit members and unexpired invites count.
+    /// instance-wide, so members, active invites and MCP keys count.
     pub fn has_access(&self, workspace: &str) -> Result<bool> {
         self.lock()?
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM memberships WHERE workspace=?1)
-             OR EXISTS(SELECT 1 FROM invites WHERE workspace=?1 AND expires>unixepoch())",
+             OR EXISTS(SELECT 1 FROM invites WHERE workspace=?1 AND expires>unixepoch())
+             OR EXISTS(SELECT 1 FROM mcp_keys WHERE workspace=?1 AND expires>unixepoch())",
                 [workspace],
                 |r| r.get(0),
             )

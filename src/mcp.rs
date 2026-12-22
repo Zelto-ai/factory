@@ -1,4 +1,5 @@
-//! stdio adapter for the same commands accepted by the local HTTP API.
+//! Shared local stdio and workspace-scoped remote MCP adapters.
+pub mod remote;
 use factory::service::{Action, Service};
 use rmcp::{
     ServerHandler, ServiceExt,
@@ -9,10 +10,12 @@ use rmcp::{
     service::{RequestContext, RoleServer},
 };
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 struct FactoryTools {
     read_only: bool,
-    service: Service,
+    service: Arc<Service>,
+    remote: Option<factory::auth::McpScope>,
     tools: Vec<Tool>,
 }
 
@@ -100,12 +103,15 @@ fn description(name: &str) -> &'static str {
             "Authorize a local model for new work. Requires the current agent fingerprint and explicit owner confirmation of permissions including automated triggers."
         }
         "design" => {
-            "Build or edit a workspace. Send workspace alone for operation schemas. Pass edits to preview agent settings, clones, triggers, layout, comments, metrics, channels or merges. After user approval repeat the same edits with revision to apply."
+            "Build or edit a workspace. Send workspace alone for operation schemas. Preview a routine with create_trigger (kind schedule, agent or board, cron, timezone and task). New schedules start paused. Pass edits to preview agent settings, clones, triggers, layout, comments, metrics, channels or merges. After user approval repeat the same edits with revision to apply."
         }
         "remove_agent" => {
             "Remove an agent and its triggers from a specific factory. Set detach_boards to true only when asked to also detach linked channels that no remaining agent in this factory uses. Workspace channels, messages and task history are preserved."
         }
         "revoke_agent" => "Revoke future local model access for the named workspace agent.",
+        "mcp_access" => {
+            "List, create or revoke workspace keys for remote routine tools at /api/v1/mcp. Obtain explicit owner approval. Create returns a private token once. Prefer the Connect your agent dialog for private handoff."
+        }
         "connection" => {
             "Read the local read-only MCP client profile. It contains private host paths."
         }
@@ -187,7 +193,7 @@ fn tools(read_only: bool) -> Vec<Tool> {
                 .retain(|item| item != "action");
             let help = if read_only && name == "design" {
                 shape["properties"].as_object_mut().unwrap().remove("revision");
-                "Discover edit schemas with workspace alone, or supply edits for a preview. This read-only connection cannot apply revisions."
+                "Discover edit schemas with workspace alone, or supply edits for a preview. Use create_trigger with kind schedule to draft a routine for an agent or board. This read-only connection cannot apply revisions."
             } else if read_only && name == "metrics" {
                 shape["properties"]["request"]["oneOf"]
                     .as_array_mut()
@@ -209,14 +215,32 @@ fn tools(read_only: bool) -> Vec<Tool> {
 }
 impl ServerHandler for FactoryTools {
     fn get_info(&self) -> ServerConfig {
+        if let Some(scope) = &self.remote {
+            let workspace = &scope.workspace;
+            let access = if self.read_only {
+                "Preview only."
+            } else {
+                "Save only after approval with the exact revision."
+            };
+            return ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(format!(
+                "Factory workspace {workspace}. Discover agents with factory_state. Check schedules with factory_preview. Use factory_design to create paused routines with create_trigger, kind schedule. {access} Activate separately in Factory."
+            ));
+        }
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            "Inspect state. Prefer factory_design for scoped edits. Preview before applying an approved revision. Use factory serve separately for automatic execution. Do not approve human gates without authorization.")
+            "Use factory_state to identify the workspace and its agents. For recurring routines, check cron and timezone with factory_preview, then preview a paused create_trigger schedule with factory_design. Apply only an approved revision with write access. Enable triggers separately when authorized. Use factory serve separately for automatic execution. Do not approve human gates without authorization.")
     }
     async fn list_tools(
         &self,
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
+        if let Some(scope) = &self.remote {
+            // Report actual tools/list requests separately from connection attempts.
+            let _ = self
+                .service
+                .auth()
+                .and_then(|auth| auth.record_mcp_discovery(scope));
+        }
         Ok(ListToolsResult::with_all_items(self.tools.clone()))
     }
     fn get_tool(&self, name: &str) -> Option<Tool> {
@@ -265,6 +289,9 @@ impl ServerHandler for FactoryTools {
                 {
                     return Err("Read-only MCP permits only the list operation for metrics.".into());
                 }
+                if let Some(scope) = &self.remote {
+                    return remote::execute(&self.service, &scope.workspace, action);
+                }
                 self.service.execute(action)
             });
         Ok(match result {
@@ -277,7 +304,8 @@ impl ServerHandler for FactoryTools {
 pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
     let server = FactoryTools {
         read_only,
-        service,
+        service: Arc::new(service),
+        remote: None,
         tools: tools(read_only),
     }
     .serve(rmcp::transport::stdio())
@@ -290,7 +318,7 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 49);
+    assert_eq!(all.len(), 50);
     assert!(all.iter().any(|tool| tool.name == "factory_remove_agent"));
     assert!(
         !tools(true)

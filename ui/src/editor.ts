@@ -20,11 +20,11 @@ export type Panel =
       input?: string
       source?: { id: string; version: number }
     }
-  | { kind: 'help' }
+  | { kind: 'help'; remoteMcp?: boolean }
 export type ReportPage = 'activity' | 'doctor'
 export type ActivityFilter = Status | 'attention' | 'delivered' | 'acknowledged'
 export type SettingsPage =
-  'settings' | 'members' | 'definition' | 't3' | 'updates' | import('./providers').ConnectionId
+  'settings' | 'members' | 'definition' | 't3' | 'codex' | 'updates' | import('./providers').ConnectionId
 export type Selection = {
   workspace: string
   factory?: string

@@ -1,5 +1,7 @@
 # Build and operate Factory through MCP
 
+For T3 Code on a different machine, use [Remote URL](remote-mcp.md) to discover agents, preview and save paused routines in one workspace. The instructions below cover local stdio access.
+
 Run `cargo build --locked` and initialize a project with `factory init` if it has no definition. Configure an MCP client to launch the binary with an absolute configuration path. The server uses stdio.
 
 ```json
@@ -97,7 +99,7 @@ As project owner, open **Connect your agent** or press `?`. Choose Codex, Claude
 
 The terminal equivalents are `factory connect codex` and `factory connect claude`. Pass `--write` only for a trusted client. SDK owners can use `client.installAgent("codex")`. Full-access MCP clients can call `factory_install_agent` with explicit user approval. Existing unrelated settings are preserved. If a local skill differs, review it before replacing it.
 
-For T3 Code, paste the generated request into a thread in the desired project on the same machine. It runs `factory connect t3 --json` to install the Codex skill and check the server, then requests project-specific registration via T3 Code’s MCP tools. The terminal command alone leaves T3 settings intact.
+For T3 Code, select **Same machine** and paste the generated request into a thread in the desired project on the same machine. It runs `factory connect t3 --json` to install the Codex skill and check the server, then requests project-specific registration via T3 Code’s MCP tools. The terminal command alone leaves T3 settings intact.
 
 To remove the shared skill, remove only Factory’s unmodified `build-factory/SKILL.md` in `~/.agents/skills` or `~/.claude/skills` when no other project uses it.
 

@@ -10,11 +10,20 @@ The CLI uses `factory chat send -w studio --provider pi --model MODEL "What does
 
 ## Install a missing CLI from Factory
 
-In **Chat**, open the model picker and choose **Codex** or **Claude Code**. If the CLI is missing, choose **Install Codex CLI** or **Install Claude Code CLI**. The same action appears below the composer for the current provider and in the Codex settings of a canvas agent. Only the installation owner can start the download. Factory checks the provider again when installation finishes. Sign in on the host as the user running Factory and choose **Refresh models**. Claude chat still requires the host opt-in below.
+For Codex, open **Settings → Codex** as the installation owner. This checks the machine running Factory, even when you open the editor from another device.
+
+1. Choose **Install Codex CLI** if it’s missing. Factory reuses existing installations.
+2. If you see **Sign-in required**, copy the command and run it as the user running Factory on that machine. Use the same `CODEX_HOME` if the server sets one. Choose **Sign in with ChatGPT**.
+3. For a remote terminal, expand **Server without a browser?** and use the command ending in `login --device-auth`. Enable [device code login](https://developers.openai.com/codex/auth/#login-on-headless-devices) in ChatGPT security settings or ask your workspace admin. Open the link from the terminal in your browser and enter the code there. Keep the code private.
+4. Choose **Check again**. When the status is **Ready**, open Chat and select Codex. Canvas agents still need [individual authorization](local-agents.md).
+
+If another model is available, ask Factory Chat “Install Codex on the Factory host.” Check the proposed destination and choose **Approve**. This requires review even in Auto-apply mode. The model can see whether Codex is installed when you ask about it. The executable path and login stay out of the installation receipt.
+
+In **Chat**, open the model picker and choose **Codex** or **Claude Code**. If the CLI is missing, choose **Install Codex CLI** or **Install Claude Code CLI**. The same action appears below the composer for the current provider and under **Provider → Add provider → Codex** on the canvas. Only the installation owner can start the download. Factory checks the provider again when installation finishes. Sign in on the host as the user running Factory and choose **Refresh models**. Claude chat still requires the host opt-in below.
 
 Starting the server, opening the picker and refreshing providers never install software. On macOS and Linux (x64 or arm64), Factory fetches the native package for Codex 0.177.1 or Claude Code 2.1.346 from the npm registry, verifies the pinned SHA-512 digest and links the executable into `~/.local/bin`. The package stays under `~/.local/share/zelto-factory`. No npm installation, shell startup edits or elevated privileges are needed. Factory uses an existing executable on PATH first, then checks `~/.local/bin` even when it is outside PATH. It leaves existing files intact. If your shell cannot find the command, use `~/.local/bin/codex` or `~/.local/bin/claude`.
 
-For a headless host, run `factory install-cli codex` or `factory install-cli claude`. The SDK equivalent is `await client.installCli("codex")`. With explicit operator approval, a full-access MCP client can call `factory_install_cli` with `{"client":"claude"}`. The JSON action is `{"action":"install_cli","client":"codex"}`. The response includes the client, executable path and `installed` (false when reused). Installing a CLI leaves logins, MCP settings and canvas grants unchanged.
+For a headless host, run `factory install-cli codex` or `factory install-cli claude`. The SDK equivalent is `await client.installCli("codex")`. With explicit operator approval, a full-access MCP client can call `factory_install_cli` with `{"client":"codex"}`. The JSON action is `{"action":"install_cli","client":"codex"}`. The response includes the client, executable path and `installed` (false when reused). Installing a CLI leaves logins, MCP settings and canvas grants unchanged.
 
 ## Use Codex with ChatGPT
 

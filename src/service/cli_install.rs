@@ -125,6 +125,15 @@ impl Cli {
         })
     }
 
+    pub(super) fn installed(self) -> bool {
+        find(
+            self.name(),
+            &env::var_os("PATH").unwrap_or_default(),
+            env::var_os("HOME").as_deref().map(Path::new),
+        )
+        .is_some()
+    }
+
     pub fn install(self) -> Result<Value, String> {
         let home = env::var_os("HOME").map(PathBuf::from);
         self.ensure(

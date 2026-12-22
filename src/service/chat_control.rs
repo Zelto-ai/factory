@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 pub(super) const GUIDE: &str = r#"
 When a request needs private setup, an upload or interactive consent, return one local control instead of asking for secrets or claiming completion:
 {"answer":"Open T3 settings to approve the connection.","changes":[{"op":"open","page":"t3"}]}
-Pages: t3, members (invitations), settings (logo upload), definition, updates, new_workspace, connect_agent (install MCP or skill), pi, cursor, hermes, orca, channels, board_sync, agent_settings. For board_sync include id of the channel. For agent_settings include agent id. For channels an optional board id focuses a conversation. Use the specific edit or command for supported changes instead of navigation. No URLs or credentials."#;
+For a T3 Code agent connecting to Factory remotely or requesting a Factory MCP URL to build routines, use page remote_mcp. Only the owner can create or revoke keys there. Never request a token in chat. The reverse connection (Factory running T3 agents) uses page t3.
+Pages: remote_mcp, codex (check installation and sign in with ChatGPT), t3, members (invitations), settings (logo upload), definition, updates, new_workspace, connect_agent (install MCP or skill), pi, cursor, hermes, orca, channels, board_sync, agent_settings. For board_sync include id of the channel. For agent_settings include agent id. For channels an optional board id focuses a conversation. Use the specific edit or command for supported changes instead of navigation. No URLs or credentials."#;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Control {
@@ -44,8 +45,8 @@ pub(super) fn parse(ws: &Workspace, raw: &str) -> Result<Option<(String, String)
         "board_sync" => {
             ws.board(id)?;
         }
-        "t3" | "members" | "settings" | "definition" | "updates" | "new_workspace"
-        | "connect_agent" | "pi" | "cursor" | "hermes" | "orca" | "channels"
+        "remote_mcp" | "codex" | "t3" | "members" | "settings" | "definition" | "updates"
+        | "new_workspace" | "connect_agent" | "pi" | "cursor" | "hermes" | "orca" | "channels"
             if id.is_empty() => {}
         _ => return Err("Unknown setup destination.".into()),
     }

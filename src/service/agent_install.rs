@@ -188,6 +188,8 @@ impl Setup<'_> {
             || !init["result"]["capabilities"]["tools"].is_object()
             || list["id"] != 2
             || !has("factory_state")
+            || !has("factory_design")
+            || !has("factory_preview")
             || has("factory_save") != write
         {
             return Err(fail.into());
@@ -208,7 +210,9 @@ impl Setup<'_> {
             .args(["mcp", "get", self.name, "--json"])
             .output()
             .await
-            .map_err(|_| "Install the Codex CLI and make sure codex is on PATH.")?;
+            .map_err(
+                |_| "Check Settings → Codex or run factory install-cli codex on the Factory host.",
+            )?;
         if out.status.success() {
             return serde_json::from_slice(&out.stdout)
                 .map(Some)

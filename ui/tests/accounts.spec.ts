@@ -39,6 +39,62 @@ test('owner setup, onboarding, invitation and live removal in separate browser s
     await expect(page).toHaveURL(/#workspace=studio&page=chat$/)
     await button(page, 'Canvas').click()
     await expect(page).toHaveURL(/#workspace=studio&factory=support$/)
+    await page.keyboard.press('?')
+    const setup = page.getByRole('dialog', { name: 'Connect your agent' })
+    await setup.getByRole('button', { name: 'T3 Code' }).click()
+    await expect(button(page, 'Remote URL')).toHaveAttribute('aria-pressed', 'true')
+    const address = setup.getByLabel('Factory HTTPS address')
+    await address.fill('http://factory.example.org')
+    await expect(button(page, 'Create 30-day key')).toBeDisabled()
+    await address.fill('https://factory.example.org')
+    await expect(setup.locator('pre').first()).toHaveText('https://factory.example.org/api/v1/mcp')
+    await address.fill('https://factory.example.org/api/v1/mcp')
+    await setup.getByText('Check the HTTPS connection before creating a key').click()
+    await expect(setup.locator('pre').nth(1)).toHaveText(
+      "curl -i -X POST 'https://factory.example.org/api/v1/mcp'",
+    )
+    const write = setup.getByRole('switch', { name: /Save paused routines/ })
+    await expect(write).not.toBeChecked()
+    await write.check()
+    await button(page, 'Create 30-day key').click()
+    await expect(setup.getByText(/factory-.* · Save paused routines/)).toBeVisible()
+    await expect(setup.locator('pre').nth(1)).toContainText('t3_mcp_server_update')
+    await expect(setup.locator('pre').nth(1)).toContainText('request_secret')
+    await expect(setup.locator('pre').nth(2)).toContainText('factory_design')
+    await button(page, 'Show key').click()
+    const key = await setup.getByLabel('Private MCP key').inputValue()
+    expect(key.startsWith('fmcp_')).toBe(true)
+    expect((await setup.locator('pre').allTextContents()).some((s) => s.includes(key))).toBe(false)
+    expect((await page.request.post(url + '/api/v1/mcp', { data: {} })).status()).toBe(401)
+    await expect(setup.getByText(/No requests yet/)).toBeVisible()
+    const rpc = (method: string, params: object) =>
+      page.request.post(url + '/api/v1/mcp', {
+        headers: { Authorization: 'Bearer ' + key, Accept: 'application/json, text/event-stream' },
+        data: { jsonrpc: '2.0', id: 1, method, params },
+      })
+    expect(
+      (
+        await rpc('initialize', {
+          protocolVersion: '2025-11-25',
+          capabilities: {},
+          clientInfo: { name: 'test', version: '1' },
+        })
+      ).status(),
+    ).toBe(200)
+    await button(page, 'Refresh access').click()
+    await expect(setup.getByText(/Connected · waiting for tool discovery/)).toBeVisible()
+    expect((await rpc('tools/list', {})).status()).toBe(200)
+    await button(page, 'Refresh access').click()
+    await expect(setup.getByText(/^Tools listed /)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('?')
+    await setup.getByRole('button', { name: 'T3 Code' }).click()
+    await button(page, 'Remote URL').click()
+    await expect(button(page, 'Show key')).toHaveCount(0)
+    page.once('dialog', (d) => d.accept())
+    await button(page, 'Revoke').click()
+    await expect(setup.getByText('No active keys in this workspace.')).toBeVisible()
+    await page.keyboard.press('Escape')
     await button(page, 'Workspace Studio').click()
     await button(page, 'New workspace').click()
     await expect(page).toHaveURL(/page=new/)

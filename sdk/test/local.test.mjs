@@ -9,7 +9,7 @@ import test from "node:test";
 import { Factory, agentAvatar, suggestAgentAvatar } from "@zelto/factory";
 import { support } from "../examples/support.ts";
 
-async function server(t, authenticated = false) {
+async function server(t, authenticated = false, prepareHost) {
   const cwd = await mkdtemp(join(tmpdir(), "factory-sdk-"));
   await writeFile(
     join(cwd, "factory.yaml"),
@@ -18,9 +18,10 @@ async function server(t, authenticated = false) {
   const bin = resolve(process.env.FACTORY_BIN ?? "../target/debug/factory");
   const args = ["serve", "--port", "0"];
   if (!authenticated) args.push("--local-no-auth");
+  if (prepareHost) await prepareHost(cwd);
   const child = spawn(bin, args, {
     cwd,
-    env: { PATH: process.env.PATH, HOME: cwd },
+    env: { PATH: prepareHost ? cwd : process.env.PATH, HOME: cwd },
   });
   const closed = once(child, "close");
   t.after(async () => {
@@ -39,6 +40,20 @@ async function server(t, authenticated = false) {
   assert.ok(url, line);
   return authenticated ? url : new Factory({ baseUrl: url });
 }
+
+test("Codex installation reuses the same executable over HTTP and the SDK", async (t) => {
+  let path;
+  const client = await server(t, false, async (cwd) => {
+    path = join(cwd, "codex");
+    await writeFile(path, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  });
+  assert.deepEqual(await client.installCli("codex"), { client: "codex", path, installed: false });
+  const { providers } = await client.chat("test", { operation: "providers" });
+  const codex = providers.find((row) => row.id === "codex");
+  assert.equal(codex.cliPath, path);
+  assert.equal(codex.available, false);
+  assert.equal(codex.installCli, undefined);
+});
 
 test("removing an agent detaches only unused channels from that canvas", async (t) => {
   const client = await server(t);
@@ -980,4 +995,125 @@ test("design groups four widgets over HTTP and can dissolve the card without los
   const preview = await ws.design(ungroup);
   await ws.design(ungroup, preview.revision);
   assert.deepEqual(await read(), saved.map(({ groupId, ...rest }) => rest));
+});
+
+test("remote MCP discovers only routine tools, scopes revisions and checks keys on every request", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  await owner.setup({ name: "Owner", email: "owner@example.org", password: crypto.randomUUID() });
+  await owner.createWorkspace({ id: "private", name: "Hidden" });
+  const ws = owner.workspace("test");
+  await ws.createFactory({ id: "support", name: "Support" });
+  await ws.createAgent("support", {
+    id: "writer",
+    name: "Writer",
+    instructions: "Summarize",
+    provider: "mock",
+  });
+  const previewKey = await owner.mcpAccess("test", { operation: "create" });
+  const saveKey = await owner.mcpAccess("test", { operation: "create", write: true });
+  assert.equal(saveKey.path, "/api/v1/mcp");
+  assert.equal((await owner.mcpAccess("test")).token, undefined);
+  const rpc = (token, method, params = {}, headers = {}) =>
+    fetch(baseUrl + saveKey.path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+        ...headers,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+  assert.equal((await rpc(null, "tools/list")).status, 401);
+  assert.equal(
+    (await rpc(saveKey.token, "tools/list", {}, { Origin: "https://wrong.invalid" })).status,
+    403,
+  );
+  assert.equal(
+    (
+      await fetch(baseUrl + "/api/v1/state", {
+        headers: { Authorization: "Bearer " + saveKey.token },
+      })
+    ).status,
+    401,
+  );
+  const init = await rpc(saveKey.token, "initialize", {
+    protocolVersion: "2025-11-25",
+    capabilities: {},
+    clientInfo: { name: "fixture", version: "1" },
+  });
+  const info = (await init.json()).result;
+  assert.ok(info.capabilities.tools);
+  assert.match(info.instructions, /workspace test/);
+  assert.match(info.instructions, /factory_design/);
+  assert.equal((await owner.mcpAccess("test")).keys.find((key) => key.id === saveKey.id).lastDiscovery, null);
+  const list = async (key) => (await (await rpc(key.token, "tools/list")).json()).result.tools;
+  const tools = await list(previewKey);
+  assert.deepEqual(
+    tools.map((t) => t.name),
+    ["factory_design", "factory_preview", "factory_state"],
+  );
+  assert.equal(tools[0].inputSchema.properties.revision, undefined);
+  assert.ok((await list(saveKey))[0].inputSchema.properties.revision);
+  const call = async (key, name, args = {}) =>
+    (await rpc(key.token, "tools/call", { name: "factory_" + name, arguments: args })).json();
+  const state = async () =>
+    (await call(previewKey, "state")).result.structuredContent.config.workspaces;
+  assert.deepEqual(
+    (await state()).map((w) => w.id),
+    ["test"],
+  );
+  assert.ok(
+    (await call(saveKey, "mcp_access", { workspace: "test", request: { operation: "list" } }))
+      .error,
+  );
+  const cron = "0 9 * * 1-5",
+    timezone = "America/Montevideo";
+  assert.equal(
+    (await call(previewKey, "preview", { cron, timezone })).result.structuredContent.times.length,
+    5,
+  );
+  const request = {
+    workspace: "test",
+    edits: [
+      {
+        op: "create_trigger",
+        kind: "schedule",
+        id: "daily",
+        agent: "writer",
+        cron,
+        timezone,
+        task: "Check in",
+      },
+    ],
+  };
+  const design = async (key, args) => (await call(key, "design", args)).result;
+  assert.ok((await design(saveKey, { ...request, workspace: "private" })).isError);
+  assert.ok(
+    (
+      await design(saveKey, {
+        workspace: "test",
+        edits: [{ op: "rename", kind: "agent", id: "writer", name: "Other" }],
+      })
+    ).isError,
+  );
+  const draft = (await design(previewKey, request)).structuredContent;
+  assert.equal(draft.applied, false);
+  assert.equal(draft.preview.factories[0].agents[0].triggers[0].enabled, false);
+  const apply = { ...request, revision: draft.revision };
+  assert.ok((await design(previewKey, apply)).isError);
+  assert.ok((await design(saveKey, { ...apply, revision: "stale" })).isError);
+  assert.equal((await state())[0].factories[0].agents[0].triggers?.length ?? 0, 0);
+  assert.equal((await design(saveKey, apply)).structuredContent.applied, true);
+  assert.ok((await design(saveKey, apply)).isError);
+  const [trigger] = (await state())[0].factories[0].agents[0].triggers;
+  assert.equal(trigger.enabled, false);
+  assert.equal(trigger.timezone, timezone);
+  assert.ok((await owner.mcpAccess("test")).keys.every((k) => k.lastSeen && k.lastDiscovery));
+  const revoke = { operation: "revoke", id: saveKey.id };
+  await assert.rejects(owner.mcpAccess("private", revoke));
+  await owner.mcpAccess("test", revoke);
+  assert.equal((await rpc(saveKey.token, "tools/list")).status, 401);
+  assert.equal((await list(previewKey)).length, 3);
 });

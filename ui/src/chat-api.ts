@@ -4,6 +4,7 @@ export type ChatProvider = {
   id: string
   name: string
   accountLabel?: string
+  cliPath?: string
   installCli?: 'codex' | 'claude'
   models: string[]
   targets?: Map<string, import('./t3').T3Target>
@@ -61,5 +62,8 @@ export type ChatRequest =
     }
 
 export function chat(workspace: string, data: ChatRequest) {
-  return request<ChatState>({ action: 'chat', workspace, request: data })
+  return request<ChatState>(
+    { action: 'chat', workspace, request: data },
+    data.operation === 'apply' ? AbortSignal.timeout(300_000) : undefined,
+  )
 }

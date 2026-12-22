@@ -1,3 +1,4 @@
+import { useCliInstall } from './CliInstall'
 import { Select } from './Select'
 import { useEffect, useState } from 'react'
 import { ChevronRight, RefreshCw, X } from 'lucide-react'
@@ -8,7 +9,6 @@ import { agentProviderIcon, isConnection, isLocal, localProviders } from './prov
 import type { T3Status } from './t3'
 
 const setup: Record<string, string> = {
-  'factory-codex': 'Run codex login on the Factory host and sign in with ChatGPT.',
   'factory-ollama': 'Start Ollama on the Factory host and install a local model.',
   'factory-antigravity': 'Sign in to agy on the host and start Factory with FACTORY_ANTIGRAVITY=1.',
   'factory-grok': 'Sign in to the Grok CLI and start Factory with FACTORY_GROK=1.',
@@ -40,6 +40,7 @@ export function AgentProvider({
   const { workspace, snapshot, openSettings } = useEditor()
   const [adding, setAdding] = useState(false)
   const [revision, refresh] = useState(0)
+  const installCli = useCliInstall(() => refresh((n) => n + 1))
   const [host, setHost] = useState<ChatProvider[]>()
   const [connected, setConnected] = useState<boolean>()
   const [failed, fail] = useState(false)
@@ -139,6 +140,7 @@ export function AgentProvider({
           {additional.map((id) => {
             const name = id.replace(/^factory-/, '')
             const image = agentProviderIcon(id)
+            const provider = host?.find((p) => p.id === name)
             return (
               <div key={id}>
                 <button
@@ -156,9 +158,12 @@ export function AgentProvider({
                   <ChevronRight />
                 </button>
                 {guide === id && (
-                  <small>
-                    {setup[id]} {host?.find((p) => p.id === name)?.detail} Refresh providers when ready.
-                  </small>
+                  <>
+                    <small>
+                      {setup[id]} {provider?.detail} Refresh providers when ready.
+                    </small>
+                    {provider?.installCli && installCli(provider)}
+                  </>
                 )}
               </div>
             )

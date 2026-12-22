@@ -659,11 +659,25 @@ impl Service {
             } => {
                 read(&tx, workspace, &thread)?;
                 let (digest,details):(String,String)=tx.query_row("SELECT base,details FROM turns WHERE thread=?1 AND id=?2 AND status='proposed' AND NOT EXISTS (SELECT 1 FROM turns WHERE thread=?1 AND status='pending')",params![thread,turn],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"This proposal is no longer available. Check the latest reply.")?;
-                if chat_actions::parse(ws, &details)?.is_some() {
+                if let Some(proposal) =
+                    chat_actions::compile(ws, &details, &format!("chat-{turn}"))?
+                {
                     if digest != fingerprint(ws) || revision.as_deref() != Some(&digest) {
                         return Err("Preview this action again before approving it.".into());
                     }
-                    let result = chat_actions::execute(self, ws, &details, &turn)?;
+                    // The installer serializes downloads and reuses the executable on replay.
+                    // Release the chat writer while fetching the package. A newer proposal
+                    // or a deleted conversation must not be restored by the receipt.
+                    if proposal.installs_cli() {
+                        tx.commit().map_err(err)?;
+                        let result = chat_actions::execute(self, ws, proposal)?;
+                        db.execute(
+                            "UPDATE turns SET status='applied',answer=?1 WHERE thread=?2 AND id=?3 AND status='proposed'",
+                            params![result,thread,turn],
+                        ).map_err(err)?;
+                        return read(&db, workspace, &thread);
+                    }
+                    let result = chat_actions::execute(self, ws, proposal)?;
                     tx.execute(
                         "UPDATE turns SET status='applied',answer=?1 WHERE id=?2",
                         params![result, turn],

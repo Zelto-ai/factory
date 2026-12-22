@@ -1,4 +1,4 @@
-//! Local control plane. Publish only an individual signed hook via a reverse proxy.
+//! Local control plane. Proxy only individual signed hooks or the authenticated MCP endpoint.
 mod accounts;
 use accounts::Accounts;
 use axum::{
@@ -99,6 +99,17 @@ async fn command(
         }
     })
 }
+async fn remote_mcp(
+    State(app): State<Shared>,
+    Extension(accounts): Extension<Accounts>,
+    mut request: axum::extract::Request,
+) -> Result<Response, ApiError> {
+    let scope = accounts.mcp_scope(request.headers())?;
+    request.headers_mut().remove(header::AUTHORIZATION);
+    request.headers_mut().remove(header::COOKIE);
+    Ok(crate::mcp::remote::serve(app, scope, request).await)
+}
+
 async fn hook(
     State(app): State<Shared>,
     Path((workspace, id)): Path<(String, String)>,
@@ -189,6 +200,7 @@ fn router(app: Shared, port: u16, accounts: Accounts) -> Router {
             "/api/v1/pictures/{workspace}/{user}/{revision}",
             get(accounts::picture),
         )
+        .route("/api/v1/mcp", post(remote_mcp))
         .route("/api/v1/state", get(state))
         .route("/api/v1/command", post(command))
         .layer(DefaultBodyLimit::max(12 * 1024 * 1024))

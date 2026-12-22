@@ -26,6 +26,7 @@ export function selectionFromHash(hash: string, config: Config, owner = false): 
     page === 'definition' ||
     isConnection(page) ||
     page === 't3' ||
+    page === 'codex' ||
     page === 'updates' ||
     page === 'settings'
   )
@@ -62,6 +63,7 @@ export function selectionHash(selection: Selection) {
       'members',
       'definition',
       't3',
+      'codex',
       'updates',
       ...connectionIds,
     ].includes(selection.page ?? '') &&

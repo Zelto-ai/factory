@@ -121,6 +121,10 @@ if sys.argv[1] == 'bridge.mjs':
 
 def check(exe, cwd, env, read_only):
     env = dict(env, FACTORY_EMAIL="owner@example.org", FACTORY_PASSWORD=secrets.token_urlsafe(24))
+    codex = Path(cwd) / "codex"
+    codex.write_text("#!/bin/sh\nexit 1\n")
+    codex.chmod(0o700)
+    env["PATH"] = cwd + os.pathsep + env["PATH"]
     args = [exe, "mcp"] + (["--read-only"] if read_only else [])
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, cwd=cwd, env=env) as proc:
@@ -206,7 +210,7 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  15 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 49
+            assert len(tools) == 50
             assert [t["name"] for t in tools] == sorted(t["name"] for t in tools)
             assert not next(t for t in tools if t["name"] == "factory_design")["annotations"]["readOnlyHint"]
             assert "clone_agent" in json.dumps(call("design", workspace="studio")["schema"])
@@ -250,6 +254,11 @@ def check(exe, cwd, env, read_only):
             assert call("metrics", workspace="sandbox", request={"operation": "list"})["metrics"] == []
             cli_schema = next(t["inputSchema"] for t in tools if t["name"] == "factory_install_cli")
             assert cli_schema["properties"]["client"]["enum"] == ["codex", "claude"]
+            reused = {"client": "codex", "installed": False, "path": str(codex)}
+            assert call("install_cli", client="codex") == reused
+            cli_install = [exe, "install-cli", "codex"]
+            assert json.loads(subprocess.check_output(cli_install + ["--json"], cwd=cwd, env=env)) == reused
+            assert "login --device-auth" in subprocess.check_output(cli_install, cwd=cwd, env=env, text=True)
             agent = call("agent_connection", workspace="studio", provider="cursor", operation="status")
             assert agent["id"] == "cursor" and not agent["connected"]
             status = subprocess.check_output([exe, "agent-connection", "cursor", "-w", "studio", "--json"],
@@ -304,6 +313,14 @@ def check(exe, cwd, env, read_only):
                                         capture_output=True, check=True, timeout=10)
                 return json.loads(result.stdout)
 
+            access = call("mcp_access", workspace="qa", request={"operation": "create"})
+            assert access["token"] and access["path"] == "/api/v1/mcp"
+            listed = cli("mcp-access", "list")
+            assert "token" not in listed and listed["keys"][0]["id"] == access["id"]
+            assert not cli("mcp-access", "revoke", access["id"])["keys"]
+            created = cli("mcp-access", "create", "--write")
+            assert created["keys"][0]["write"]
+            assert not call("mcp_access", workspace="qa", request={"operation": "revoke", "id": created["id"]})["keys"]
             cli("metrics", "record", "clicks", "17", "--key", "page-stats")
             text = "{{metrics.clicks}} clicks"
             assert cli("simulate", "scout", text)["output"] == "Reproduce 17 clicks"

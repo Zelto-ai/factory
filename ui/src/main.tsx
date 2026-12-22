@@ -41,6 +41,7 @@ const captions: Partial<Record<NonNullable<Selection['page']>, string>> = {
   members: 'Settings',
   definition: 'Settings',
   t3: 'Settings',
+  codex: 'Settings',
   updates: 'Settings',
   cursor: 'Settings',
   orca: 'Settings',
@@ -83,6 +84,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     selection.page === 'definition' ||
     isConnection(selection.page) ||
     selection.page === 't3' ||
+    selection.page === 'codex' ||
     selection.page === 'updates'
       ? selection.page
       : undefined
@@ -107,7 +109,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const [phone, setPhone] = useState(() => matchMedia('(max-width: 690px)').matches)
   const [tool, setTool] = useState<Tool>('select')
   const [panel, setPanel] = useState<Panel>()
-  const [connecting, setConnecting] = useState(false)
+  const [connecting, setConnecting] = useState<false | 'local' | 'remote'>(false)
   const [palette, setPalette] = useState(false)
   const [sidebar, setSidebar] = useState(() => !narrow())
   const canvasDraft = useRef(false)
@@ -177,7 +179,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   }
   function open(next?: Panel) {
     if (next?.kind === 'rename' && next.item === 'workspace') return context.openSettings()
-    if (next?.kind === 'help') return setConnecting(true)
+    if (next?.kind === 'help') return setConnecting(next.remoteMcp ? 'remote' : 'local')
     if (next && JSON.stringify(next) === JSON.stringify(panel)) return
     if (
       report &&
@@ -603,7 +605,9 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
               </CanvasMetrics>
             )}
           </main>
-          {connecting && <HelpPanel close={() => setConnecting(false)} />}
+          {connecting && (
+            <HelpPanel remoteMcp={connecting === 'remote'} close={() => setConnecting(false)} />
+          )}
           {palette && <Palette close={() => setPalette(false)} />}
           <UpdateNotice />
           {store.offline ? (

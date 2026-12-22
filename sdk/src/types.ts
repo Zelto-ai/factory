@@ -507,6 +507,19 @@ export type ListenerResult = ListenerKey & {
 
 /** Applies to one send. Omitted permission defaults to ask_first. */
 export type ChatPermission = "plan_only" | "ask_first" | "auto_accept_edits" | "auto_apply";
+export type McpAccessRequest =
+  | { operation: "list" }
+  | { operation: "create"; write?: boolean }
+  | { operation: "revoke"; id: string };
+export type McpAccessResult = {
+  workspace: string;
+  path: string;
+  keys: { id: string; write: boolean; expires: number; lastSeen: number | null; lastDiscovery: number | null }[];
+  /** Returned on creation only. Keep the bearer token private. */
+  token?: string;
+  id?: string;
+};
+
 export type ChatRequest =
   | {operation:"providers" | "list"}
   | {operation:"read" | "delete"; thread:string}
@@ -517,7 +530,7 @@ export type ChatRequest =
     ));
 export type ChatThread = { id: string; title: string; updated: number; provider?: string; model?: string; status?: ChatTurn['status']; factory?: string };
 export type ChatTurn = {artifacts?:Artifact[];id:string;text:string;answer:string;provider:string;model:string;effort?:string;changes:string[];status:"pending"|"answered"|"proposed"|"applied"|"cancelled"|"failed"|"superseded";factory?:string;created:number;details?:string};
-export type ChatState = {command?:string;preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;installCli?:"codex"|"claude";connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
+export type ChatState = {command?:string;preview?:Workspace; revision?:string; updated?:boolean;threads?: ChatThread[]; thread?:ChatThread; turns?:ChatTurn[]; providers?: {id:string;name:string;accountLabel?:string;cliPath?:string;installCli?:"codex"|"claude";connected?:boolean;models:string[];catalog?:{id:string;name:string;efforts:string[];defaultEffort?:string}[];available:boolean;detail:string}[]};
 
 export type AgentGrants = { agents: {agent:string;provider:string;model:string;runtimeMode?:T3RuntimeMode;fingerprint:string;granted:boolean;reason:string;triggers:{id:string;kind:string;target:string;enabled:boolean}[]}[] };
 export type AgentConnectionProvider = "pi" | "cursor" | "orca" | "hermes";
@@ -608,6 +621,7 @@ export type Command =
   | { action: "state" }
   | { action: "install_cli"; client: "codex" | "claude" }
   | { action: "install_agent"; client: "codex" | "claude" | "t3"; write?: boolean }
+  | { action: "mcp_access"; workspace: string; request: McpAccessRequest }
   | { action: "connection" }
   | { action: "schema" }
   | { action: "validate"; config: ConfigInput }
@@ -653,6 +667,7 @@ interface Results {
   listener: ListenerResult;
   install_cli: { client: "codex" | "claude"; installed: boolean; path: string };
   install_agent: { name: string; skill: string; verified: boolean; registered: boolean; server: { command: string; args: string[] } };
+  mcp_access: McpAccessResult;
   connection: { mcpServers: Record<string, { command: string; args: string[] }> };
   schema: Record<string, unknown>;
   validate: { valid: true };

@@ -713,7 +713,7 @@ function WirePanel({ wire }: { wire: Wire }) {
   )
 }
 
-export function HelpPanel({ close }: { close: () => void }) {
+export function HelpPanel({ close, remoteMcp }: { close: () => void; remoteMcp?: boolean }) {
   const { workspace } = useEditor()
   if (useViewer(workspace.id))
     return (
@@ -733,7 +733,7 @@ export function HelpPanel({ close }: { close: () => void }) {
       </ConnectAgent>
     )
   return (
-    <ConnectAgent close={close}>
+    <ConnectAgent close={close} remoteMcp={remoteMcp}>
       <section className="help">
         <h3>Send a task through a factory</h3>
         <ol>

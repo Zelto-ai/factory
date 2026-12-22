@@ -67,7 +67,7 @@ factory --version
 
 ## Choose a chat provider
 
-The owner lands in Chat. To use a ChatGPT subscription, install the Codex CLI and run `codex login` on the Factory machine. Choose ChatGPT during sign-in. You can also [enable Claude Code on your personal machine](https://github.com/Zelto-ai/factory/blob/stack/44-send-back/docs/chat-providers.md#use-claude-code-on-your-personal-machine) or [use local Ollama](https://github.com/Zelto-ai/factory/blob/stack/44-send-back/docs/chat-providers.md#use-ollama-locally). Select **Factories** to work without a model. Invited members open the canvas directly.
+The owner lands in Chat. Open **Settings → Codex** to [install Codex and check ChatGPT sign-in](chat-providers.md#install-a-missing-cli-from-factory) on the Factory machine. From a terminal on that machine, use `factory install-cli codex` and follow the printed sign-in instructions. You can also [enable Claude Code on your personal machine](https://github.com/Zelto-ai/factory/blob/stack/44-send-back/docs/chat-providers.md#use-claude-code-on-your-personal-machine) or [use local Ollama](https://github.com/Zelto-ai/factory/blob/stack/44-send-back/docs/chat-providers.md#use-ollama-locally). Select **Factories** to work without a model. Invited members open the canvas directly.
 
 ## Start a project
 

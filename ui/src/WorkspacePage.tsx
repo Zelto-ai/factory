@@ -23,6 +23,7 @@ import { useAuth } from './Auth'
 import { uniqueId } from './graph'
 import { describe } from './store'
 import { LogoPicker, WorkspaceLogo } from './WorkspaceLogo'
+import { CodexSettings } from './CodexSettings'
 import { T3Settings } from './T3Settings'
 import { Updates } from './Updates'
 import { DefinitionPanel } from './DefinitionPanel'
@@ -64,7 +65,9 @@ export function WorkspacePage({
   const t3 = mode === 't3'
   const updates = mode === 'updates'
   const connection = isConnection(mode)
-  const settings = connection || t3 || updates || mode === 'settings' || mode === 'members' || definition
+  const codex = mode === 'codex'
+  const ownerOnly = connection || t3 || updates || codex
+  const settings = ownerOnly || mode === 'settings' || mode === 'members' || definition
   const [base, setBase] = useState(snapshot.config)
   const original = base.workspaces.find((w) => w.id === workspace.id) ?? workspace
   const [name, setName] = useState(creating ? initialName : workspace.name)
@@ -97,10 +100,10 @@ export function WorkspacePage({
           ? 'Name your workspace'
           : 'Workspace settings'
   useEffect(() => {
-    if (definition || t3 || updates || connection) return
+    if (definition || ownerOnly) return
     dirty(changed)
     return () => dirty(false)
-  }, [changed, dirty, definition, t3, updates, connection])
+  }, [changed, dirty, definition, ownerOnly])
   useEffect(() => {
     if (!settings) document.title = title + ' · Factory'
     document.querySelector<HTMLElement>('.setup-content h1')?.focus()
@@ -150,10 +153,10 @@ export function WorkspacePage({
       setPending(false)
     }
   }
-  if ((!allowed && !definition) || ((t3 || updates || connection) && !user.owner))
+  if ((!allowed && !definition) || (ownerOnly && !user.owner))
     return (
       <div className="loading">
-        <h1>{t3 || updates || connection ? 'Owner access required' : 'Administrator access required'}</h1>
+        <h1>{ownerOnly ? 'Owner access required' : 'Administrator access required'}</h1>
         <button className="secondary" onClick={close}>
           Return to workspace
         </button>
@@ -197,6 +200,11 @@ export function WorkspacePage({
               {user.owner && (
                 <button aria-current={t3 ? 'page' : undefined} onClick={() => openSettings('t3')}>
                   <img width="16" height="16" alt="" src="/assets/client-t3.png" /> T3 Code
+                </button>
+              )}
+              {user.owner && (
+                <button aria-current={codex ? 'page' : undefined} onClick={() => openSettings('codex')}>
+                  <img width="16" height="16" alt="" src={chatProviderIcon('codex')} /> Codex
                 </button>
               )}
               {user.owner &&
@@ -243,6 +251,8 @@ export function WorkspacePage({
         </button>
         {connection ? (
           <AgentConnectionSettings key={JSON.stringify([workspace.id, mode])} provider={mode} />
+        ) : codex ? (
+          <CodexSettings key={workspace.id} />
         ) : t3 ? (
           <T3Settings key={workspace.id} />
         ) : updates ? (

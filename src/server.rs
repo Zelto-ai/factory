@@ -239,6 +239,25 @@ async fn worker(app: Shared) {
     }
 }
 
+async fn persist_activity(app: Shared, mut stop: tokio::sync::oneshot::Receiver<()>) {
+    loop {
+        let closing = tokio::select! {
+            _ = sleep(Duration::from_secs(60)) => false,
+            _ = &mut stop => true,
+        };
+        let service = app.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || service.flush_mcp_activity()).await,
+            Ok(Ok(()))
+        ) {
+            eprintln!("Could not save MCP activity timestamps.");
+        }
+        if closing {
+            break;
+        }
+    }
+}
+
 async fn scheduler(app: Shared) {
     while !app.updates.is_closing() {
         if let Err(e) = app.config().and_then(|cfg| app.schedule(&cfg, now())) {
@@ -333,6 +352,10 @@ pub async fn serve(
     }
     let (restart, mut restarting) = tokio::sync::watch::channel(None);
     let service = app.clone();
+    #[cfg(target_os = "linux")]
+    let monitor = crate::watchdog::start(port)?;
+    let (stop_activity, stop) = tokio::sync::oneshot::channel();
+    let activity = tokio::spawn(persist_activity(app.clone(), stop));
     let server = axum::serve(listener, router(app, port, accounts)).with_graceful_shutdown({
         let service = service.clone();
         async move {
@@ -363,7 +386,13 @@ pub async fn serve(
         result = server => result,
         _ = overdue => Ok(()),
     };
+    #[cfg(target_os = "linux")]
+    if let Some(monitor) = monitor {
+        monitor.abort();
+    }
     service.updates.close();
+    let _ = stop_activity.send(());
+    let _ = activity.await;
     if desktop {
         service.updates.drain().await;
     }

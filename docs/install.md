@@ -6,7 +6,7 @@ Factory runs as one native executable with the browser editor, CLI, MCP server, 
 
 With a [Factory for Mac](https://github.com/Zelto-ai/factory/blob/main/mac/README.md) ZIP for your Mac, unzip it, move **Factory.app** to Applications and open it. The app starts its own local project and includes the full editor. macOS 14 or later is required. Development ZIPs use a local signature and may be blocked by macOS.
 
-The Mac app includes Node and [Pi](local-agents.md#run-pi-inside-factory). The standalone package embeds the Pi worker and needs Node.js 24 on PATH to run it. For a development build, run `npm --prefix integrations/pi ci --ignore-scripts` and `npm --prefix integrations/pi run build` before compiling Rust. The install and packaging scripts do this automatically.
+The Mac app includes Node and [Pi](https://github.com/Zelto-ai/factory/blob/main/docs/local-agents.md#run-pi-inside-factory). The standalone package embeds the Pi worker and needs Node.js 24 on PATH to run it. For a development build, run `npm --prefix integrations/pi ci --ignore-scripts` and `npm --prefix integrations/pi run build` before compiling Rust. The install and packaging scripts do this automatically.
 
 The following instructions are for the standalone CLI and server.
 
@@ -52,11 +52,11 @@ Already have a verified archive? Skip to [unpacking the binary](#use-a-ci-archiv
 Use stable Rust with Cargo, Node.js 24 with npm, Git and a C compiler. On macOS, install the Xcode Command Line Tools. On Ubuntu, install the build-essential package. The build uses the repository’s npm and Cargo lockfiles.
 
 ```sh
-git clone --depth 1 --branch stack/44-send-back https://github.com/Zelto-ai/factory.git factory-src &&
+git clone --depth 1 --branch main https://github.com/Zelto-ai/factory.git factory-src &&
   (cd factory-src && ./scripts/install.sh)
 ```
 
-This command uses the preview branch. To choose another revision, replace `stack/44-send-back` with the desired tag or branch. The installer builds the editor before compiling Rust. A plain Cargo Git install skips the editor. The default destination is `$HOME/.cargo/bin/factory`, or `$CARGO_HOME/bin/factory` if you set Cargo’s home. To choose a different directory, run `./scripts/install.sh --bin-dir "$HOME/.local/bin"`. The installer leaves shell profiles alone and refuses to replace an existing executable unless you pass `--force`.
+To choose another revision, replace `main` with the desired tag or branch. The installer builds the editor before compiling Rust. A plain Cargo Git install skips the editor. The default destination is `$HOME/.cargo/bin/factory`, or `$CARGO_HOME/bin/factory` if you set Cargo’s home. To choose a different directory, run `./scripts/install.sh --bin-dir "$HOME/.local/bin"`. The installer leaves shell profiles alone and refuses to replace an existing executable unless you pass `--force`.
 
 If your shell cannot find the command, use the full path printed by the installer or add the chosen directory to your shell’s PATH. For the default installation, run this in the current shell.
 
@@ -67,7 +67,7 @@ factory --version
 
 ## Choose a chat provider
 
-The owner lands in Chat. Open **Settings → Codex** to [install Codex and check ChatGPT sign-in](chat-providers.md#install-a-missing-cli-from-factory) on the Factory machine. From a terminal on that machine, use `factory install-cli codex` and follow the printed sign-in instructions. You can also [enable Claude Code on your personal machine](https://github.com/Zelto-ai/factory/blob/stack/44-send-back/docs/chat-providers.md#use-claude-code-on-your-personal-machine) or [use local Ollama](https://github.com/Zelto-ai/factory/blob/stack/44-send-back/docs/chat-providers.md#use-ollama-locally). Select **Factories** to work without a model. Invited members open the canvas directly.
+The owner lands in Chat. Open **Settings → Codex** to [install Codex and check ChatGPT sign-in](https://github.com/Zelto-ai/factory/blob/main/docs/chat-providers.md#install-a-missing-cli-from-factory) on the Factory machine. From a terminal on that machine, use `factory install-cli codex` and follow the printed sign-in instructions. You can also [enable Claude Code on your personal machine](https://github.com/Zelto-ai/factory/blob/main/docs/chat-providers.md#use-claude-code-on-your-personal-machine) or [use local Ollama](https://github.com/Zelto-ai/factory/blob/main/docs/chat-providers.md#use-ollama-locally). Select **Factories** to work without a model. Invited members open the canvas directly.
 
 ## Start a project
 
@@ -77,9 +77,38 @@ Keep each project in its own directory, separate from the source checkout.
 mkdir my-factory && cd my-factory && factory init && factory serve
 ```
 
-Open [127.0.0.1:4141](http://127.0.0.1:4141) and create the owner account. The starter uses mock agents. To start with a scriptwriting workflow instead, use `factory init --template content` in an empty directory. With the content starter, choose **Factories → Research** and [walk through both channel reviews](https://github.com/Zelto-ai/factory/blob/stack/44-send-back/examples/content/README.md#in-the-editor). Stop the server with Ctrl+C. To reopen a project, run `factory serve` from its directory.
+Open [127.0.0.1:4141](http://127.0.0.1:4141) and create the owner account. The starter uses mock agents. To start with a scriptwriting workflow instead, use `factory init --template content` in an empty directory. With the content starter, choose **Factories → Research** and [walk through both channel reviews](https://github.com/Zelto-ai/factory/blob/main/examples/content/README.md#in-the-editor). Stop the server with Ctrl+C. To reopen a project, run `factory serve` from its directory.
 
 Keep the local `.factory/` directory private. It holds accounts and task history. The CLI and MCP tools use your operating system’s file access. Give only trusted callers access to the project directory.
+
+## Linux systemd service and optional HTTP watchdog
+
+The Linux server can send health notifications to systemd from its existing runtime. There is one executable and one server process. On a systemd host with `systemd-sysusers` and `runuser`, inspect the service and its watchdog settings, then install from a **trusted release**. Run the privileged command from the verified download, outside the writable service directory. Finish active work first because enabling supervision restarts the service.
+
+```sh
+./factory install-service --watchdog --dry-run
+sudo ./factory install-service --watchdog
+./factory watchdog --once --json
+systemctl show zelto-factory -p MainPID -p WatchdogUSec -p WatchdogTimestampMonotonic -p NRestarts
+```
+
+The standard installation uses `/var/lib/zelto-factory/bin/factory`, a private `/var/lib/zelto-factory/project` and loopback port 4141. It initializes the starter if the definition is missing. Create the owner account before exposing the server. Setup preserves an existing server unit and definition and refuses to replace a different installed binary. Use the normal update mechanism for upgrades. Omitting `--watchdog` leaves existing supervision settings unchanged.
+
+The installer disables the old `zelto-factory-watchdog.service` if present, restores private binary permissions and adds `50-watchdog.conf` under `/etc/systemd/system/zelto-factory.service.d/`. It restarts Factory so systemd supplies the watchdog environment. Verify that the monotonic timestamp advances before removing any retired monitor unit. The standalone monitor command is retired. The one-shot diagnostic still checks port 4141.
+
+Every 20 seconds, starting immediately, the server checks its bound loopback port with an anonymous GET to `/api/v1/session`. It uses a 4 KiB buffer and a five-second deadline including the body. Only a complete HTTP 200 response with a body permits a `WATCHDOG=1` notification. Checks bypass the public proxy and launch no subprocess. A process outside systemd supervision does not run the loop.
+
+If no heartbeat arrives for 75 seconds, systemd sends SIGTERM, allows up to 15 seconds for shutdown, then forces termination if necessary. The standard unit restarts Factory after four seconds. Manual stops are respected. For diagnostics use `journalctl -u zelto-factory.service`. To disable supervision, remove only the installer’s `50-watchdog.conf`, run `sudo systemctl daemon-reload` and restart the server during a maintenance window.
+
+### Small-memory ARM64 build
+
+For a dedicated 64-bit Raspberry Pi OS (Debian 13) host, the following native Linux build uses the Rust toolchain's LLD to pack relative relocations. This reduces the pages loaded from the executable. Run after building the UI and Pi assets. Keep the same release verification key when rebuilding an auto-updating installation. The flags apply to this build only. Use the standard build for distributions without packed relocation support.
+
+```sh
+cargo rustc --locked --release --bin factory -- \
+  -C link-arg="-B$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld/" \
+  -C link-arg=-fuse-ld=lld -C link-arg=-Wl,-z,pack-relative-relocs -C strip=symbols
+```
 
 ## Install the web app
 

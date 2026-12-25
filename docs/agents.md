@@ -1,6 +1,6 @@
 # Build and operate Factory through MCP
 
-For T3 Code on a different machine, use [Remote URL](remote-mcp.md) to discover agents, preview and save paused routines in one workspace. The instructions below cover local stdio access.
+For a client on another machine, use [Remote URL](remote-mcp.md). Choose Full control for project-wide owner operations or a routine key to preview or save paused schedules in one workspace. The instructions below cover local stdio access.
 
 Run `cargo build --locked` and initialize a project with `factory init` if it has no definition. Configure an MCP client to launch the binary with an absolute configuration path. The server uses stdio.
 

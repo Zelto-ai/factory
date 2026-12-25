@@ -3,7 +3,8 @@
 mod mcp;
 mod picture;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
-pub use mcp::{McpAccess, McpScope};
+pub(crate) use mcp::McpActivity;
+pub use mcp::{McpAccess, McpExpiry, McpScope};
 use rand::{RngCore, rngs::OsRng};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
@@ -27,6 +28,19 @@ pub struct User {
     pub roles: HashMap<String, String>,
 }
 
+impl User {
+    fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            email: row.get(2)?,
+            owner: row.get(3)?,
+            picture: row.get(4)?,
+            roles: HashMap::new(),
+        })
+    }
+}
+
 // The channel directory must not expose login addresses, invitations or roles.
 #[derive(Clone, Serialize)]
 pub(crate) struct ChannelMember {
@@ -40,6 +54,7 @@ pub(crate) struct ChannelMember {
 
 pub struct Auth {
     db: Mutex<Connection>,
+    pub(crate) mcp_activity: std::sync::Arc<McpActivity>,
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -150,8 +165,14 @@ impl Auth {
         #[cfg(unix)]
         if path != Path::new(":memory:") {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-                .map_err(|_| "Cannot secure authentication database.")?;
+            let mode = std::fs::metadata(path)
+                .map_err(|_| "Cannot inspect authentication database.")?
+                .permissions()
+                .mode();
+            if mode & 0o7777 != 0o600 {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                    .map_err(|_| "Cannot secure authentication database.")?;
+            }
         }
         db.busy_timeout(Duration::from_secs(5)).map_err(storage)?;
         db.execute_batch("
@@ -191,7 +212,18 @@ impl Auth {
               token_hash BLOB NOT NULL UNIQUE, expires INTEGER NOT NULL,
               UNIQUE(workspace,email)
             );").map_err(storage)?;
-        Ok(Self { db: Mutex::new(db) })
+        Ok(Self {
+            db: Mutex::new(db),
+            mcp_activity: Default::default(),
+        })
+    }
+
+    /// Keep authorization reads independent of the background writer. Only
+    /// the long-lived server connection needs to select this persistent mode.
+    pub fn enable_wal(&self) -> Result<()> {
+        self.lock()?
+            .execute_batch("PRAGMA journal_mode=WAL;")
+            .map_err(storage)
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
@@ -269,16 +301,7 @@ impl Auth {
                 "SELECT u.id,u.name,u.email,u.owner,p.revision FROM users u LEFT JOIN pictures p ON p.user_id=u.id
             JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=?1 AND s.expires>unixepoch()",
                 [digest(token)],
-                |row| {
-                    Ok(User {
-                        id: row.get(0)?,
-                        name: row.get(1)?,
-                        email: row.get(2)?,
-                        owner: row.get(3)?,
-                        picture: row.get(4)?,
-                        roles: HashMap::new(),
-                    })
-                },
+                User::from_row,
             )
             .optional()
             .map_err(storage)?

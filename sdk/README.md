@@ -29,7 +29,9 @@ For a separate ESM project, run `npm pack` inside `sdk/` and install the resulti
 
 ## Remote MCP for T3 agents
 
-An authenticated owner can list keys with `await client.mcpAccess("studio")`, issue one with `await client.mcpAccess("studio", { operation: "create", write: true })` and revoke it with `await client.mcpAccess("studio", { operation: "revoke", id })`. Omit `write` for preview access. Creation returns a private token once. Keep it out of logs. The returned `path` is relative to the HTTPS proxy. See [remote MCP setup and permissions](../docs/remote-mcp.md).
+An authenticated owner can list keys with `await client.mcpAccess("studio")`, issue one with `await client.mcpAccess("studio", { operation: "create", write: true })` and revoke it with `await client.mcpAccess("studio", { operation: "revoke", id })`. Omit `write` for preview access. To grant owner permissions for all workspaces and the host, use `await client.mcpAccess("studio", { operation: "create_full_control" })`. These keys have `fullControl: true` and can be listed and revoked from any workspace. The routine option `write: true` stays limited to saving paused schedules.
+
+Both creation requests accept `expires` with `"30d"` (default), `"90d"`, `"1y"` or `"never"`. For example, `await client.mcpAccess("studio", { operation: "create", expires: "1y" })` issues a preview key for one year. Each active key reports `expires` in Unix seconds, or `null` if it stays active until revoked. Creation returns a private token once. Keep it out of logs. The returned `path` is relative to the HTTPS proxy. See [remote MCP setup and permissions](../docs/remote-mcp.md).
 
 ## Sign in and manage access
 

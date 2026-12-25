@@ -13,9 +13,11 @@ Build teams of agents and people that pick up work from shared boards. You can d
 
 For separate reports and requests for help, enable [selective delivery](SPEC.md#selective-delivery) on the agent’s **Boards** tab.
 
-## Install the preview
+## Install Factory
 
 On macOS 14 or later, [Factory for Mac](mac/README.md) includes the engine, editor and an offline sample project. Open the app and create a local account to get started. Choose **Open editor** to build a factory or use Chat.
+
+On Linux, [install the server and its optional HTTP watchdog](docs/install.md#linux-systemd-service-and-optional-http-watchdog) with `sudo ./factory install-service --watchdog` from a trusted release. Factory sends health notifications to systemd from the server process.
 
 Use [the install guide](docs/install.md) for requirements, platform archives and upgrades. On macOS or Linux with stable Rust, a C compiler and Node 24, start from this checkout.
 
@@ -51,7 +53,7 @@ Choose an agent on the canvas and look under **Provider**. An unconfigured agent
 
 ## Connect T3 Code
 
-**Create routines from T3 agents.** In Factory, open **Connect your agent → T3 Code → Remote URL**. Use the workspace’s HTTPS MCP endpoint and a private key. Enable **Save paused routines** to let agents save schedules after review. [Publish the endpoint and verify tool discovery](docs/remote-mcp.md)
+**Control Factory from T3 agents.** In Factory, open **Connect your agent → T3 Code → Remote URL** and enter the HTTPS address. Choose **Full control** only for a trusted client that needs owner access to every workspace and the Factory host. For schedules in one workspace, choose **Preview only** or **Save paused routines**. Keys expire after 30 days by default. Choose 90 days, one year or no expiration under **Key expiration**. [Publish the endpoint and verify tool discovery](docs/remote-mcp.md)
 
 **Run Factory agents through T3.** In T3 Code, open **Settings → Sharing & access → Use in another app (MCP)** and copy the MCP URL. In Factory, open **Settings → T3 Code** in the intended workspace. Paste the URL and approve access in T3. Choose a T3 environment, project, provider and model in agent settings or the Chat picker. [Connection guide and permissions](integrations/t3/README.md)
 

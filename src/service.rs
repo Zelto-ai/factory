@@ -321,6 +321,7 @@ pub struct Service {
     directory: PathBuf,
     // Polling needs the workspace IDs even if no tasks or YAML changed.
     poll_config: std::sync::Mutex<Option<PollConfig>>,
+    mcp_activity: std::sync::Arc<crate::auth::McpActivity>,
 }
 
 struct PollConfig {
@@ -425,6 +426,7 @@ impl Service {
             path,
             directory,
             poll_config: Default::default(),
+            mcp_activity: Default::default(),
         })
     }
     pub fn config_path(&self) -> &Path {
@@ -452,7 +454,8 @@ impl Service {
         }
         // Serialize read / compare / rename across server and CLI processes.
         let _lock = self.edit_lock()?;
-        if !same_snapshot(json!(self.config()?), json!(base)) {
+        let current = fs::read(&self.path).map_err(err)?;
+        if !same_snapshot(json!(Config::parse(&current)?), json!(base)) {
             return Err("Factory changed on disk. Reload before saving.".into());
         }
         self.check_workspace_ids(&base, &config)?;
@@ -474,6 +477,10 @@ impl Service {
                 None => queue.insert(self.lock_task_queue()?),
             };
             Self::check_queued_work(db, old, next)?;
+        }
+        // Preserve stale-base and queued-work checks even for repeated saves.
+        if current == data.as_bytes() {
+            return Ok(json!({"config":config}));
         }
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap()).map_err(err)?;
         file.write_all(data.as_bytes()).map_err(err)?;

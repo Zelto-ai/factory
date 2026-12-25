@@ -60,6 +60,8 @@ Append the private invitation token to the server URL as `/#invite=TOKEN`. Never
 
 The private project directory contains a separate auth.sqlite3 database with Argon2id password hashes, digests of random session and invite tokens, accounts and workspace grants. Back it up with the task database and definition. Do not commit the private directory. Sessions expire after seven days and logout revokes the current session. Browser cookies are HttpOnly and SameSite Strict on loopback. Use the editor or CLI to change definitions so membership guards apply. Reusing IDs through manual file edits can reconnect existing tasks and permissions.
 
+The authenticated server enables SQLite write-ahead logging (WAL) for the account database. For a live backup, use SQLite’s backup API. To copy files directly, stop Factory and copy the whole private directory, including any WAL files. A running server may have committed account changes outside the main database file.
+
 The explicit `--local-no-auth` flag is for disposable offline tests. It grants full local access and is refused for a project with an existing owner. Never use this flag to share a server.
 
 ## Design references

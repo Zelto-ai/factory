@@ -1,0 +1,23 @@
+[Unit]
+Description=Zelto Factory server
+After=network.target
+
+[Service]
+User=zelto-factory
+Group=zelto-factory
+WorkingDirectory=/var/lib/zelto-factory/project
+ExecStart=/var/lib/zelto-factory/bin/factory serve --port 4141
+Restart=always
+RestartSec=4
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/zelto-factory /tmp
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

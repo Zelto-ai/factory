@@ -3,6 +3,8 @@ mod editor;
 mod git;
 mod mcp;
 mod server;
+#[cfg(target_os = "linux")]
+mod watchdog;
 use factory::{engine, session};
 
 use axum::{

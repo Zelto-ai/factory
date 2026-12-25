@@ -14,7 +14,7 @@ Ask “Record 12 leads”, “Show the last five runs of the Spec writer” or �
 | Discussion | List and search messages, post, reply, edit, remove, react, pin, label, follow and mark a channel read. Post image attachments directly in Channels. |
 | Reviews and membership | List reviews, subscribe, unsubscribe, inspect members, change roles, remove a member and revoke a pending invitation by ID. |
 | Measurements | List readings, record an absolute value or increment a value. Adding a widget is a separate canvas edit. |
-| Remote MCP | Open [private T3 setup](remote-mcp.md) to issue or revoke a workspace key and check tool discovery. Preview and save a paused routine through a reviewed workspace edit. |
+| Remote MCP | Open [private T3 setup](remote-mcp.md) to issue or revoke a project-wide Full control key or a workspace routine key and check tool discovery. Preview and save a paused routine through a reviewed workspace edit. |
 | Codex | Install the verified Codex CLI for the user running Factory, or reuse an existing installation. Check sign-in separately in **Settings → Codex**. |
 | Workspace | Pause, resume or run Doctor. Inspect, connect or disconnect configured Cursor, Orca and Hermes clients. Check, refresh or disconnect an existing named T3 connection. Revoke an agent grant. |
 

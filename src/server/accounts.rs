@@ -27,6 +27,9 @@ impl Accounts {
                 "This project already has accounts. Start it without --local-no-auth.".into(),
             );
         }
+        if !local {
+            auth.enable_wal()?;
+        }
         Ok(Self {
             auth: (!local).then(|| Arc::new(auth)),
             cookie: format!("factory_session_{port}"),

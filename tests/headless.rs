@@ -14,6 +14,23 @@ fn dispatch(app: &Service, body: Value) -> Result<Value, String> {
 }
 
 #[test]
+#[cfg(unix)]
+fn identical_save_keeps_the_definition_file_in_place() {
+    use std::os::unix::fs::MetadataExt;
+    let (_dir, app) = sandbox();
+    let base = app.state().unwrap()["config"].clone();
+    let normalized = dispatch(&app, json!({"action":"save","base":base,"config":base})).unwrap();
+    let config = &normalized["config"];
+    let original = fs::File::open(app.config_path()).unwrap();
+    let result = dispatch(&app, json!({"action":"save","base":config,"config":config})).unwrap();
+    assert_eq!(result, normalized);
+    assert_eq!(
+        original.metadata().unwrap().ino(),
+        fs::metadata(app.config_path()).unwrap().ino()
+    );
+}
+
+#[test]
 fn save_rejects_lost_updates_and_preserves_layout() {
     let (_dir, app) = sandbox();
     let base = app.state().unwrap()["config"].clone();

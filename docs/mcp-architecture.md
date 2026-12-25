@@ -2,7 +2,13 @@
 
 Use the same `factory_` namespace and stable tool names across stdio and Streamable HTTP. Use Rust service actions for authorization, validation and effects. Reuse those actions through HTTP, the SDK, the CLI and Factory Chat. The installed default is read-only. Treat local filesystem access as project-wide.
 
-The [remote routine endpoint](remote-mcp.md) authenticates a workspace bearer key on each POST. Its allowlist contains only `factory_state` for that workspace definition, `factory_preview` and `factory_design` restricted to creating paused schedules. Only a key with save permission accepts revisions. The local owner manages these keys separately through `factory_mcp_access` on writable stdio or the owner controls.
+The [remote endpoint](remote-mcp.md) authenticates a bearer key on each POST. Routine keys expose only `factory_state` for one workspace definition, `factory_preview` and `factory_design` restricted to creating paused schedules. Only a routine key with save permission accepts schedule revisions.
+
+Full control keys use a distinct token prefix and the reserved scope `*`, which cannot be a workspace ID. Both must match the stored key. The server resolves the installation owner and dispatches through `Service::execute_as` on a blocking thread, just like host operations in the HTTP API. This preserves account identity, assignment rules, live listeners, background Chat and host update handling. Discovery reuses the writable stdio catalog except for `factory_mcp_access`. The dispatcher independently rejects key management. No bearer token becomes a browser session.
+
+The lifetime is independent of permissions. Both key creation operations default to 30 days. Permanent keys store the maximum signed 64-bit integer in the existing non-null expiry column so cleanup, workspace ID checks and authorization continue to work across upgrades. The API returns `null` for permanent expiry. Existing timestamps are unchanged.
+
+The server checks each bearer token against SQLite, including expiry and revocation. Only activity timestamps are buffered, keyed by scope and key ID. A separate connection writes the latest timestamps in one transaction every 60 seconds when there is activity and on graceful shutdown. A failed batch stays pending for retry. Updates skip revoked or expired keys and never move a timestamp backwards. Listing keys is read-only. Creation and revocation also clean up expired rows.
 
 ## How to choose a local tool
 

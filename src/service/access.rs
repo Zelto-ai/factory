@@ -83,11 +83,22 @@ pub(super) fn check_edit(user: &User, old: &Workspace, new: &Workspace) -> Resul
 
 impl Service {
     pub fn auth(&self) -> Result<Auth, String> {
-        Auth::open(&self.directory.join("auth.sqlite3"))
+        let mut auth = Auth::open(&self.directory.join("auth.sqlite3"))?;
+        auth.mcp_activity = self.mcp_activity.clone();
+        Ok(auth)
+    }
+
+    pub fn flush_mcp_activity(&self) -> Result<(), String> {
+        self.mcp_activity.flush(|| self.auth())
     }
 
     pub(super) fn edit_lock(&self) -> Result<File, String> {
-        let lock = File::create(self.directory.join("edit.lock")).map_err(err)?;
+        let lock = File::options()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(self.directory.join("edit.lock"))
+            .map_err(err)?;
         lock.lock().map_err(err)?;
         Ok(lock)
     }

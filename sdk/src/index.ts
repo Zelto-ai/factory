@@ -386,7 +386,7 @@ export class Factory {
     );
   }
 
-  /** Owner only. Keys authenticate remote MCP clients for this workspace. */
+  /** Owner only. Manage workspace routine keys and project-wide full control keys. */
   mcpAccess(workspace: string, request: McpAccessRequest = { operation: "list" }) {
     return this.command({ action: "mcp_access", workspace, request });
   }

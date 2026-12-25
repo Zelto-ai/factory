@@ -314,13 +314,25 @@ def check(exe, cwd, env, read_only):
                 return json.loads(result.stdout)
 
             access = call("mcp_access", workspace="qa", request={"operation": "create"})
+            assert abs(access["keys"][0]["expires"] - time.time() - 30 * 86400) < 10
             assert access["token"] and access["path"] == "/api/v1/mcp"
             listed = cli("mcp-access", "list")
             assert "token" not in listed and listed["keys"][0]["id"] == access["id"]
             assert not cli("mcp-access", "revoke", access["id"])["keys"]
-            created = cli("mcp-access", "create", "--write")
+            created = cli("mcp-access", "create", "--write", "--expires", "90d")
+            assert abs(created["keys"][0]["expires"] - time.time() - 90 * 86400) < 10
             assert created["keys"][0]["write"]
             assert not call("mcp_access", workspace="qa", request={"operation": "revoke", "id": created["id"]})["keys"]
+            full = cli("mcp-access", "create-full-control")
+            assert abs(full["keys"][0]["expires"] - time.time() - 30 * 86400) < 10
+            assert full["keys"][0]["fullControl"]
+            assert call("mcp_access", workspace="studio", request={"operation": "list"})["keys"] == full["keys"]
+            assert not call("mcp_access", workspace="studio", request={"operation": "revoke", "id": full["id"]})["keys"]
+            full = call("mcp_access", workspace="qa", request={"operation": "create_full_control", "expires": "never"})
+            assert full["keys"][0]["expires"] is None
+            assert cli("mcp-access", "list")["keys"] == full["keys"]
+            assert full["keys"][0]["fullControl"]
+            assert not cli("mcp-access", "revoke", full["id"])["keys"]
             cli("metrics", "record", "clicks", "17", "--key", "page-stats")
             text = "{{metrics.clicks}} clicks"
             assert cli("simulate", "scout", text)["output"] == "Reproduce 17 clicks"

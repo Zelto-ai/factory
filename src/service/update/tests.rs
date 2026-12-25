@@ -151,6 +151,24 @@ fn retry(result: Result<Staged, Failure>) -> String {
 }
 
 #[test]
+fn update_preserves_installed_executable_access() {
+    for mode in [0o700, 0o755] {
+        let f = Fixture::new();
+        let path = f.bin.join("factory");
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        let staged = f
+            .stage(&f.manifest(&script(NEXT, "exit 0")))
+            .map_err(Failure::message)
+            .unwrap();
+        drop(commit(staged, None).unwrap());
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+    }
+}
+
+#[test]
 fn only_the_compiled_key_can_authorize_a_release() {
     let f = Fixture::new();
     let manifest = json!({"version":NEXT,"artifacts":{}});

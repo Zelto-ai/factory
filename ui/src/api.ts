@@ -136,6 +136,13 @@ export type Work =
   | { action: Decision | 'send_back' | 'acknowledge'; task: string; text: string; version: number }
 
 export type Template = 'content' | 'support'
+export type McpExpiry = '30d' | '90d' | '1y' | 'never'
+export type McpAccessRequest =
+  | { operation: 'list' }
+  | { operation: 'create'; write: boolean; expires?: McpExpiry }
+  | { operation: 'create_full_control'; expires?: McpExpiry }
+  | { operation: 'revoke'; id: string }
+
 type Command =
   | { action: 'profile'; picture: string; expected_account: string }
   | {
@@ -187,14 +194,7 @@ type Command =
     }
   | { action: 't3'; workspace: string; connection?: string; operation: 'status' | 'refresh' | 'disconnect' }
   | { action: 't3'; workspace: string; connection?: string; operation: 'connect'; url: string }
-  | {
-      action: 'mcp_access'
-      workspace: string
-      request:
-        | { operation: 'list' }
-        | { operation: 'create'; write: boolean }
-        | { operation: 'revoke'; id: string }
-    }
+  | { action: 'mcp_access'; workspace: string; request: McpAccessRequest }
   | { action: 'connection' }
   | {
       action: 'update'

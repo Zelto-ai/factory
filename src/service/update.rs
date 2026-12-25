@@ -526,6 +526,15 @@ fn stage(
         download(artifact, &archive, closing)?;
         let binary = temp.path().join("factory");
         unpack(&archive, &binary).map_err(Failure::Skip)?;
+        // Keep a private installation private when updating from a shell with
+        // a different umask. Never copy special or group/other write bits.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&source.exe).map_err(err)?.permissions().mode();
+            fs::set_permissions(&binary, fs::Permissions::from_mode(0o700 | (mode & 0o055)))
+                .map_err(err)?;
+        }
         fs::remove_file(archive).map_err(err)?;
         if version_of(&binary).as_ref() != Some(&version) {
             return Err(Failure::Skip(format!(

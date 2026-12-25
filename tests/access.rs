@@ -599,6 +599,11 @@ fn only_project_owners_can_issue_remote_mcp_keys() {
             &member(role),
             json!({"action":"mcp_access","workspace":"studio","request":{"operation":"create","write":true}}),
         ));
+        denied(call(
+            &app,
+            &member(role),
+            json!({"action":"mcp_access","workspace":"studio","request":{"operation":"create_full_control"}}),
+        ));
     }
 }
 

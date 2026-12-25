@@ -10,6 +10,7 @@ import secrets
 import selectors
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import urllib.error
@@ -27,7 +28,8 @@ def unpack(archive, tmp):
     check(checksum == [hashlib.sha256(archive.read_bytes()).hexdigest(), archive.name],
           "Archive checksum mismatch.")
     required = {"factory", "LICENSE", "install.md", "licenses/fonts.txt",
-                "licenses/clients.md", "licenses/react-flow.txt", "licenses/dependencies.txt"}
+                "licenses/clients.md", "licenses/react-flow.txt", "licenses/dependencies.txt",
+                "licenses/pi.txt"}
     with tarfile.open(archive, "r:gz") as package:
         for item in package:
             if item.isdir() and item.name in (name, name + "/licenses"):
@@ -101,6 +103,12 @@ def smoke(binary, tmp, browser):
         check(result.returncode == 0, f"Factory {args[0]} failed. {result.stderr}")
         return json.loads(result.stdout)
 
+    if sys.platform == "linux":
+        units = cli("install-service", "--watchdog", "--dry-run")
+        check("/factory serve --port 4141" in units["server"]
+              and "WatchdogSec=75s" in units["watchdog"]
+              and "NotifyAccess=main" in units["watchdog"], "Missing systemd watchdog settings.")
+        check(not any(project.iterdir()), "Service preview wrote to the project.")
     cli("init")
     check(cli("validate")["valid"], "Invalid starter.")
     check(cli("template", "content")["workspace"]["id"] == "content", "Missing template.")

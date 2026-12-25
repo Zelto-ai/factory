@@ -41,6 +41,8 @@ If the new version still cannot start the server, it restores the previous execu
 
 Each update first copies the definition and local databases to `.factory/backups/`. Factory keeps the last three copies. They hold accounts and task history, so keep them private. Returning to the previous version does not restore them, because the databases stay readable by the previous release. To restore one yourself, stop the server, then copy its files over `.factory/` and the definition. Remove any `-wal` and `-shm` files beside the databases you replace.
 
+The optional [Linux HTTP watchdog](install.md#linux-systemd-service-and-optional-http-watchdog) runs inside the server. Updates preserve the main PID and the systemd notification environment. The replacement server checks HTTP immediately. To return to a release predating native watchdog support, remove the watchdog drop-in and reload systemd before starting that release. Otherwise systemd will restart it for missing heartbeats.
+
 Several projects can share one executable. The first server to update installs it. The others check their own project and restart into it at their next check. A CLI or MCP process that is already running keeps its version until you restart it.
 
 If Factory cannot write to the directory that holds the executable, it reports that. Update it with the tool that installed it.

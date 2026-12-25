@@ -997,7 +997,7 @@ test("design groups four widgets over HTTP and can dissolve the card without los
   assert.deepEqual(await read(), saved.map(({ groupId, ...rest }) => rest));
 });
 
-test("remote MCP discovers only routine tools, scopes revisions and checks keys on every request", async (t) => {
+test("remote routine keys discover only routine tools, scope revisions and authenticate every request", async (t) => {
   const baseUrl = await server(t, true);
   const owner = new Factory({ baseUrl });
   await owner.setup({ name: "Owner", email: "owner@example.org", password: crypto.randomUUID() });
@@ -1116,4 +1116,123 @@ test("remote MCP discovers only routine tools, scopes revisions and checks keys 
   await owner.mcpAccess("test", revoke);
   assert.equal((await rpc(saveKey.token, "tools/list")).status, 401);
   assert.equal((await list(previewKey)).length, 3);
+});
+
+test("remote full control acts as the owner across workspaces and preserves review gates", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  const { user } = await owner.setup({ name: "Owner", email: "owner@example.org", password: crypto.randomUUID() });
+  const key = await owner.mcpAccess("test", { operation: "create_full_control", expires: "never" });
+  const routine = await owner.mcpAccess("test", { operation: "create", write: true });
+  await owner.createWorkspace({ id: "other", name: "Other" });
+  const ws = owner.workspace("other");
+  const listed = await owner.mcpAccess("other");
+  assert.equal(listed.keys.length, 1);
+  assert.equal(listed.keys[0].id, key.id);
+  assert.equal(listed.keys[0].fullControl, true);
+  assert.equal(listed.keys[0].expires, null);
+  assert.ok(!JSON.stringify(listed).includes(key.token));
+  const rpc = (method, params = {}, token = key.token) =>
+    fetch(baseUrl + key.path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: "Bearer " + token,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+  const invoke = async (name, args = {}, token) =>
+    (await rpc("tools/call", { name: "factory_" + name, arguments: args }, token)).json();
+  const call = async (name, args) => {
+    const { result, error } = await invoke(name, args);
+    assert.ok(!error && !result.isError, JSON.stringify(error ?? result?.structuredContent?.error));
+    return result.structuredContent;
+  };
+  const init = await (await rpc("initialize", {
+    protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "fixture", version: "1" },
+  })).json();
+  assert.match(init.result.instructions, /every workspace/);
+  const tools = (await (await rpc("tools/list")).json()).result.tools.map((t) => t.name);
+  assert.equal(tools.length, 49);
+  assert.ok(!tools.includes("factory_mcp_access"));
+  assert.ok((await invoke("mcp_access", { workspace: "test", request: { operation: "create_full_control" } })).error);
+  assert.equal((await fetch(baseUrl + "/api/v1/state", { headers: { Authorization: "Bearer " + key.token } })).status, 401);
+  assert.equal((await call("profile")).id, user.id);
+  assert.deepEqual((await call("state")).config.workspaces.map((w) => w.id), ["test", "other"]);
+  const workspace = "other";
+  assert.ok((await invoke("pause", { workspace }, routine.token)).error);
+  assert.equal((await call("pause", { workspace })).paused, true);
+  assert.deepEqual((await owner.state()).paused, [workspace]);
+  const edits = [
+    { op: "add_factory", id: "press", name: "Press" },
+    { op: "add_board", id: "drafts", name: "Drafts", review: true },
+    { op: "add_agent", factory: "press", id: "writer", name: "Writer", provider: "mock", instructions: "Draft {{input}}", outputs: ["drafts"] },
+  ];
+  const draft = await call("design", { workspace, edits });
+  assert.equal(draft.preview.factories[0].agents[0].id, "writer");
+  assert.equal((await owner.state()).config.workspaces[1].factories.length, 0);
+  const apply = { workspace, edits, revision: draft.revision };
+  assert.equal((await call("design", apply)).applied, true);
+  assert.ok((await invoke("design", apply)).result.isError);
+  const args = { workspace, agent: "writer", input: "sample", key: "same-request" };
+  const run = await call("run", args);
+  assert.equal((await call("run", args)).id, run.id);
+  assert.equal((await call("resume", { workspace })).paused, false);
+  assert.equal((await owner.waitFor(run)).status, "completed");
+  const [held] = await ws.tasks("drafts");
+  assert.equal(held.status, "review");
+  assert.equal(held.output, "Draft sample");
+  const editor = new Factory({ baseUrl });
+  const email = "reviewer@example.org";
+  const invite = await ws.invite(email, "editor");
+  await editor.accept({ ...invite, name: "Reviewer", email, password: crypto.randomUUID() });
+  await assert.rejects(editor.mcpAccess(workspace, { operation: "create_full_control" }), { status: 403 });
+  const assigned = await editor.workspace(workspace).pick(held);
+  const blocked = await invoke("approve", { workspace, task: held.id, version: assigned.version });
+  assert.match(blocked.result.structuredContent.error, /assigned editor/);
+  const released = await editor.workspace(workspace).release(assigned);
+  const decision = { workspace, task: held.id, version: released.version, text: "Reviewed" };
+  assert.ok((await invoke("approve", decision, routine.token)).error);
+  assert.equal((await call("approve", decision)).input, "Reviewed");
+  assert.ok((await invoke("approve", decision)).result.isError);
+  assert.equal((await ws.tasks("drafts")).length, 1);
+  // An entire definition with canvas metadata can exceed the routine transport limit.
+  const base = (await call("state")).config;
+  const config = structuredClone(base);
+  const factory = config.workspaces[1].factories[0];
+  factory.layout = { ...factory.layout, custom: "x".repeat(1024 * 1024) };
+  await call("save", { base, config });
+  assert.equal((await owner.state()).config.workspaces[1].factories[0].layout.custom.length, 1024 * 1024);
+  assert.ok((await owner.mcpAccess("other")).keys[0].lastDiscovery);
+  await owner.mcpAccess("other", { operation: "revoke", id: key.id });
+  assert.equal((await rpc("tools/list")).status, 401);
+  assert.equal((await rpc("tools/list", {}, routine.token)).status, 200);
+});
+
+
+test("MCP key creation keeps existing deadlines and validates every lifetime", async (t) => {
+  const owner = new Factory({ baseUrl: await server(t, true) });
+  await owner.setup({ name: "Owner", email: "owner@example.org", password: crypto.randomUUID() });
+  const deadlines = new Map();
+  for (const operation of ["create", "create_full_control"]) {
+    for (const expires of [undefined, "30d", "90d", "1y", "never"]) {
+      const before = Math.floor(Date.now() / 1000);
+      const { keys, id } = await owner.mcpAccess("test", { operation, expires });
+      const deadline = keys.find((key) => key.id === id).expires;
+      if (expires === "never") {
+        assert.equal(deadline, null);
+      } else {
+        const days = expires === "1y" ? [365, 366] : [expires === "90d" ? 90 : 30];
+        const after = Math.floor(Date.now() / 1000);
+        assert.ok(days.some((d) => deadline >= before + d * 86400 && deadline <= after + d * 86400));
+      }
+      deadlines.set(id, deadline);
+    }
+    for (const expires of ["0d", "forever", null, 90]) {
+      await assert.rejects(owner.mcpAccess("test", { operation, expires }));
+    }
+  }
+  const { keys } = await owner.mcpAccess("test");
+  assert.deepEqual(new Map(keys.map((k) => [k.id, k.expires])), deadlines);
 });

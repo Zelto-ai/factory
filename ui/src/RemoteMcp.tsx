@@ -1,17 +1,31 @@
 import { useEffect, useState } from 'react'
-import { request } from './api'
+import { request, type McpAccessRequest, type McpExpiry } from './api'
 import { useAuth } from './Auth'
-import { Toggle } from './controls'
+import { Select } from './Select'
 import { useEditor } from './editor'
 import { Snippet } from './Snippet'
 import { describe } from './store'
+
+const permissions = [
+  { value: 'preview', label: 'Preview only' },
+  { value: 'save', label: 'Save paused routines' },
+  { value: 'full', label: 'Full control' },
+]
+
+const expirations = [
+  { value: '30d', label: '30 days', adjective: '30-day' },
+  { value: '90d', label: '90 days', adjective: '90-day' },
+  { value: '1y', label: '1 year', adjective: '1-year' },
+  { value: 'never', label: 'Never', adjective: 'permanent' },
+] as const satisfies readonly { value: McpExpiry; label: string; adjective: string }[]
 
 type Access = {
   path: string
   keys: {
     id: string
     write: boolean
-    expires: number
+    fullControl: boolean
+    expires: number | null
     lastSeen: number | null
     lastDiscovery: number | null
   }[]
@@ -41,7 +55,8 @@ export function RemoteMcp() {
   const { workspace } = useEditor()
   const { local } = useAuth()
   const [base, setBase] = useState(httpsOrigin(location.origin) ?? '')
-  const [write, setWrite] = useState(false)
+  const [permission, setPermission] = useState('preview')
+  const [expiry, setExpiry] = useState<(typeof expirations)[number]>(expirations[0])
   const [access, setAccess] = useState<Access>()
   const [pending, setPending] = useState(true)
   const [error, setError] = useState('')
@@ -50,12 +65,9 @@ export function RemoteMcp() {
   const origin = httpsOrigin(base, access?.path)
   const endpoint = origin && access && origin + access.path
   const token = access?.token
+  const full = token ? access.keys.find((k) => k.id === access.id)?.fullControl : permission === 'full'
   const name = 'factory-' + access?.id?.slice(0, 10)
-  async function send(
-    op:
-      { operation: 'list' } | { operation: 'create'; write: boolean } | { operation: 'revoke'; id: string },
-    signal?: AbortSignal,
-  ) {
+  async function send(op: McpAccessRequest, signal?: AbortSignal) {
     setPending(true)
     setError('')
     try {
@@ -69,6 +81,10 @@ export function RemoteMcp() {
           ? { ...next, id: old.id, token: old.token }
           : next,
       )
+      if (next.token) {
+        setPermission('preview')
+        setExpiry(expirations[0])
+      }
       reveal(false)
       setCopy('')
     } catch (e) {
@@ -95,7 +111,7 @@ export function RemoteMcp() {
   return (
     <section className="install-agent remote-mcp">
       <div>
-        <h3>Connect T3 Code to {workspace.name}</h3>
+        <h3>Connect T3 Code to {full ? 'all workspaces' : workspace.name}</h3>
         <p>
           T3 needs an HTTPS address that reaches this Factory server. No Factory installation is needed on
           the T3 machine.
@@ -134,23 +150,54 @@ export function RemoteMcp() {
               </p>
             </details>
           )}
-          <Toggle
-            label="Save paused routines"
-            checked={write}
-            disabled={pending}
-            onChange={setWrite}
-            hint={
-              write
-                ? 'Can read the workspace definition and save new schedules. Enable them separately in Factory. Saving may require you to reauthorize agents.'
-                : 'Can read this workspace definition and preview schedules. Cannot save.'
-            }
-          />
+          <label>
+            Key permissions
+            <Select
+              label="Key permissions"
+              value={permission}
+              options={permissions}
+              disabled={pending}
+              onChange={setPermission}
+            />
+          </label>
+          {full ? (
+            <p>
+              <strong>Owner access to every workspace and the Factory host.</strong> This key can read
+              private data, edit workflows, run agents, approve work, manage members and install software.
+              Only give it to a trusted client. Manage MCP keys separately in Factory.
+            </p>
+          ) : (
+            <p>
+              {permission === 'save'
+                ? 'Read this workspace definition and save new schedules. Enable them separately in Factory. Saving may require you to reauthorize agents.'
+                : 'Read this workspace definition and preview schedules without saving.'}
+            </p>
+          )}
+          <label>
+            Key expiration
+            <Select
+              label="Key expiration"
+              value={expiry.value}
+              options={expirations}
+              disabled={pending}
+              onChange={(value) =>
+                setExpiry(expirations.find((item) => item.value === value) ?? expirations[0])
+              }
+            />
+          </label>
+          {expiry.value === 'never' && <p>This key stays active until you revoke it.</p>}
           <button
             className="primary"
             disabled={pending || !endpoint}
-            onClick={() => void send({ operation: 'create', write })}
+            onClick={() =>
+              void send(
+                full
+                  ? { operation: 'create_full_control', expires: expiry.value }
+                  : { operation: 'create', write: permission === 'save', expires: expiry.value },
+              )
+            }
           >
-            Create 30-day key
+            Create {expiry.adjective} {full ? 'full control key' : 'key'}
           </button>
         </>
       ) : (
@@ -158,7 +205,7 @@ export function RemoteMcp() {
           <h3>1. Paste this request in your T3 project</h3>
           <Snippet
             label="Copy T3 setup request"
-            value={`Connect this T3 project to Factory workspace "${workspace.id}". Use request_secret to ask me privately for my Factory MCP key. Use t3_mcp_server_update with the current projectId, name "${name}", and server {"url":"${endpoint}","headers":{"Authorization":{"secretRef":"<returned secretRef>","prefix":"Bearer "}}}. Preserve other entries. Verify the project entry with t3_mcp_servers_read. Check for factory_state, factory_preview and factory_design. If unavailable, tell me to start a new thread in this project. Never print the key.`}
+            value={`Connect this T3 project to ${full ? 'Factory with owner access to all workspaces' : `Factory workspace "${workspace.id}"`}. Use request_secret to ask me privately for my Factory MCP key. Use t3_mcp_server_update with the current projectId, name "${name}", and server {"url":"${endpoint}","headers":{"Authorization":{"secretRef":"<returned secretRef>","prefix":"Bearer "}}}. Preserve other entries. Verify the project entry with t3_mcp_servers_read. Check for factory_state, factory_design and ${full ? 'factory_run' : 'factory_preview'}. Do not change Factory or run agents during setup. If unavailable, tell me to start a new thread in this project. Never print the key.`}
           />
           <h3>2. Enter the key in T3’s private prompt</h3>
           <small>Keep it out of chat. You can only copy this key until you close this setup.</small>
@@ -194,7 +241,11 @@ export function RemoteMcp() {
           <h3>3. Test in a new T3 thread</h3>
           <Snippet
             label="Copy test prompt"
-            value={`Use ${name} to call factory_state for workspace "${workspace.id}". List the agents. Pick one, check weekdays at 9 AM in ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'} with factory_preview, then use factory_design to preview a paused schedule for it. Do not save or run anything.`}
+            value={
+              full
+                ? `Use ${name} to call factory_state and list all workspaces. Check the agents and pending reviews in "${workspace.id}". Use factory_design to preview one improvement. Do not save, run or approve anything.`
+                : `Use ${name} to call factory_state for workspace "${workspace.id}". List the agents. Pick one, check weekdays at 9 AM in ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'} with factory_preview, then use factory_design to preview a paused schedule for it. Do not save or run anything.`
+            }
           />
         </>
       )}
@@ -211,8 +262,8 @@ export function RemoteMcp() {
       </div>
       {access && access.keys.length > 0 && (
         <small>
-          Refresh after starting a T3 thread. “Tools listed” confirms that a client requested the tool list
-          with that key.
+          Full control keys appear in every workspace. Refresh after starting a T3 thread. “Tools listed”
+          confirms that a client requested the tool list with that key.
         </small>
       )}
       {access?.keys.length === 0 && <small>No active keys in this workspace.</small>}
@@ -220,7 +271,12 @@ export function RemoteMcp() {
         <div className="row" key={key.id}>
           <div>
             <strong>
-              factory-{key.id.slice(0, 10)} · {key.write ? 'Save paused routines' : 'Preview only'}
+              factory-{key.id.slice(0, 10)} ·{' '}
+              {key.fullControl
+                ? 'Full control · All workspaces'
+                : key.write
+                  ? 'Save paused routines'
+                  : 'Preview only'}
             </strong>
             <small>
               {key.lastDiscovery
@@ -228,7 +284,10 @@ export function RemoteMcp() {
                 : key.lastSeen
                   ? 'Connected · waiting for tool discovery'
                   : 'No requests yet'}{' '}
-              · Expires {new Date(key.expires * 1000).toLocaleDateString()}
+              ·{' '}
+              {key.expires === null
+                ? 'Never expires'
+                : 'Expires ' + new Date(key.expires * 1000).toLocaleDateString()}
             </small>
           </div>
           <button
@@ -237,7 +296,9 @@ export function RemoteMcp() {
             onClick={() => {
               if (
                 window.confirm(
-                  'Revoke this key? T3 will lose access immediately. Saved schedules will remain.',
+                  key.fullControl
+                    ? 'Revoke full control for all workspaces? This blocks new requests immediately. Existing changes and queued tasks remain.'
+                    : 'Revoke this key? T3 will lose access immediately. Saved schedules will remain.',
                 )
               )
                 void send({ operation: 'revoke', id: key.id })

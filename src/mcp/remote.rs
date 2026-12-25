@@ -2,6 +2,7 @@
 //! tool argument, workspace or MCP result.
 use super::*;
 use axum::{body::Body, extract::Request, response::Response};
+use factory::auth::McpScope;
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -25,7 +26,21 @@ fn schedule_schema() -> Value {
     })
 }
 
-fn catalog(write: bool) -> Vec<Tool> {
+fn catalog(scope: &McpScope) -> Vec<Tool> {
+    static FULL: OnceLock<Vec<Tool>> = OnceLock::new();
+    if scope.owner.is_some() {
+        return FULL.get_or_init(|| {
+            let mut tools = tools(false);
+            tools.retain(|tool| tool.name != "factory_mcp_access");
+            for tool in &mut tools {
+                if tool.name == "factory_profile" {
+                    tool.description = Some("Read or change the Factory owner's picture. Obtain explicit approval before changing it.".into());
+                }
+            }
+            tools
+        }).clone();
+    }
+    let write = scope.write;
     static PREVIEW: OnceLock<Vec<Tool>> = OnceLock::new();
     static SAVE: OnceLock<Vec<Tool>> = OnceLock::new();
     let slot = if write { &SAVE } else { &PREVIEW };
@@ -51,7 +66,18 @@ fn catalog(write: bool) -> Vec<Tool> {
     }).clone()
 }
 
-pub(super) fn execute(service: &Service, scope: &str, action: Action) -> Result<Value, String> {
+pub(super) fn execute(
+    service: &Service,
+    scope: &McpScope,
+    action: Action,
+) -> Result<Value, String> {
+    if let Some(owner) = &scope.owner {
+        if matches!(action, Action::McpAccess { .. }) {
+            return Err("Manage MCP keys separately in Factory.".into());
+        }
+        return service.execute_as(owner, action);
+    }
+    let scope = scope.workspace.as_str();
     match &action {
         Action::State => {
             let config = service.config()?;
@@ -84,25 +110,23 @@ pub(super) fn execute(service: &Service, scope: &str, action: Action) -> Result<
     }
 }
 
-pub async fn serve(
-    app: Arc<Service>,
-    scope: factory::auth::McpScope,
-    request: Request,
-) -> Response {
+pub async fn serve(app: Arc<Service>, scope: McpScope, request: Request) -> Response {
+    // Full definition saves carry both the base and the replacement, like /command.
+    let max_bytes = if scope.owner.is_some() { 12 } else { 1 } * 1024 * 1024;
     let mut transport = StreamableHttpService::new(
         move || {
             Ok(FactoryTools {
                 read_only: !scope.write,
                 service: app.clone(),
                 remote: Some(scope.clone()),
-                tools: catalog(scope.write),
+                tools: catalog(&scope),
             })
         },
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default()
             .with_legacy_session_mode(false)
             .with_json_response(true)
-            .with_max_request_body_bytes(1024 * 1024),
+            .with_max_request_body_bytes(max_bytes),
     );
     let Ok(response) = transport.call(request).await;
     response.map(Body::new)

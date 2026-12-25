@@ -507,14 +507,26 @@ export type ListenerResult = ListenerKey & {
 
 /** Applies to one send. Omitted permission defaults to ask_first. */
 export type ChatPermission = "plan_only" | "ask_first" | "auto_accept_edits" | "auto_apply";
+/** Omit expires for 30 days. A permanent key remains active until revoked. */
+export type McpExpiry = "30d" | "90d" | "1y" | "never";
 export type McpAccessRequest =
   | { operation: "list" }
-  | { operation: "create"; write?: boolean }
+  | { operation: "create"; write?: boolean; expires?: McpExpiry }
+  /** Grants owner control of every workspace and the host. */
+  | { operation: "create_full_control"; expires?: McpExpiry }
   | { operation: "revoke"; id: string };
 export type McpAccessResult = {
   workspace: string;
   path: string;
-  keys: { id: string; write: boolean; expires: number; lastSeen: number | null; lastDiscovery: number | null }[];
+  keys: {
+    id: string;
+    write: boolean;
+    fullControl: boolean;
+    /** Unix time in seconds, or null for a key with no expiration. */
+    expires: number | null;
+    lastSeen: number | null;
+    lastDiscovery: number | null;
+  }[];
   /** Returned on creation only. Keep the bearer token private. */
   token?: string;
   id?: string;

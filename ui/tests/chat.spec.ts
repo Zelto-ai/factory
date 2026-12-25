@@ -8,17 +8,19 @@ import { createInterface } from 'node:readline'
 
 const binary = resolve(process.env.FACTORY_BINARY ?? '../target/debug/factory')
 const test = base.extend<{
+  authenticated: boolean
   pi: boolean
   openRouter: boolean
   agentCli: readonly [string, string] | null
   claude: boolean
   home: { page: Page; cwd: string; url: string }
 }>({
+  authenticated: false,
   pi: false,
   claude: false,
   agentCli: null,
   openRouter: false,
-  home: async ({ page, claude, agentCli, openRouter, pi }, use, info) => {
+  home: async ({ page, authenticated, claude, agentCli, openRouter, pi }, use, info) => {
     const cwd = info.outputPath('chat')
     mkdirSync(cwd, { recursive: true })
     // Only fixture executables can be resolved. No user login or network.
@@ -93,6 +95,14 @@ const test = base.extend<{
         reply.answer='Set up a workspace key in Factory.'
         reply.changes=[{op:'open',page:'remote_mcp'}]
       }
+      if(request==='Quiero controlar toda Factory por MCP remoto con una clave sin vencimiento' && prompt.includes('Full control') && prompt.includes('30 days') && prompt.includes('Never') && prompt.includes('remote_mcp')){
+        reply.answer='Choose Full control and set Key expiration to Never in the private dialog.'
+        reply.changes=[{op:'open',page:'remote_mcp'}]
+      }
+      if(request==='Renombrá writer a Redactor'){
+        reply.answer='Review the new name.'
+        reply.changes=[{op:'rename',kind:'agent',id:'writer',name:'Redactor'}]
+      }
       if(request==='Help me connect T3' && prompt.includes('op":"open')){
         reply.answer='Approve access in T3 settings.'
         reply.changes=[{op:'open',page:'t3'}]
@@ -165,12 +175,21 @@ if (args[0] === 'auth') {
       })
     }
     execFileSync(binary, ['init'], { cwd, env })
-    const child = spawn(binary, ['serve', '--local-no-auth', '--port', '0'], { cwd, env })
+    const child = spawn(binary, ['serve', ...(authenticated ? [] : ['--local-no-auth']), '--port', '0'], {
+      cwd,
+      env,
+    })
     const closed = once(child, 'exit')
     try {
       const [line] = await once(createInterface({ input: child.stderr }), 'line')
       const url = line.split(' ').at(-1)!
       await page.goto(url)
+      if (authenticated) {
+        await page.getByLabel('Name', { exact: true }).fill('Owner')
+        await page.getByLabel('Email', { exact: true }).fill('owner@example.org')
+        await page.getByLabel('Password', { exact: true }).fill(crypto.randomUUID())
+        await button(page, 'Create owner account').click()
+      }
       await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible()
       await use({ page, cwd, url })
     } finally {
@@ -1351,5 +1370,77 @@ test.describe('Built-in Pi', () => {
     await expect(p.getByRole('switch', { name: 'Agent enabled' })).not.toBeChecked()
     await expect(p.getByRole('combobox', { name: 'Provider' })).toHaveText('Pi')
     await expect(model).toHaveText('openrouter/example/test')
+  })
+})
+
+test.describe('Full control over remote MCP', () => {
+  test.use({ authenticated: true })
+
+  test('owner issues a private key from Chat, previews and applies a remote edit and revokes access', async ({
+    home: { page, cwd, url },
+  }) => {
+    await send(page, 'Quiero controlar toda Factory por MCP remoto con una clave sin vencimiento')
+    await button(page, 'Connect T3 to Factory').click()
+    const dialog = page.getByRole('dialog', { name: 'Connect your agent' })
+    await expect(dialog.getByText('No active keys in this workspace.')).toBeVisible()
+    await dialog.getByLabel('Factory HTTPS address').fill('https://factory.example.org')
+    const permissions = dialog.getByRole('combobox', { name: 'Key permissions' })
+    await expect(permissions).toHaveText('Preview only')
+    await permissions.click()
+    await dialog.getByRole('option', { name: 'Full control' }).click()
+    await expect(permissions).toHaveText('Full control')
+    await expect(dialog.getByText('Owner access to every workspace and the Factory host.')).toBeVisible()
+    const expiration = dialog.getByRole('combobox', { name: 'Key expiration' })
+    await expect(expiration).toHaveText('30 days')
+    await expect(button(page, 'Create 30-day full control key')).toBeEnabled()
+    await expiration.click()
+    await dialog.getByRole('option', { name: 'Never' }).click()
+    await expect(expiration).toHaveText('Never')
+    await expect(dialog.getByText('This key stays active until you revoke it.')).toBeVisible()
+    await button(page, 'Create permanent full control key').click()
+    await expect(dialog.getByText(/Never expires/)).toBeVisible()
+    await expect(dialog.getByText(/factory-.* · Full control · All workspaces/)).toBeVisible()
+    await expect(dialog.locator('pre').nth(1)).toContainText('factory_run')
+    await button(page, 'Show key').click()
+    const key = await dialog.getByLabel('Private MCP key').inputValue()
+    expect((await dialog.locator('pre').allTextContents()).some((text) => text.includes(key))).toBe(false)
+    const rpc = (request: object) =>
+      page.request.post(url + '/api/v1/mcp', {
+        headers: { Authorization: 'Bearer ' + key, Accept: 'application/json, text/event-stream' },
+        data: {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'factory_chat', arguments: { workspace: 'studio', request } },
+        },
+      })
+    const chat = async (request: object) => {
+      const { result } = await (await rpc(request)).json()
+      expect(result.isError).not.toBe(true)
+      return result.structuredContent
+    }
+    const file = join(cwd, 'factory.yaml')
+    const before = readFileSync(file, 'utf8')
+    const sent = await chat({
+      operation: 'send',
+      text: 'Renombrá writer a Redactor',
+      provider: 'codex',
+      model: 'default',
+      permission: 'ask_first',
+    })
+    const target = { thread: sent.thread.id, turn: sent.turns[0].id }
+    await expect
+      .poll(async () => (await chat({ operation: 'read', thread: target.thread })).turns[0].status)
+      .toBe('proposed')
+    const draft = await chat({ operation: 'preview', ...target })
+    expect(draft.preview.factories[0].agents[0].name).toBe('Redactor')
+    expect(readFileSync(file, 'utf8')).toBe(before)
+    await chat({ operation: 'apply', ...target, revision: draft.revision })
+    expect(readFileSync(file, 'utf8')).toContain('Redactor')
+    page.once('dialog', (d) => d.accept())
+    await button(page, 'Revoke').click()
+    await expect(permissions).toHaveText('Preview only')
+    await expect(expiration).toHaveText('30 days')
+    expect((await rpc({ operation: 'list' })).status()).toBe(401)
   })
 })

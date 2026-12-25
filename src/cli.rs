@@ -37,6 +37,23 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Check the local Factory service on port 4141 (Linux)
+    #[cfg(target_os = "linux")]
+    Watchdog {
+        /// Check the local HTTP endpoint once without requesting recovery
+        #[arg(long)]
+        once: bool,
+    },
+    /// Install the standard Linux systemd service from a trusted release (requires root)
+    #[cfg(target_os = "linux")]
+    InstallService {
+        /// Enable systemd supervision using local HTTP health checks (restarts the service)
+        #[arg(long)]
+        watchdog: bool,
+        /// Print the service definitions without making changes
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Show or change your profile picture (requires FACTORY_EMAIL and FACTORY_PASSWORD)
     Profile {
         /// Static PNG up to 96 KiB and 256 × 256 pixels
@@ -121,7 +138,7 @@ enum Command {
     },
     /// Open the original factory.json pipeline editor
     Legacy,
-    /// Manage private remote MCP keys for one workspace
+    /// Manage remote MCP keys for routines or full project control
     McpAccess {
         #[command(subcommand)]
         request: factory::auth::McpAccess,
@@ -504,6 +521,25 @@ pub async fn run() -> Result<(), String> {
 type Output = Result<(Value, String), String>;
 async fn execute(cli: &Cli) -> Output {
     match &cli.command {
+        #[cfg(target_os = "linux")]
+        Command::Watchdog { once } => {
+            if !once {
+                return Err(
+                    "Use factory watchdog --once to check HTTP or install-service --watchdog for systemd supervision.".into(),
+                );
+            }
+            if !crate::watchdog::check().await {
+                return Err("Factory did not respond successfully on 127.0.0.1:4141.".into());
+            }
+            return Ok((
+                json!({"responsive":true}),
+                "Factory responded on 127.0.0.1:4141.".into(),
+            ));
+        }
+        #[cfg(target_os = "linux")]
+        Command::InstallService { watchdog, dry_run } => {
+            return crate::watchdog::install(*watchdog, *dry_run);
+        }
         Command::Profile { image, remove } => {
             use base64::{Engine, engine::general_purpose::STANDARD};
             use std::io::Read;

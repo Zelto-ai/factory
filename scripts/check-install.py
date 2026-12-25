@@ -16,6 +16,8 @@ import tempfile
 import urllib.error
 import urllib.request
 
+from check_health import check_endpoints, health_client
+
 
 def check(condition, message):
     if not condition:
@@ -54,8 +56,8 @@ def unpack(archive, tmp):
 
 
 def check_api(url, task_id):
-    client = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                        urllib.request.HTTPCookieProcessor(CookieJar()))
+    client = health_client(urllib.request.ProxyHandler({}),
+                           urllib.request.HTTPCookieProcessor(CookieJar()))
 
     def get(path, mime):
         with client.open(url + path, timeout=10) as response:
@@ -85,6 +87,7 @@ def check_api(url, task_id):
     session = post("/api/v1/session", {"action": "setup", "name": "Test owner",
                    "email": "owner@example.org", "password": secrets.token_urlsafe(24)})
     check(session["user"]["owner"], "First-run setup failed.")
+    check_endpoints(url, health_client(urllib.request.ProxyHandler({})))
     state = json.loads(get("/api/v1/state", "application/json"))
     check(any(t["id"] == task_id and t["status"] == "review" for t in state["tasks"]),
           "API cannot see the CLI review.")

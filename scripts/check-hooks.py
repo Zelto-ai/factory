@@ -14,6 +14,8 @@ import time
 import urllib.request
 import urllib.error
 
+from check_health import health_client
+
 
 def check(binary, duration):
     secret = secrets.token_hex(32)
@@ -35,11 +37,12 @@ def check(binary, duration):
                     message = server.stderr.readline().strip()
                     assert message.startswith('Factory is ready at '), message
                     url = message.split()[-1]
+                    client = health_client(urllib.request.ProxyHandler({}))
 
                     def request(endpoint, body=None, headers=None, status=200):
                         req = urllib.request.Request(url + endpoint, body, headers or {})
                         try:
-                            with urllib.request.urlopen(req, timeout=10) as res:
+                            with client.open(req, timeout=10) as res:
                                 assert res.status == status, res.status
                                 return json.load(res)
                         except urllib.error.HTTPError as error:

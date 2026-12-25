@@ -26,7 +26,8 @@ async fn probe(port: u16, timeout: Duration) -> io::Result<bool> {
         let mut socket = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
         // A numeric loopback address bypasses DNS, the public proxy and credentials.
         let request = format!(
-            "GET /api/v1/session HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+            "GET /api/v1/session HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\
+             User-Agent: Factory-HealthCheck/1.0\r\nConnection: close\r\n\r\n"
         );
         socket.write_all(request.as_bytes()).await?;
         let mut buf = [0; 4096];
@@ -263,6 +264,7 @@ mod tests {
                 let mut lines = BufReader::new(&socket).lines().map(Result::unwrap);
                 assert_eq!(lines.next().unwrap(), "GET /api/v1/session HTTP/1.0");
                 assert_eq!(lines.next().unwrap(), format!("Host: 127.0.0.1:{port}"));
+                assert_eq!(lines.next().unwrap(), "User-Agent: Factory-HealthCheck/1.0");
                 assert_eq!(lines.next().unwrap(), "Connection: close");
                 assert_eq!(lines.next().unwrap(), "");
                 socket

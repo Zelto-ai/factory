@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import urllib.request
 
+from check_health import health_client
+
 
 def setup_owner(exe, cwd, env):
     # Use a separate short-lived local server only for account setup. Shut it
@@ -23,7 +25,7 @@ def setup_owner(exe, cwd, env):
                     "password": env["FACTORY_PASSWORD"]}
             req = urllib.request.Request(url + "/api/v1/session", json.dumps(body).encode(),
                                          {"Content-Type": "application/json", "Origin": url})
-            http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            http = health_client(urllib.request.ProxyHandler({}))
             with http.open(req, timeout=10) as response:
                 return json.load(response)["user"]["id"]
         finally:

@@ -21,6 +21,8 @@ import time
 from http.cookiejar import CookieJar
 import urllib.request
 
+from check_health import health_client
+
 ROOT = Path(__file__).resolve().parents[1]
 CARGO = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
 NEXT, BROKEN = "9.0.1", "9.0.2"
@@ -74,7 +76,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 class Api:
     def __init__(self, url):
         self.url = url
-        self.http = urllib.request.build_opener(
+        self.http = health_client(
             urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(CookieJar()))
 
     def send(self, path, body=None):

@@ -40,10 +40,12 @@ Forward the request body, Accept, Content-Type, MCP headers and any Origin uncha
 From the T3 machine, check routing without sending a key.
 
 ```sh
-curl -i -X POST https://factory.example.com/api/v1/mcp
+curl -i -A 'Factory-HealthCheck/1.0' -X POST https://factory.example.com/api/v1/mcp
 ```
 
 Expect HTTP 401 with “Provide an active Factory MCP key.” A successful browser GET is unnecessary. HTTP 403 usually means a mismatched upstream Host or Origin. For 404 check the exact path. For 502 check the local server and port.
+
+If a proxy returns 403 with Cloudflare error 1010, give your HTTP client a descriptive `User-Agent`. For example, a Python health check can use `request.add_header("User-Agent", "Factory-HealthCheck/1.0")` before opening a urllib request. The proxy sees this header before the request reaches Factory. MCP calls still require a valid key.
 
 ## Connect one project
 

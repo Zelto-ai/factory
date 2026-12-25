@@ -96,9 +96,11 @@ The standard installation uses `/var/lib/zelto-factory/bin/factory`, a private `
 
 The installer disables the old `zelto-factory-watchdog.service` if present, restores private binary permissions and adds `50-watchdog.conf` under `/etc/systemd/system/zelto-factory.service.d/`. It restarts Factory so systemd supplies the watchdog environment. Verify that the monotonic timestamp advances before removing any retired monitor unit. The standalone monitor command is retired. The one-shot diagnostic still checks port 4141.
 
-Every 20 seconds, starting immediately, the server checks its bound loopback port with an anonymous GET to `/api/v1/session`. It uses a 4 KiB buffer and a five-second deadline including the body. Only a complete HTTP 200 response with a body permits a `WATCHDOG=1` notification. Checks bypass the public proxy and launch no subprocess. A process outside systemd supervision does not run the loop.
+Every 20 seconds, starting immediately, the server checks its bound loopback port with an anonymous GET to `/api/v1/session`. It identifies itself as `Factory-HealthCheck/1.0` and uses a 4 KiB buffer and a five-second deadline including the body. Only a complete HTTP 200 response with a body permits a `WATCHDOG=1` notification. Checks bypass the public proxy and launch no subprocess. A process outside systemd supervision does not run the loop.
 
 If no heartbeat arrives for 75 seconds, systemd sends SIGTERM, allows up to 15 seconds for shutdown, then forces termination if necessary. The standard unit restarts Factory after four seconds. Manual stops are respected. For diagnostics use `journalctl -u zelto-factory.service`. To disable supervision, remove only the installer’s `50-watchdog.conf`, run `sudo systemctl daemon-reload` and restart the server during a maintenance window.
+
+To check an existing HTTPS deployment that exposes both the editor and MCP, run `python3 scripts/check_health.py https://factory.example.com` from the checkout. This one-time check uses the same User-Agent as the watchdog. It expects a configured session endpoint (200) and Factory's missing-key response from MCP (401). It sends no credentials and does not control service recovery. For a proxy exposing only MCP, use the [MCP routing check](https://github.com/Zelto-ai/factory/blob/main/docs/remote-mcp.md#publish-the-endpoint).
 
 ### Small-memory ARM64 build
 

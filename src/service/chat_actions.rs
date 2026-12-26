@@ -4,6 +4,7 @@
 use super::{
     Action, ConnectionOperation, Service, Workspace, chat_context::excerpt, cli_install::Cli, err,
 };
+use crate::auth::SecurityRequest;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 
@@ -18,7 +19,9 @@ Other allowed action fields (use the same op):
 - pause, resume, doctor, channels and members take no extra fields. reviews takes optional user. subscribe and unsubscribe take board, optional user. set_role takes id and role (admin/editor/viewer), remove_member and revoke (pending invitation) take id.
 - messages takes board, optional thread (numeric), search, pinned, following, label, before, limit (1–10). discussion takes request:{operation:"post",board,text,thread?,task?} or {operation:"edit",board,id,version,text} or {operation:"delete",board,id,version} or {operation:"react"|"pin"|"label"|"follow",board,id,active,emoji? or label?} or {operation:"read",board,through}. Use messages first if IDs/versions are missing. Posts are local discussion, not tasks.
 - metrics takes request:{operation:"list"} or request:{operation:"record"|"increment",id,value}. Use record for an absolute reading and increment for a delta. Never invent a reading. Creating a canvas widget uses add_metric instead.
-- agent_connection takes provider cursor/orca/hermes/pi and operation status/connect/disconnect. t3 takes operation status/refresh/disconnect and optional connection name (required except status). revoke_agent takes agent. Keep sign-in, new T3 links, invitations and host permissions in their trusted settings controls.
+- agent_connection takes provider cursor/orca/hermes/pi and operation status/connect/disconnect. t3 takes operation status/refresh/disconnect and optional connection name (required except status). revoke_agent takes agent.
+- security with request:{operation:"status"} lists the owner's passkeys and authenticator state. request:{operation:"rename_passkey",id,name} renames one passkey using an ID from a reviewed status. For every other sign-in change open page account_security.
+- Keep sign-in, new T3 links, invitations and host permissions in their trusted settings controls.
 "#;
 
 type Result<T> = std::result::Result<T, String>;
@@ -34,6 +37,7 @@ pub(super) struct Proposal {
 }
 enum Command {
     Service(Action),
+    Security(SecurityRequest),
     Task(String),
     Activity(Activity),
 }
@@ -69,6 +73,8 @@ fn review(ws: &Workspace, name: &str, args: &serde_json::Map<String, Value>) -> 
                 "Agent connection"
             }
         ),
+        ("security", Some("status")) => "Read your sign-in methods".into(),
+        ("security", Some("rename_passkey")) => "Rename your passkey".into(),
         ("run", _) => "Run agent".into(),
         ("enqueue", _) => "Create channel task".into(),
         ("send_back", _) => "Send task back to agent".into(),
@@ -148,6 +154,20 @@ pub(super) fn compile(ws: &Workspace, raw: &str, key: &str) -> Result<Option<Pro
             return Err(PRIVATE.into());
         }
         Command::Service(action)
+    } else if name == "security" {
+        if args.len() != 2 {
+            return Err(INVALID.into());
+        }
+        let request = args.get("request").cloned().ok_or(INVALID)?;
+        let request: SecurityRequest = serde_json::from_value(request).map_err(|_| INVALID)?;
+        // Everything else needs a password or shows a secret.
+        if !matches!(
+            request,
+            SecurityRequest::Status | SecurityRequest::RenamePasskey { .. }
+        ) {
+            return Err(PRIVATE.into());
+        }
+        Command::Security(request)
     } else if name == "activity" {
         let page: Activity = serde_json::from_value(Value::Object({
             let mut fields = args.clone();
@@ -409,6 +429,31 @@ fn result(action: &str, v: &Value) -> String {
 pub(super) fn execute(service: &Service, ws: &Workspace, proposal: Proposal) -> Result<String> {
     match proposal.action {
         Command::Activity(page) => activity(service, ws, page),
+        Command::Security(request) => {
+            // Only the owner can use Chat, so this is their own account.
+            let auth = service.auth()?;
+            let v = auth.security(&auth.owner_id()?, request, None, false, None)?;
+            let mut lines = vec![];
+            for p in rows(&v, "passkeys") {
+                lines.push(format!(
+                    "Passkey {} · ID {}",
+                    excerpt(p["name"].as_str().unwrap_or_default(), 60),
+                    p["id"].as_str().unwrap_or_default()
+                ));
+            }
+            if lines.is_empty() {
+                lines.push("No passkeys.".into());
+            }
+            lines.push(if v["authenticator"]["enabled"] == true {
+                format!(
+                    "Authenticator app on · {} recovery codes left",
+                    v["authenticator"]["recoveryCodesRemaining"]
+                )
+            } else {
+                "Authenticator app off".into()
+            });
+            Ok(lines.join("\n"))
+        }
         Command::Task(id) => {
             let t = service.runtime.task(&ws.id, &id)?;
             let mut lines = vec![format!(
@@ -752,6 +797,10 @@ mod tests {
             json!({"action":"metrics","request":{"operation":"increment","id":"a","key":"fake"}}),
             json!({"action":"discussion","request":{"operation":"post","board":"inbox","text":"a","key":"fake"}}),
             json!({"action":"mcp_access","request":{"operation":"create","write":true}}),
+            json!({"action":"security","request":{"operation":"start_authenticator"}}),
+            json!({"action":"security","request":{"operation":"remove_passkey","id":"a"}}),
+            json!({"action":"security","request":{"operation":"recovery_codes"}}),
+            json!({"action":"security","request":{"operation":"status"},"password":"private"}),
             json!({"action":"install_cli","client":"codex","workspace":"studio"}),
             json!({"action":"install_cli","client":"codex","url":"https://example.org"}),
             json!({"action":"install_cli","client":"codex","command":"other"}),
@@ -890,6 +939,51 @@ mod tests {
                 .unwrap()
                 .contains(&t.id)
         );
+    }
+
+    #[test]
+    fn sign_in_methods_are_readable_but_changes_open_the_trusted_dialog() {
+        let (_dir, svc, ws) = fixture();
+        let status = proposal(json!({"action":"security","request":{"operation":"status"}}));
+        assert!(execute(&svc, &ws, &status, "status").is_err());
+        svc.auth()
+            .unwrap()
+            .setup(
+                "Owner",
+                "owner@example.org",
+                &hex::encode(rand::random::<[u8; 24]>()),
+            )
+            .unwrap();
+        let (_, summary) = parse(&ws, &status).unwrap().unwrap();
+        assert!(summary.starts_with("Read your sign-in methods"));
+        let report = execute(&svc, &ws, &status, "status").unwrap();
+        assert_eq!(report, "No passkeys.\nAuthenticator app off");
+        let rename = json!({"action":"security","request":{"operation":"rename_passkey","id":"missing","name":"Work"}});
+        assert!(execute(&svc, &ws, &proposal(rename), "rename").is_err());
+        // Renaming is reviewed first and reaches only the owner's passkey.
+        Connection::open(svc.directory.join("auth.sqlite3"))
+            .unwrap()
+            .execute(
+                "INSERT INTO passkeys SELECT 'laptop',id,x'01',x'02','Old',0,0,NULL FROM users",
+                [],
+            )
+            .unwrap();
+        let rename = proposal(
+            json!({"action":"security","request":{"operation":"rename_passkey","id":"laptop","name":"Work"}}),
+        );
+        let (_, summary) = parse(&ws, &rename).unwrap().unwrap();
+        assert!(summary.starts_with("Rename your passkey") && summary.contains("Work"));
+        let read = || execute(&svc, &ws, &status, "status").unwrap();
+        assert!(read().contains("Passkey Old · ID laptop"));
+        let renamed = execute(&svc, &ws, &rename, "rename").unwrap();
+        assert!(renamed.contains("Passkey Work · ID laptop"));
+        assert_eq!(read(), renamed);
+        let open =
+            r#"{"answer":"Add it there.","changes":[{"op":"open","page":"account_security"}]}"#;
+        let (_, control) = super::super::chat_control::parse(&ws, open)
+            .unwrap()
+            .unwrap();
+        assert!(control.contains("account_security"));
     }
 
     #[test]

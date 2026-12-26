@@ -3,6 +3,8 @@ import Foundation
 public struct FactoryError: LocalizedError, Equatable, Sendable {
   public let status: Int
   public let message: String
+  /// The password is right, but the account also needs an authenticator code.
+  public var codeRequired = false
   public var errorDescription: String? { message }
   public var isUnauthorized: Bool { status == 401 }
 }
@@ -66,9 +68,9 @@ public actor FactoryClient {
     return (data, response)
   }
 
-  private static func failure(_ status: Int, _ data: Data) -> FactoryError {
-    if let message = (try? JSONDecoder().decode(JSON.self, from: data))?["error"]?.string {
-      return FactoryError(status: status, message: message)
+  static func failure(_ status: Int, _ data: Data) -> FactoryError {
+    if let body = try? JSONDecoder().decode(JSON.self, from: data), let message = body["error"]?.string {
+      return FactoryError(status: status, message: message, codeRequired: body["code_required"] == .bool(true))
     }
     switch status {
     case 300..<400:
@@ -101,25 +103,13 @@ public actor FactoryClient {
   }
 
   public enum SignIn: Sendable {
-    case login(email: String, password: String)
+    case login(email: String, password: String, code: String = "")
     case setup(name: String, email: String, password: String)
-    case accept(invitation: String, name: String, email: String, password: String)
+    case accept(invitation: String, name: String, email: String, password: String, code: String = "")
   }
 
   public func signIn(_ request: SignIn) async throws -> Session {
-    let body: JSON =
-      switch request {
-      case .login(let email, let password):
-        ["action": "login", "email": .string(email), "password": .string(password)]
-      case .setup(let name, let email, let password):
-        ["action": "setup", "name": .string(name), "email": .string(email), "password": .string(password)]
-      case .accept(let invitation, let name, let email, let password):
-        [
-          "action": "accept", "token": .string(Self.invitationToken(invitation)), "name": .string(name),
-          "email": .string(email), "password": .string(password),
-        ]
-      }
-    let (data, response) = try await send("session", body: body)
+    let (data, response) = try await send("session", body: Self.signInBody(request))
     let session = try decode(Session.self, data)
     guard let token = Self.token(fromCookie: response.value(forHTTPHeaderField: "Set-Cookie")) else {
       throw FactoryError(status: 0, message: "The server did not return a session.")
@@ -127,6 +117,28 @@ public actor FactoryClient {
     self.token = token
     etag = nil
     return session
+  }
+
+  static func signInBody(_ request: SignIn) -> JSON {
+    var fields: [String: JSON]
+    let secondFactor: String
+    switch request {
+    case .login(let email, let password, let code):
+      fields = ["action": "login", "email": .string(email), "password": .string(password)]
+      secondFactor = code
+    case .setup(let name, let email, let password):
+      fields = ["action": "setup", "name": .string(name), "email": .string(email), "password": .string(password)]
+      secondFactor = ""
+    case .accept(let invitation, let name, let email, let password, let code):
+      fields = [
+        "action": "accept", "token": .string(Self.invitationToken(invitation)), "name": .string(name),
+        "email": .string(email), "password": .string(password),
+      ]
+      secondFactor = code
+    }
+    // Older servers reject unknown fields. Send a code only when there is one.
+    if !secondFactor.isEmpty { fields["code"] = .string(secondFactor) }
+    return .object(fields)
   }
 
   public func signOut() async throws {

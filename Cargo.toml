@@ -26,6 +26,8 @@ tempfile = "3"
 rmcp = {version="3.14", default-features=false, features=["server","transport-io","transport-streamable-http-server"]}
 base64 = "0.22.1"
 png = "0.18"
+ciborium = "0.2"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 argon2 = "0.5"
 rand = "0.8"
 imagesize = { version = "0.14", default-features = false, features = ["png", "jpeg", "webp"] }

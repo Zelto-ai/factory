@@ -176,3 +176,79 @@ span.factory-title {
   justify-content: center;
   flex: 1;
 }
+.auth-inner form > .secondary {
+  margin-top: 10px;
+  min-height: 42px;
+  width: 100%;
+}
+.auth-inner input:read-only {
+  color: var(--soft);
+}
+.account-security .panel-body form {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+}
+.account-security h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.account-security section > :is(.secondary, a) {
+  justify-self: start;
+  align-self: flex-start;
+}
+.security-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.security-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 9px 8px 9px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.security-list li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.security-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.security-qr {
+  width: 200px;
+  height: 200px;
+  justify-self: center;
+  border-radius: 8px;
+  background: #fff;
+}
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #d0e6ff27;
+  border-radius: 8px;
+  background: #1c3960;
+  color: #dcefff;
+  text-decoration: none;
+}
+a.button:hover {
+  background: #274b77;
+}
+a.button > svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  stroke-width: 1.8;
+}

@@ -99,6 +99,18 @@ const test = base.extend<{
         reply.answer='Choose Full control and set Key expiration to Never in the private dialog.'
         reply.changes=[{op:'open',page:'remote_mcp'}]
       }
+      if(request==='Quiero entrar con una passkey y un código de Google Authenticator' && prompt.includes('account_security')){
+        reply.answer='Add both in your private account settings.'
+        reply.changes=[{op:'open',page:'account_security'}]
+      }
+      if(request==='¿Qué métodos de inicio de sesión tengo?' && prompt.includes('security with request')){
+        reply.answer='I can look that up.'
+        reply.changes=[{op:'command',action:'security',request:{operation:'status'}}]
+      }
+      if(request==='Desactivá mi authenticator'){
+        reply.answer='Turning it off.'
+        reply.changes=[{op:'command',action:'security',request:{operation:'remove_authenticator'}}]
+      }
       if(request==='Renombrá writer a Redactor'){
         reply.answer='Review the new name.'
         reply.changes=[{op:'rename',kind:'agent',id:'writer',name:'Redactor'}]
@@ -1442,5 +1454,28 @@ test.describe('Full control over remote MCP', () => {
     await expect(permissions).toHaveText('Preview only')
     await expect(expiration).toHaveText('30 days')
     expect((await rpc({ operation: 'list' })).status()).toBe(401)
+  })
+})
+
+test.describe('Chat and sign-in methods', () => {
+  test.use({ authenticated: true })
+  test('Chat reviews a status lookup and hands private setup to the security dialog', async ({
+    home: { page: p },
+  }) => {
+    await send(p, 'Quiero entrar con una passkey y un código de Google Authenticator')
+    await p.locator('.chat-turn').getByRole('button', { name: 'Sign-in and security' }).click()
+    const dialog = p.getByRole('dialog', { name: 'Sign-in and security' })
+    await expect(dialog.getByRole('heading', { name: 'Authenticator app' })).toBeVisible()
+    await p.keyboard.press('Escape')
+    await send(p, '¿Qué métodos de inicio de sesión tengo?')
+    await expect(p.getByText('Review action', { exact: true })).toBeVisible()
+    await expect(p.getByText(/Read your sign-in methods/).first()).toBeVisible()
+    await button(p, 'Approve').click()
+    await expect(p.getByText(/No passkeys\./)).toBeVisible()
+    await expect(p.getByText(/Authenticator app off/)).toBeVisible()
+    // A model cannot weaken sign-in, even with a plausible command.
+    await send(p, 'Desactivá mi authenticator')
+    await expect(p.getByText(/Use the trusted settings controls/).first()).toBeVisible()
+    await expect(button(p, 'Approve')).toHaveCount(0)
   })
 })

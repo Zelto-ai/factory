@@ -27,7 +27,7 @@ Choose **Add Server** and one of these connections.
 - **SSH** is for remote servers. Enter a host from `~/.ssh/config` or `user@host`, and the port Factory uses there. The app runs `/usr/bin/ssh` with a local forward and no remote command. It needs a key that works without a prompt. Connect once from Terminal first to accept the host key. The server stays on loopback and needs no new open port.
 - **URL** is for a server on this Mac, such as `http://127.0.0.1:4141`, or one behind an HTTPS proxy you trust. The proxy must send the server's loopback `Host`, for example `127.0.0.1:4141`. Plain HTTP to another machine is refused. Read the [access model](../docs/accounts.md#access-model) before putting a proxy in front of Factory.
 
-Each server has its own accounts. Sign in, accept an invitation or create the owner of a new server. The session token is stored in the keychain. Passwords are not stored. Changing a server's address discards its session.
+Each server has its own accounts. Sign in, accept an invitation or create the owner of a new server. The session token is stored in the keychain. Passwords are not stored. If your account uses an [authenticator app](../docs/accounts.md#passkeys-and-authenticator-apps), the app asks for the code after your password. Passkeys work in your browser, not in the app. Changing a server's address discards its session.
 
 ## What you can do
 

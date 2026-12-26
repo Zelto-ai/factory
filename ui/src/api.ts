@@ -143,7 +143,22 @@ export type McpAccessRequest =
   | { operation: 'create_full_control'; expires?: McpExpiry }
   | { operation: 'revoke'; id: string }
 
+export type SecurityRequest =
+  | {
+      operation:
+        'status' | 'passkey_options' | 'start_authenticator' | 'recovery_codes' | 'remove_authenticator'
+    }
+  | {
+      operation: 'add_passkey'
+      name: string
+      credential: import('./passkeys').PasskeyRegistration
+    }
+  | { operation: 'rename_passkey'; id: string; name: string }
+  | { operation: 'remove_passkey'; id: string }
+  | { operation: 'confirm_authenticator'; code: string }
+
 type Command =
+  | { action: 'security'; request: SecurityRequest; password?: string; expected_account: string }
   | { action: 'profile'; picture: string; expected_account: string }
   | {
       action: 'messages'

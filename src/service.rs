@@ -105,6 +105,16 @@ pub enum Action {
         /// Fail if the authenticated account changed since opening the editor.
         expected_account: Option<String>,
     },
+    /// Manage your own passkeys and authenticator app.
+    Security {
+        #[serde(default)]
+        request: crate::auth::SecurityRequest,
+        /// Your current password, needed to add or remove a way to sign in.
+        #[schemars(skip)]
+        password: Option<crate::auth::Password>,
+        /// Fail if the authenticated account changed since opening the editor.
+        expected_account: Option<String>,
+    },
     Metrics {
         workspace: String,
         request: metrics::MetricRequest,
@@ -607,6 +617,18 @@ impl Service {
         Ok(body)
     }
 
+    /// Unlike workspace operations, account changes have no default local
+    /// identity. The process already has filesystem authority, so its password
+    /// names the account and no authenticator code is needed.
+    fn local_account(&self) -> Result<(crate::auth::Auth, String), String> {
+        let missing = "Set FACTORY_EMAIL and FACTORY_PASSWORD for the signed-in account.";
+        let email = std::env::var("FACTORY_EMAIL").map_err(|_| missing)?;
+        let password = std::env::var("FACTORY_PASSWORD").map_err(|_| missing)?;
+        let auth = self.auth()?;
+        let id = auth.authenticate(&email, &password)?;
+        Ok((auth, id))
+    }
+
     pub fn execute(&self, action: Action) -> Result<Value, String> {
         use Action::*;
         match action {
@@ -614,13 +636,16 @@ impl Service {
                 picture,
                 expected_account,
             } => {
-                // Unlike workspace operations there is no default local identity.
-                let missing = "Set FACTORY_EMAIL and FACTORY_PASSWORD for the signed-in account.";
-                let email = std::env::var("FACTORY_EMAIL").map_err(|_| missing)?;
-                let password = std::env::var("FACTORY_PASSWORD").map_err(|_| missing)?;
-                let auth = self.auth()?;
-                let id = auth.authenticate(&email, &password)?;
+                let (auth, id) = self.local_account()?;
                 auth.profile(&id, picture.as_deref(), expected_account.as_deref())
+            }
+            Security {
+                request,
+                password: _,
+                expected_account,
+            } => {
+                let (auth, id) = self.local_account()?;
+                auth.security(&id, request, None, true, expected_account.as_deref())
             }
             Messages { .. } | Discussion { .. } => self.discussion(None, action),
             Metrics { workspace, request } => {

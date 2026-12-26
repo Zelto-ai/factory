@@ -32,6 +32,16 @@ import Testing
     #expect(FactoryClient.invitationToken("abc") == "abc")
   }
 
+  @Test func authenticatorCodesAreSentOnlyWhenAsked() {
+    let refusal = FactoryClient.failure(400, Data(#"{"error":"Enter the code.","code_required":true}"#.utf8))
+    #expect(refusal.codeRequired && refusal.message == "Enter the code.")
+    #expect(!FactoryClient.failure(400, Data(#"{"error":"Invalid email or password."}"#.utf8)).codeRequired)
+    let plain = FactoryClient.signInBody(.login(email: "a@example.org", password: "secret"))
+    #expect(plain["code"] == nil)
+    let coded = FactoryClient.signInBody(.login(email: "a@example.org", password: "secret", code: "123456"))
+    #expect(coded["code"]?.string == "123456")
+  }
+
   @Test func integersStayIntegers() throws {
     #expect(String(decoding: try JSONEncoder().encode(["version": JSON.int(3)]), as: UTF8.self) == #"{"version":3}"#)
   }

@@ -23,7 +23,7 @@ If you use the bundled `factory board` commands, rerun `factory board setup` aft
 
 Start `factory serve` from the root with the [starter definition](../../factory.yaml). Set up the owner in the UI and invite a dedicated editor to the target workspace. The example uses mock workers. Workspaces with host commands require the owner.
 
-In another shell, run these commands from `integrations/vercel-board`. Supply the bridge account's `FACTORY_EMAIL` and `FACTORY_PASSWORD` to the **bridge process** through a private environment or secret manager. Keep them out of arguments, shell history, Board tasks and project files. In HTTP mode, omit both only for a disposable `factory serve --local-no-auth` project.
+In another shell, run these commands from `integrations/vercel-board`. Supply the bridge account's `FACTORY_EMAIL` and `FACTORY_PASSWORD` to the **bridge process** through a private environment or secret manager. Keep them out of arguments, shell history, Board tasks and project files. Use an account without an authenticator app, because the bridge cannot enter codes. In HTTP mode, omit both only for a disposable `factory serve --local-no-auth` project.
 
 ```sh
 node --input-type=module <<'JS'

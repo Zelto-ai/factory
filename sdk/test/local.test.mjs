@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1156,6 +1157,7 @@ test("remote full control acts as the owner across workspaces and preserves revi
   const tools = (await (await rpc("tools/list")).json()).result.tools.map((t) => t.name);
   assert.equal(tools.length, 49);
   assert.ok(!tools.includes("factory_mcp_access"));
+  assert.ok(!tools.includes("factory_security"));
   assert.ok((await invoke("mcp_access", { workspace: "test", request: { operation: "create_full_control" } })).error);
   assert.equal((await fetch(baseUrl + "/api/v1/state", { headers: { Authorization: "Bearer " + key.token } })).status, 401);
   assert.equal((await call("profile")).id, user.id);
@@ -1235,4 +1237,142 @@ test("MCP key creation keeps existing deadlines and validates every lifetime", a
   }
   const { keys } = await owner.mcpAccess("test");
   assert.deepEqual(new Map(keys.map((k) => [k.id, k.expires])), deadlines);
+});
+
+// RFC 6238 with the defaults every authenticator app uses.
+function totp(secret, offset = 0) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bits = [...secret].map((c) => alphabet.indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from(bits.match(/.{8}/g).map((byte) => parseInt(byte, 2)));
+  const step = Buffer.alloc(8);
+  step.writeBigInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offset));
+  const tag = createHmac("sha1", key).update(step).digest();
+  const word = tag.readUInt32BE(tag.at(-1) & 15) & 0x7fffffff;
+  return String(word % 1_000_000).padStart(6, "0");
+}
+
+function authenticator(origin) {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const { x, y } = publicKey.export({ format: "jwk" });
+  const id = Buffer.from("sdk-passkey");
+  const hash = (data) => createHash("sha256").update(data).digest();
+  const url = (data) => Buffer.from(data).toString("base64url");
+  const client = (type, { challenge }) => Buffer.from(JSON.stringify({ type, challenge, origin }));
+  const data = (flags) => Buffer.concat([hash("localhost"), Buffer.from([flags, 0, 0, 0, 0])]);
+  let user;
+  return {
+    create({ publicKey }) {
+      user = publicKey.user.id;
+      // CBOR: {1: 2, 3: -7, -1: 1, -2: x, -3: y}
+      const cose = Buffer.concat([
+        Buffer.from("a5010203262001215820", "hex"), Buffer.from(x, "base64url"),
+        Buffer.from("225820", "hex"), Buffer.from(y, "base64url"),
+      ]);
+      const auth = Buffer.concat([data(0x45), Buffer.alloc(16), Buffer.from([0, id.length]), id, cose]);
+      // CBOR: {"fmt": "none", "attStmt": {}, "authData": bytes}
+      const object = Buffer.concat([
+        Buffer.from("a363666d74646e6f6e656761747453746d74a068617574684461746158", "hex"),
+        Buffer.from([auth.length]), auth,
+      ]);
+      return { id: url(id), rawId: url(id), type: "public-key", response: {
+        clientDataJSON: url(client("webauthn.create", publicKey)), attestationObject: url(object),
+      } };
+    },
+    get({ publicKey }) {
+      const json = client("webauthn.get", publicKey);
+      const auth = data(5);
+      return { id: url(id), rawId: url(id), type: "public-key", response: {
+        clientDataJSON: url(json), authenticatorData: url(auth), userHandle: user,
+        signature: url(sign("sha256", Buffer.concat([auth, hash(json)]), privateKey)),
+      } };
+    },
+  };
+}
+
+test("passkeys and authenticator apps protect accounts over HTTP", async (t) => {
+  const baseUrl = await server(t, true);
+  const client = new Factory({ baseUrl });
+  await assert.rejects(client.security(), { status: 401 });
+  const email = "owner@example.org";
+  const password = crypto.randomUUID();
+  const { user, passkeys } = await client.setup({ name: "Owner", email, password });
+  assert.equal(passkeys, false);
+  const origin = baseUrl.replace("127.0.0.1", "localhost");
+  assert.deepEqual(await client.security(), {
+    id: user.id, passkeys: [], url: origin + "/#security",
+    authenticator: { enabled: false, recoveryCodesRemaining: 0 },
+  });
+  const device = authenticator(origin);
+  await assert.rejects(client.passkeyOptions("wrong password"), { status: 400, codeRequired: false });
+  const options = await client.passkeyOptions(password);
+  assert.equal(options.publicKey.rp.id, "localhost");
+  const added = await client.addPasskey("Test key", device.create(options));
+  await assert.rejects(client.addPasskey("Again", device.create(options)));
+  const [{ id }] = added.passkeys;
+  assert.equal((await client.renamePasskey(id, "Laptop")).passkeys[0].name, "Laptop");
+
+  const other = new Factory({ baseUrl });
+  assert.equal((await other.session()).passkeys, true);
+  const assertion = device.get(await other.passkeyLoginOptions());
+  assert.equal((await other.loginWithPasskey(assertion)).user.id, user.id);
+  assert.equal((await other.security()).id, user.id);
+  // Asking for a challenge leaves the current session alone.
+  await other.passkeyLoginOptions();
+  assert.equal((await other.session()).user.id, user.id);
+  await assert.rejects(new Factory({ baseUrl }).loginWithPasskey(assertion), /expired/);
+
+  const setup = await client.startAuthenticator(password);
+  assert.match(setup.uri, /^otpauth:\/\/totp\/Factory:owner%40example\.org\?secret=/);
+  assert.match(setup.qr, /^data:image\/svg\+xml;base64,/);
+  await assert.rejects(client.confirmAuthenticator("12345"));
+  const { authenticator: app, recoveryCodes } = await client.confirmAuthenticator(totp(setup.secret));
+  assert.deepEqual(app, { enabled: true, recoveryCodesRemaining: 10 });
+  assert.ok(!("recoveryCodes" in (await client.security())));
+
+  const fresh = new Factory({ baseUrl });
+  await assert.rejects(fresh.login({ email, password: "wrong password" }), { codeRequired: false });
+  await assert.rejects(fresh.login({ email, password }), { status: 400, codeRequired: true });
+  await assert.rejects(fresh.login({ email, password, code: "nope" }), { codeRequired: true });
+  assert.equal((await fresh.session()).user, null);
+  await fresh.login({ email, password, code: totp(setup.secret, 1) });
+  await fresh.login({ email, password, code: recoveryCodes[0] });
+  await assert.rejects(fresh.login({ email, password, code: recoveryCodes[0] }), { codeRequired: true });
+  assert.equal((await fresh.security()).authenticator.recoveryCodesRemaining, 9);
+  // A passkey needs no code.
+  await other.loginWithPasskey(device.get(await other.passkeyLoginOptions()));
+
+  await assert.rejects(client.removeAuthenticator("wrong password"));
+  assert.equal((await client.replaceRecoveryCodes(password)).recoveryCodes.length, 10);
+  assert.equal((await client.removeAuthenticator(password)).authenticator.enabled, false);
+  await fresh.login({ email, password });
+  assert.deepEqual((await client.removePasskey(id, password)).passkeys, []);
+  await assert.rejects(other.loginWithPasskey(device.get(await other.passkeyLoginOptions())));
+
+  // A remote owner key must not be able to add its own way to sign in.
+  const key = await client.command({
+    action: "mcp_access", workspace: "test", request: { operation: "create_full_control" },
+  });
+  const response = await fetch(baseUrl + key.path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json", Accept: "application/json, text/event-stream",
+      Authorization: "Bearer " + key.token,
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "factory_security", arguments: { request: { operation: "status" } } } }),
+  });
+  assert.ok((await response.json()).error);
+});
+
+test("guessing passwords through account settings is rate limited", async (t) => {
+  const baseUrl = await server(t, true);
+  const client = new Factory({ baseUrl });
+  await client.setup({ name: "Owner", email: "owner@example.org", password: crypto.randomUUID() });
+  let limited = 0;
+  for (let i = 0; i < 40 && !limited; i++) {
+    const error = await client.removeAuthenticator("wrong password").catch((e) => e);
+    if (error.status === 429) limited = i;
+  }
+  assert.ok(limited > 0 && limited <= 30);
+  assert.equal((await client.security()).passkeys.length, 0);
 });

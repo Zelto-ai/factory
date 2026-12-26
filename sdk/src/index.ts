@@ -32,10 +32,18 @@ import type {
   FactoryInput,
   ListenerRequest,
   UpdateRequest,
+  AuthenticatorSetup,
   MessageQuery,
+  PasskeyAssertion,
+  PasskeyCreationOptions,
+  PasskeyRegistration,
+  PasskeyRequestOptions,
   PostOptions,
+  RecoveryCodes,
   ResultFor,
   Revision,
+  SecurityRequest,
+  SecurityStatus,
   Session,
   State,
   Task,
@@ -67,6 +75,8 @@ type AuthRequest =
   | ({ action: "setup"; name: string } & Credentials)
   | ({ action: "login" } & Credentials)
   | ({ action: "accept"; token: string; name?: string } & Credentials)
+  | { action: "passkey_options" }
+  | { action: "passkey"; credential: PasskeyAssertion }
   | { action: "logout" };
 
 /** Encode selected T3 catalog IDs for an agent. Does not enable or run it. */
@@ -111,11 +121,14 @@ export interface WaitOptions {
 
 export class FactoryError extends Error {
   readonly status: number;
+  /** The password is correct. Sign in again with an authenticator or recovery code. */
+  readonly codeRequired: boolean;
 
-  constructor(message: string, status = 0) {
+  constructor(message: string, status = 0, codeRequired = false) {
     super(message);
     this.name = "FactoryError";
     this.status = status;
+    this.codeRequired = codeRequired;
   }
 }
 
@@ -282,9 +295,10 @@ export class Factory {
       throw new FactoryError(
         data?.error || `Factory returned HTTP ${response.status}`,
         response.status,
+        data?.code_required === true,
       );
     }
-    if (path === "session" && command && command.action !== "logout") {
+    if (path === "session" && command && command.action !== "logout" && command.action !== "passkey_options") {
       // Browsers handle HttpOnly cookies automatically. Node fetch exposes
       // Set-Cookie but has no cookie jar. Only accept Factory's own session.
       const cookie = response.headers.get("Set-Cookie");
@@ -339,12 +353,70 @@ export class Factory {
     });
   }
 
-  login({ email, password }: Credentials) {
+  /** When an error has codeRequired, call again with the person's code. */
+  login({ email, password, code }: Credentials) {
     return this.#request<Session>("session", {
       action: "login",
       email,
       password,
+      code,
     });
+  }
+
+  /** Get a single-use challenge for navigator.credentials.get(). */
+  passkeyLoginOptions() {
+    return this.#request<PasskeyRequestOptions>("session", { action: "passkey_options" });
+  }
+
+  /** Sign in with the response to passkeyLoginOptions(). Needs no password or code. */
+  loginWithPasskey(credential: PasskeyAssertion) {
+    return this.#request<Session>("session", { action: "passkey", credential });
+  }
+
+  #security<T>(request: SecurityRequest, password?: string) {
+    return this.#request<T>("command", { action: "security", request, password });
+  }
+
+  /** List your passkeys and whether an authenticator app is on. */
+  security() {
+    return this.#security<SecurityStatus>({ operation: "status" });
+  }
+
+  /** Get single-use options for navigator.credentials.create() on http://localhost. */
+  passkeyOptions(password: string) {
+    return this.#security<PasskeyCreationOptions>({ operation: "passkey_options" }, password);
+  }
+
+  /** Save the response to passkeyOptions(). */
+  addPasskey(name: string, credential: PasskeyRegistration) {
+    return this.#security<SecurityStatus>({ operation: "add_passkey", name, credential });
+  }
+
+  renamePasskey(id: string, name: string) {
+    return this.#security<SecurityStatus>({ operation: "rename_passkey", id, name });
+  }
+
+  removePasskey(id: string, password: string) {
+    return this.#security<SecurityStatus>({ operation: "remove_passkey", id }, password);
+  }
+
+  /** Get a key and QR code. The app stays off until confirmAuthenticator(). */
+  startAuthenticator(password: string) {
+    return this.#security<AuthenticatorSetup>({ operation: "start_authenticator" }, password);
+  }
+
+  /** Turn on the authenticator app. Returns recovery codes once. */
+  confirmAuthenticator(code: string) {
+    return this.#security<RecoveryCodes>({ operation: "confirm_authenticator", code });
+  }
+
+  /** Replace every recovery code. Returns the new ones once. */
+  replaceRecoveryCodes(password: string) {
+    return this.#security<RecoveryCodes>({ operation: "recovery_codes" }, password);
+  }
+
+  removeAuthenticator(password: string) {
+    return this.#security<SecurityStatus>({ operation: "remove_authenticator" }, password);
   }
 
   /** Accept a single-use invitation. New users must supply a display name. */
@@ -353,6 +425,7 @@ export class Factory {
     name,
     email,
     password,
+    code,
   }: Credentials & { token: string; name?: string }) {
     return this.#request<Session>("session", {
       action: "accept",
@@ -360,6 +433,7 @@ export class Factory {
       name,
       email,
       password,
+      code,
     });
   }
 

@@ -67,9 +67,11 @@ function preference(key: string): Preference | undefined {
 
 function SetupControl({ details }: { details: string }) {
   const { workspace, openSettings, open, openChannels, navigate } = useEditor()
+  const { local, openSecurity } = useAuth()
   const control = JSON.parse(details)
   if (control?.op !== 'open') return null
   const labels = {
+    account_security: 'Sign-in and security',
     t3: 'T3 Code settings',
     codex: 'Codex settings',
     members: 'Workspace members',
@@ -88,9 +90,11 @@ function SetupControl({ details }: { details: string }) {
     agent_settings: 'Agent settings',
   }
   const page = control.page as keyof typeof labels
-  if (!Object.hasOwn(labels, page)) return null
+  if (!Object.hasOwn(labels, page) || (page === 'account_security' && local)) return null
   function visit() {
     switch (page) {
+      case 'account_security':
+        return openSecurity()
       case 'new_workspace':
         return open({ kind: 'create', item: 'workspace' })
       case 'remote_mcp':

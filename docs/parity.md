@@ -22,6 +22,7 @@ Use the inspector or canvas in the UI. In Factory Chat, name the target factory 
 - Task assignment, review, send-back, retry, acknowledgement, measurements, discussion and membership operations use existing service actions. Chat proposes one operational command at a time. Approval is required even in Auto-apply. Definition edits cannot be bundled with a live action.
 - Chat can propose a [reviewed Codex installation](chat-providers.md#install-a-missing-cli-from-factory) on the host. Chat opens trusted controls for sign-in, connections, uploads and invitation links. These flows require a person or an authenticated host client. The model does not receive credentials or private installation commands. Raw project replacement remains an advanced client operation.
 - [Remote MCP](remote-mcp.md) offers workspace routine keys and an explicit Full control key for owner operations across the project. Manage keys through private owner controls or trusted local clients.
+- Every interface can manage [passkeys and authenticator apps](accounts.md#passkeys-and-authenticator-apps) within its trust boundary. The browser creates passkeys, so the CLI and MCP return the page to open. Chat reads status, renames passkeys and opens the private dialog for the rest. Remote MCP keys have no access.
 - The local MCP process has project access. Use authenticated HTTP sessions for user-level access restrictions. See [MCP design](mcp-architecture.md).
 
 ## Evidence

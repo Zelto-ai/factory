@@ -221,6 +221,8 @@ private struct SignInForm: View {
   @State private var email = ""
   @State private var password = ""
   @State private var invitation = ""
+  @State private var code = ""
+  @State private var codeRequired = false
   @State private var error: String?
   @State private var busy = false
 
@@ -259,9 +261,15 @@ private struct SignInForm: View {
       Labeled(title: "Password") {
         SecureField("", text: $password).textContentType(.password).onSubmit(submit).modifier(FieldBox(height: 42))
       }
+      if codeRequired {
+        Labeled(title: "Authentication code") {
+          TextField("", text: $code, prompt: Text("6-digit or recovery code")).textContentType(.oneTimeCode)
+            .onSubmit(submit).modifier(FieldBox(height: 42))
+        }
+      }
       if let error { Text(error).foregroundStyle(Color.alarm) }
       Button(mode == .login ? "Sign in" : mode == .accept ? "Join" : "Create owner account", action: submit)
-        .buttonStyle(FactoryButton(kind: .primary, wide: true, height: 42)).disabled(busy || email.isEmpty || password.isEmpty)
+        .buttonStyle(FactoryButton(kind: .primary, wide: true, height: 42)).disabled(busy || email.isEmpty || password.isEmpty || (codeRequired && code.isEmpty))
       if mode != .setup {
         Button(mode == .login ? "Use an invitation" : "Sign in instead") { mode = mode == .login ? .accept : .login }
           .buttonStyle(.textLink).frame(maxWidth: .infinity)
@@ -275,12 +283,21 @@ private struct SignInForm: View {
     error = nil
     let request: FactoryClient.SignIn =
       switch mode {
-      case .login: .login(email: email, password: password)
-      case .accept: .accept(invitation: invitation, name: name, email: email, password: password)
+      case .login: .login(email: email, password: password, code: code)
+      case .accept: .accept(invitation: invitation, name: name, email: email, password: password, code: code)
       case .setup: .setup(name: name, email: email, password: password)
       }
     Task {
-      do { try await server.signIn(request); password = "" } catch { self.error = error.localizedDescription }
+      do {
+        try await server.signIn(request)
+        password = ""
+        code = ""
+        codeRequired = false
+      } catch {
+        // The first refusal only asks for the code. Show the field, not an error.
+        let asking = (error as? FactoryError)?.codeRequired == true && !codeRequired
+        if asking { codeRequired = true } else { self.error = error.localizedDescription }
+      }
       busy = false
     }
   }

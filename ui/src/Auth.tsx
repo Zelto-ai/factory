@@ -8,9 +8,11 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { ArrowRight, LoaderCircle, LogOut, Camera, Trash2 } from 'lucide-react'
+import { ArrowRight, KeyRound, LoaderCircle, LogOut, Camera, ShieldCheck, Trash2 } from 'lucide-react'
 import './auth.css'
+import { AccountSecurity } from './AccountSecurity'
 import { request } from './api'
+import { currentSupport, getPasskey, type PasskeyAssertion, type RequestOptions } from './passkeys'
 import { Portrait } from './Portrait'
 import { resizeSquare } from './WorkspaceLogo'
 
@@ -22,16 +24,27 @@ export interface User {
   picture?: string
   roles: Record<string, string>
 }
-type Session = { initialized: boolean; user: User | null; local: boolean }
+type Session = { initialized: boolean; user: User | null; local: boolean; passkeys?: boolean }
 type Command =
   | { action: 'logout' }
-  | { action: 'setup' | 'accept' | 'login'; name?: string; email: string; password: string; token?: string }
+  | { action: 'passkey'; credential: PasskeyAssertion }
+  | {
+      action: 'setup' | 'accept' | 'login'
+      name?: string
+      email: string
+      password: string
+      token?: string
+      code?: string
+    }
+
+class CodeRequired extends Error {}
 
 const Auth = createContext<{
   user: User
   logout: () => void
   local: boolean
   savePicture: (picture: string) => Promise<void>
+  openSecurity: () => void
 } | null>(null)
 export function useAuth() {
   const auth = useContext(Auth)
@@ -55,7 +68,10 @@ export function useViewer(workspaceId: string) {
   return !user.owner && role !== 'editor' && role !== 'admin'
 }
 
-async function sessionRequest(command?: Command, signal?: AbortSignal): Promise<Session> {
+async function sessionRequest<T = Session>(
+  command?: Command | { action: 'passkey_options' },
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch('/api/v1/session', {
     method: command ? 'POST' : 'GET',
     headers: command ? { 'Content-Type': 'application/json' } : undefined,
@@ -64,6 +80,7 @@ async function sessionRequest(command?: Command, signal?: AbortSignal): Promise<
     signal: signal ?? AbortSignal.timeout(15000),
   })
   const result = await response.json()
+  if (result.code_required) throw new CodeRequired(result.error)
   if (!response.ok || result.error) throw Error(result.error || 'Unable to load your session.')
   return result
 }
@@ -85,9 +102,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [existing, setExisting] = useState(false)
+  const [codeRequired, setCodeRequired] = useState(false)
+  const [security, setSecurity] = useState(false)
 
   useEffect(() => {
     function invited(event?: Event) {
+      // A link from the CLI or from the same server on 127.0.0.1.
+      if (location.hash === '#security') {
+        event?.stopImmediatePropagation()
+        clearHash()
+        setSecurity(true)
+        return
+      }
       const token = readInvite()
       if (token === null) return
       // Remove the credential before the workspace router sees the URL.
@@ -95,10 +121,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
       clearHash()
       setInvite(token)
       setExisting(false)
+      setCodeRequired(false)
       setError('')
     }
     function unauthorized() {
-      setSession({ initialized: true, user: null, local: false })
+      setSession((old) => ({ ...old, initialized: true, user: null, local: false }))
       setError('Your session expired. Sign in again.')
     }
     invited()
@@ -155,18 +182,25 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }, [session?.user?.id, session?.user?.picture, session?.local, busy, invite])
 
-  async function authenticate(command: Command) {
+  async function authenticate(start: Command | (() => Promise<Command>)) {
     if (busy) return
     setBusy(true)
     setError('')
     try {
+      const command = typeof start === 'function' ? await start() : start
       const state = await sessionRequest(command)
-      if (command.action === 'logout') clearHash()
+      if (command.action === 'logout') {
+        clearHash()
+        setSecurity(false)
+      }
       setSession(state)
       setInvite(null)
       setExisting(false)
+      setCodeRequired(false)
     } catch (reason) {
-      setError(explain(reason))
+      // The first request only tells us that this account uses a code.
+      if (reason instanceof CodeRequired && !codeRequired) setCodeRequired(true)
+      else setError(explain(reason))
     } finally {
       setBusy(false)
     }
@@ -193,9 +227,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
             )
           },
           logout: () => void authenticate({ action: 'logout' }),
+          openSecurity: () => setSecurity(true),
         }}
       >
         {children}
+        {security && !session.local && (
+          <AccountSecurity account={account} close={() => setSecurity(false)} />
+        )}
         {error && (
           <div className="toast error" role="alert">
             {error}
@@ -227,7 +265,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
       password: String(form.get('password')),
       ...(action !== 'login' && { name: creating ? String(form.get('name')).trim() : '' }),
       ...(invite !== null && { token: invite }),
+      ...(codeRequired && { code: String(form.get('code')) }),
     })
+  }
+
+  const support =
+    action === 'login' && session?.passkeys && !codeRequired ? currentSupport() : 'unavailable'
+  function signInWithPasskey() {
+    void authenticate(async () => ({
+      action: 'passkey',
+      credential: await getPasskey(await sessionRequest<RequestOptions>({ action: 'passkey_options' })),
+    }))
   }
 
   return (
@@ -267,6 +315,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 disabled={busy}
                 onClick={() => {
                   setExisting(!existing)
+                  setCodeRequired(false)
                   setError('')
                 }}
               >
@@ -292,6 +341,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 name="email"
                 type="email"
                 required
+                readOnly={codeRequired}
                 autoComplete="username"
                 autoFocus={!creating}
                 autoCapitalize="none"
@@ -304,6 +354,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 type="password"
                 name="password"
                 required
+                readOnly={codeRequired}
                 minLength={12}
                 maxLength={128}
                 autoComplete={creating ? 'new-password' : 'current-password'}
@@ -311,6 +362,23 @@ export function AuthGate({ children }: { children: ReactNode }) {
               />
             </label>
             {creating && <small id="password-length">Use 12 to 128 characters.</small>}
+            {codeRequired && (
+              <>
+                <label>
+                  Authentication code
+                  <input
+                    name="code"
+                    required
+                    autoFocus
+                    autoCapitalize="none"
+                    autoComplete="one-time-code"
+                    maxLength={32}
+                    aria-describedby="code-help"
+                  />
+                </label>
+                <small id="code-help">Use the 6-digit code from your app, or a recovery code.</small>
+              </>
+            )}
             {error && (
               <div className="error" role="alert">
                 {error}
@@ -319,6 +387,29 @@ export function AuthGate({ children }: { children: ReactNode }) {
             <button className="primary" type="submit" disabled={busy}>
               {submit} {busy ? <LoaderCircle className="spin" /> : <ArrowRight />}
             </button>
+            {support === 'ready' && (
+              <button className="secondary" type="button" disabled={busy} onClick={signInWithPasskey}>
+                <KeyRound /> Sign in with a passkey
+              </button>
+            )}
+            {typeof support === 'object' && (
+              <a className="button secondary" href={support.open + location.search + location.hash}>
+                <KeyRound /> Use a passkey on localhost
+              </a>
+            )}
+            {codeRequired && (
+              <button
+                className="auth-cancel"
+                disabled={busy}
+                type="button"
+                onClick={() => {
+                  setCodeRequired(false)
+                  setError('')
+                }}
+              >
+                Use another account
+              </button>
+            )}
             {action === 'accept' && (
               <button
                 className="auth-cancel"
@@ -326,6 +417,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={() => {
                   setInvite(null)
+                  setCodeRequired(false)
                   setError('')
                 }}
               >
@@ -340,7 +432,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 }
 
 export function AccountMenu() {
-  const { user, logout, local, savePicture } = useAuth()
+  const { user, logout, local, savePicture, openSecurity } = useAuth()
   const input = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<string>()
   const [error, setError] = useState('')
@@ -475,6 +567,14 @@ export function AccountMenu() {
           </>
         )}
         <hr />
+        <button
+          disabled={busy}
+          popoverTarget={popover.id}
+          popoverTargetAction="hide"
+          onClick={openSecurity}
+        >
+          <ShieldCheck /> Sign-in and security
+        </button>
         <button disabled={busy} popoverTarget={popover.id} popoverTargetAction="hide" onClick={logout}>
           <LogOut /> Log out
         </button>

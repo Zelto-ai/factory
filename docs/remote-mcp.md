@@ -10,7 +10,7 @@ Connect T3 Code or another Streamable HTTP client to `https://factory.example.co
 | Save paused routines | Current workspace | Also save new paused schedules with a reviewed revision |
 | Full control | All current and future workspaces in the project and the Factory host | Act as the owner through 49 tools, including workflow edits, agent runs, human approvals, member administration, provider setup and host updates |
 
-**Only give Full control to a client you trust as the owner.** It can read private data, authorize agents, invite users, run configured workers and install software. Use a separate project for untrusted clients. The remote catalog excludes `factory_mcp_access` for all keys. Keep key administration in Factory or a trusted local client.
+**Only give Full control to a client you trust as the owner.** It can read private data, authorize agents, invite users, run configured workers and install software. Use a separate project for untrusted clients. The remote catalog excludes `factory_mcp_access` and `factory_security` for all keys. Keep key administration and [sign-in methods](accounts.md#passkeys-and-authenticator-apps) in Factory or a trusted local client.
 
 Use **Key expiration** to choose a lifetime for any permission level. The default is **30 days**. You can also select **90 days**, **1 year** or **Never**. A year ends on the same date and time in UTC the following year, with February 29 adjusted to February 28. A permanent key stays valid until revoked. Keep a record of which client holds it and revoke it when retiring that client.
 
@@ -67,7 +67,7 @@ Choose **Refresh access** in Factory to check the key matching the server name.
 
 ## Operate the project with Full control
 
-Start with “List my workspaces, then show pending reviews in studio. Do not change anything.” Use `factory_state` for the project definition, tasks, providers and schedules. Check IDs before selecting a workspace. A full control session can use the [same operations as local MCP](agents.md) except key management.
+Start with “List my workspaces, then show pending reviews in studio. Do not change anything.” Use `factory_state` for the project definition, tasks, providers and schedules. Check IDs before selecting a workspace. A full control session can use the [same operations as local MCP](agents.md) except key management and account sign-in methods.
 
 1. Call `factory_design` with the workspace ID alone to discover edits. Send edits for a preview. After approval, repeat the identical edits with the returned revision. Use `factory_save` with the complete original base for project-level changes such as adding a workspace.
 2. Run `factory_simulate` before submitting real work. For an authorized run, call `factory_run` with `{"workspace":"studio","agent":"writer","input":"Check the export","key":"export-42"}`. Reuse that key only for retries. The running server processes the queue.

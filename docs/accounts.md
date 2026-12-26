@@ -1,6 +1,6 @@
 # Accounts and workspace access
 
-Start `factory serve` in a project and open the printed loopback URL. The first person to complete setup becomes the instance owner. Complete that step on a trusted machine before granting anyone else access. Use a unique password of 12–128 characters. Later visitors must sign in or present an invitation. No public registration, email delivery, password reset or single sign-on is included.
+Start `factory serve` in a project and open the printed loopback URL. The first person to complete setup becomes the instance owner. Complete that step on a trusted machine before granting anyone else access. Use a unique password of 12–128 characters. Later visitors must sign in or present an invitation. You can then add [passkeys or an authenticator app](#passkeys-and-authenticator-apps). No public registration, email delivery, password reset or single sign-on is included.
 
 ## Set up a team
 
@@ -27,6 +27,62 @@ factory profile --remove
 ```
 
 The CLI, SDK and full `factory_profile` MCP tool accept a static PNG up to 96 KiB and 256 pixels per side. The CLI reads a local file. The other clients send an inline `data:image/png;base64,…` string. The server decodes and re-encodes it to discard file metadata. Read with `{"action":"profile"}` through the authenticated command API. Include `picture` to replace it or pass an empty string to clear it. Omit `action` for MCP. The optional `expected_account` guard rejects the operation if another account signed in while a preview was open. Profile management is unavailable in local no-auth mode or read-only MCP.
+
+## Passkeys and authenticator apps
+
+Open **Account menu → Sign-in and security**. Both options are personal and optional. Every signed-in member can use them, including viewers.
+
+**Passkeys** sign you in with a fingerprint, face or device PIN instead of a password and code. Choose **Add a passkey**, enter your password and follow the browser prompt. Next time, choose **Sign in with a passkey**. Add up to 20, name each one and remove those you no longer use.
+
+**An authenticator app** adds a 6-digit code after your password. Choose **Set up authenticator app**, enter your password, scan the QR code with Google Authenticator, 1Password, Authy or a similar app, then enter its current code. Factory shows 10 recovery codes once. Store them away from your phone. Each one works once in place of an app code. Creating new ones cancels the old set.
+
+Adding or removing a way to sign in asks for your current password. Renaming a passkey does not. Sessions that are already open stay signed in after any of these changes.
+
+### Use localhost for passkeys
+
+Browsers do not allow passkeys on an IP address, so they work only at `http://localhost:PORT`, on the port Factory uses. From `127.0.0.1` the interface links to the same page on localhost, where you sign in again because the session cookie is separate. A port forward works if the local port matches the server's port. Passkeys are not available through an HTTPS proxy, on a custom domain or inside the Mac app, which opens your browser instead. Passwords and authenticator codes work at every address.
+
+### If you lose your phone
+
+Sign in with a recovery code or a passkey, then remove the authenticator in **Sign-in and security**. Without either, use the CLI on the Factory host with that account's email and password. It does not ask for a code, because a person with that access can already edit the account database.
+
+```sh
+factory security                          # list passkeys and authenticator status
+factory security add-passkey              # print the page where the browser creates one
+factory security rename-passkey ID "Work laptop"
+factory security remove-passkey ID
+factory security start-authenticator      # QR code and key
+factory security confirm-authenticator 123456
+factory security recovery-codes           # replace all recovery codes
+factory security remove-authenticator
+```
+
+As with profile commands, inject `FACTORY_EMAIL` and `FACTORY_PASSWORD` from private storage. There is still no reset for a forgotten password. A passkey can sign you in without it, but cannot change your sign-in methods.
+
+### Clients and agents
+
+| Interface | What it can do |
+| --- | --- |
+| CLI and local stdio MCP | All management operations. Use `factory security` or `factory_security`. The browser creates the passkey itself. |
+| HTTP and SDK | All management operations, plus sign-in with a code or a passkey. See the [SDK](../sdk/README.md#passkeys-and-authenticator-codes). |
+| Factory Chat | Reads the owner's sign-in methods, renames a passkey after review and opens **Sign-in and security** for anything that involves a password, key or code. The model never receives those. |
+| Remote MCP | None. No key, including Full control, can read or change how you sign in. Read-only MCP also excludes it. |
+
+Over HTTP, send management requests to `/api/v1/command`. The operations are `status`, `passkey_options`, `add_passkey`, `rename_passkey`, `remove_passkey`, `start_authenticator`, `confirm_authenticator`, `recovery_codes` and `remove_authenticator`. Include `password` for the ones that ask for it.
+
+```json
+{"action":"security","request":{"operation":"start_authenticator"},"password":"…"}
+```
+
+To sign in, `POST /api/v1/session` accepts `code` with the `login` and `accept` actions. When a code is missing or wrong, the error includes `"code_required": true`. For a passkey, send `{"action":"passkey_options"}`, pass the result to the browser, then send its response with `{"action":"passkey","credential":{…}}`.
+
+Unattended clients cannot answer a code prompt. Give a bridge or script its own account without an authenticator.
+
+### How it is protected
+
+- Passkeys require user verification. Each sign-in or registration challenge works once and expires after five minutes. Factory stores only public keys and does not request device attestation.
+- Authenticator codes last 30 seconds, with one step of clock tolerance in each direction, and work once. Keep the host clock accurate. Five wrong codes in a row pause app codes for that account for 15 minutes. Recovery codes and passkeys still work.
+- Recovery codes are stored as digests. The authenticator secret has to be readable to check codes, so it is stored unencrypted in `auth.sqlite3`, which only the user running Factory can open. Protect backups of that file.
 
 ## Access model
 
@@ -58,7 +114,9 @@ Append the private invitation token to the server URL as `/#invite=TOKEN`. Never
 
 ## Storage and limitations
 
-The private project directory contains a separate auth.sqlite3 database with Argon2id password hashes, digests of random session and invite tokens, accounts and workspace grants. Back it up with the task database and definition. Do not commit the private directory. Sessions expire after seven days and logout revokes the current session. Browser cookies are HttpOnly and SameSite Strict on loopback. Use the editor or CLI to change definitions so membership guards apply. Reusing IDs through manual file edits can reconnect existing tasks and permissions.
+The private project directory contains a separate auth.sqlite3 database with Argon2id password hashes, digests of random session and invite tokens, accounts, workspace grants, passkey public keys, authenticator secrets and recovery code digests. Back it up with the task database and definition. Do not commit the private directory. Sessions expire after seven days and logout revokes the current session. Browser cookies are HttpOnly and SameSite Strict on loopback. Use the editor or CLI to change definitions so membership guards apply. Reusing IDs through manual file edits can reconnect existing tasks and permissions.
+
+Opening the account database adds the passkey and authenticator tables automatically. Existing accounts keep signing in with their password, and no YAML migration is needed. A release from before this feature can still open the database but ignores those tables. **After a downgrade, accounts with an authenticator sign in with only a password.** Their setup returns when you upgrade again.
 
 The authenticated server enables SQLite write-ahead logging (WAL) for the account database. For a live backup, use SQLite’s backup API. To copy files directly, stop Factory and copy the whole private directory, including any WAL files. A running server may have committed account changes outside the main database file.
 
@@ -66,7 +124,7 @@ The explicit `--local-no-auth` flag is for disposable offline tests. It grants f
 
 ## Design references
 
-[n8n project roles](https://docs.n8n.io/user-management/rbac/role-types/) motivated per-workspace permissions. [Sim workspace access](https://docs.sim.ai/platform/permissions) separates editing and administration from sensitive credential access. Factory keeps credentials on the operator host. The initial scope is a self-hosted local instance with password sessions.
+[n8n project roles](https://docs.n8n.io/user-management/rbac/role-types/) motivated per-workspace permissions. [Sim workspace access](https://docs.sim.ai/platform/permissions) separates editing and administration from sensitive credential access. Factory keeps credentials on the operator host. The scope is a self-hosted local instance with its own accounts.
 
 ### Workspace definition
 

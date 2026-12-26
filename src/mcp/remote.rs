@@ -31,7 +31,9 @@ fn catalog(scope: &McpScope) -> Vec<Tool> {
     if scope.owner.is_some() {
         return FULL.get_or_init(|| {
             let mut tools = tools(false);
-            tools.retain(|tool| tool.name != "factory_mcp_access");
+            tools.retain(|tool| {
+                !matches!(tool.name.as_ref(), "factory_mcp_access" | "factory_security")
+            });
             for tool in &mut tools {
                 if tool.name == "factory_profile" {
                     tool.description = Some("Read or change the Factory owner's picture. Obtain explicit approval before changing it.".into());
@@ -74,6 +76,10 @@ pub(super) fn execute(
     if let Some(owner) = &scope.owner {
         if matches!(action, Action::McpAccess { .. }) {
             return Err("Manage MCP keys separately in Factory.".into());
+        }
+        // A leaked key must not add its own way to sign in as the owner.
+        if matches!(action, Action::Security { .. }) {
+            return Err("Manage passkeys and authenticator apps in your Factory account.".into());
         }
         return service.execute_as(owner, action);
     }

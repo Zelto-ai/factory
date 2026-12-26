@@ -70,9 +70,16 @@ async fn command(
 ) -> Result<Json<Value>, ApiError> {
     let user = accounts.require(&headers)?;
     let Json(action) = body.map_err(|e| (e.status(), Json(json!({"error":e.body_text()}))))?;
+    let permit = match &action {
+        Action::Security { request, .. } if request.accepts_secret() => {
+            Some(accounts.password_attempt()?)
+        }
+        _ => None,
+    };
     let result = if matches!(
         action,
         Action::Profile { .. }
+            | Action::Security { .. }
             | Action::T3 { .. }
             | Action::AgentConnection { .. }
             | Action::InstallCli { .. }
@@ -85,9 +92,12 @@ async fn command(
             | Action::Channels { .. }
             | Action::Chat { .. }
     ) {
-        tokio::task::spawn_blocking(move || app.execute_as(&user, action))
-            .await
-            .map_err(|_| bad("Setup interrupted.".into()))?
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            app.execute_as(&user, action)
+        })
+        .await
+        .map_err(|_| bad("Setup interrupted.".into()))?
     } else {
         app.execute_as(&user, action)
     };

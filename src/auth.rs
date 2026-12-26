@@ -2,11 +2,15 @@
 //! workspace. This module owns credentials, immutable ownership and token lifetimes.
 mod mcp;
 mod picture;
+mod security;
+mod totp;
+mod webauthn;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 pub(crate) use mcp::McpActivity;
 pub use mcp::{McpAccess, McpExpiry, McpScope};
 use rand::{RngCore, rngs::OsRng};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+pub use security::{Password, SecurityRequest, needs_code};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -16,6 +20,8 @@ use std::{
     sync::{Mutex, MutexGuard},
     time::Duration,
 };
+pub use totp::terminal_qr;
+pub use webauthn::Assertion;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct User {
@@ -212,6 +218,7 @@ impl Auth {
               token_hash BLOB NOT NULL UNIQUE, expires INTEGER NOT NULL,
               UNIQUE(workspace,email)
             );").map_err(storage)?;
+        db.execute_batch(security::SCHEMA).map_err(storage)?;
         Ok(Self {
             db: Mutex::new(db),
             mcp_activity: Default::default(),
@@ -273,8 +280,17 @@ impl Auth {
     }
 
     pub fn login(&self, email: &str, password: &str) -> Result<String> {
+        self.login_with_code(email, password, "")
+    }
+
+    /// Accounts with an authenticator app also need a current or recovery code.
+    pub fn login_with_code(&self, email: &str, password: &str, code: &str) -> Result<String> {
         let id = self.authenticate(email, password)?;
-        self.write(|db| session(db, &id))
+        // Commit the failed attempt too, so guesses count across restarts.
+        self.write(|db| match security::second_factor(db, &id, code)? {
+            Ok(()) => session(db, &id).map(Ok),
+            Err(message) => Ok(Err(message.to_owned())),
+        })?
     }
 
     pub(crate) fn authenticate(&self, email: &str, password: &str) -> Result<String> {
@@ -553,6 +569,17 @@ impl Auth {
     }
 
     pub fn accept(&self, token: &str, name: &str, email: &str, password: &str) -> Result<String> {
+        self.accept_with_code(token, name, email, password, "")
+    }
+
+    pub fn accept_with_code(
+        &self,
+        token: &str,
+        name: &str,
+        email: &str,
+        password: &str,
+        code: &str,
+    ) -> Result<String> {
         let email = normalized_email(email).map_err(|_| BAD_INVITE)?;
         let key = digest(token);
         let previous = {
@@ -576,6 +603,13 @@ impl Auth {
             None => Some(credentials(name, password)?),
         };
         self.write(|db| {
+            // An existing account signs in here, so its second factor applies.
+            // Check it before the invitation is consumed.
+            if let Some((id, _)) = &previous
+                && let Err(message) = security::second_factor(db, id, code)?
+            {
+                return Ok(Err(message.to_owned()));
+            }
             // Validate and consume together. A revoke, rotation or concurrent accept
             // during password verification must invalidate this attempt.
             let grant = db
@@ -607,8 +641,8 @@ impl Auth {
                 params![workspace, id, role],
             )
             .map_err(storage)?;
-            session(db, &id)
-        })
+            session(db, &id).map(Ok)
+        })?
     }
 
     pub fn revoke(&self, workspace: &str, id: &str) -> Result<()> {

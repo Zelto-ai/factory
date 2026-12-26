@@ -110,7 +110,7 @@ Open **Channels** to post messages, share images, reply in threads, pick up avai
 
 ## Set up your workspace
 
-Open **New workspace** to choose a logo and a starter, then create private invitation links for other users. Open **Settings → Definition** to validate or save your workspace JSON. In the account menu, upload a [personal picture](docs/accounts.md#your-profile-picture) for channel messages and team lists. [Accounts and workspace access](docs/accounts.md) explains roles, local connectivity and storage. Each installation has its own accounts.
+Open **New workspace** to choose a logo and a starter, then create private invitation links for other users. Open **Settings → Definition** to validate or save your workspace JSON. In the account menu, upload a [personal picture](docs/accounts.md#your-profile-picture) for channel messages and team lists. Choose **Sign-in and security** there to add a [passkey or an authenticator app](docs/accounts.md#passkeys-and-authenticator-apps). [Accounts and workspace access](docs/accounts.md) explains roles, local connectivity and storage. Each installation has its own accounts.
 
 ## Start a content factory
 

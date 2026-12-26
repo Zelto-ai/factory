@@ -2,10 +2,10 @@
 //! the project definition, return a cookie to JavaScript or log a request body.
 use super::*;
 use axum::Extension;
-use factory::auth::{Auth, User};
+use factory::auth::{Assertion, Auth, User, needs_code};
 use serde::Deserialize;
 use std::{collections::VecDeque, sync::Mutex, time::Instant};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 #[derive(Clone)]
 pub(super) struct Accounts {
@@ -19,6 +19,13 @@ fn reject(status: StatusCode, message: &str) -> ApiError {
     (status, Json(json!({"error":message})))
 }
 
+fn limited() -> ApiError {
+    reject(
+        StatusCode::TOO_MANY_REQUESTS,
+        "Too many attempts. Wait a minute and try again.",
+    )
+}
+
 impl Accounts {
     pub(super) fn new(app: &Service, port: u16, local: bool) -> Result<Self, String> {
         let auth = app.auth()?;
@@ -29,6 +36,7 @@ impl Accounts {
         }
         if !local {
             auth.enable_wal()?;
+            auth.set_port(port)?;
         }
         Ok(Self {
             auth: (!local).then(|| Arc::new(auth)),
@@ -108,14 +116,37 @@ impl Accounts {
         self.lookup(self.token(headers))?
             .ok_or_else(|| reject(StatusCode::UNAUTHORIZED, "Sign in to use Factory."))
     }
+    /// Bound password hashing and guesses across sign-in and account changes.
+    fn attempt(&self) -> Result<(), ApiError> {
+        let mut attempts = self.attempts.lock().map_err(|_| limited())?;
+        attempts.retain(|at| at.elapsed() < Duration::from_secs(60));
+        if attempts.len() >= 30 {
+            return Err(limited());
+        }
+        attempts.push_back(Instant::now());
+        Ok(())
+    }
+    pub(super) fn password_attempt(&self) -> Result<OwnedSemaphorePermit, ApiError> {
+        self.attempt()?;
+        self.passwords
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| limited())
+    }
     fn status(&self, token: &str) -> Result<Json<Value>, ApiError> {
-        let initialized = match &self.auth {
-            Some(auth) => auth.initialized().map_err(bad)?,
-            None => true,
+        let (initialized, passkeys) = match &self.auth {
+            Some(auth) => (
+                auth.initialized().map_err(bad)?,
+                auth.has_passkeys().map_err(bad)?,
+            ),
+            None => (true, false),
         };
-        Ok(Json(
-            json!({"initialized":initialized,"local":self.auth.is_none(),"user":self.lookup(token)?}),
-        ))
+        Ok(Json(json!({
+            "initialized": initialized,
+            "local": self.auth.is_none(),
+            "passkeys": passkeys,
+            "user": self.lookup(token)?,
+        })))
     }
 }
 
@@ -138,6 +169,9 @@ pub(super) struct Credentials {
     password: String,
     #[serde(default)]
     token: String,
+    #[serde(default)]
+    code: String,
+    credential: Option<Assertion>,
 }
 
 pub(super) async fn authenticate(
@@ -153,38 +187,42 @@ pub(super) async fn authenticate(
     let token = if input.action == "logout" {
         auth.logout(accounts.token(&headers)).map_err(bad)?;
         String::new()
+    } else if input.action == "passkey_options" {
+        // Only a challenge. The caller's session and cookie stay as they are.
+        accounts.attempt()?;
+        return Ok(Json(auth.passkey_login_options().map_err(bad)?).into_response());
     } else {
-        let limited = || {
-            reject(
-                StatusCode::TOO_MANY_REQUESTS,
-                "Too many attempts. Wait a minute and try again.",
-            )
-        };
-        {
-            let mut attempts = accounts.attempts.lock().map_err(|_| limited())?;
-            attempts.retain(|at| at.elapsed() < Duration::from_secs(60));
-            if attempts.len() >= 30 {
-                return Err(limited());
-            }
-            attempts.push_back(Instant::now());
-        }
-        let permit = accounts
-            .passwords
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| limited())?;
+        let permit = accounts.password_attempt()?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            match input.action.as_str() {
-                "setup" => auth.setup(&input.name, &input.email, &input.password),
-                "login" => auth.login(&input.email, &input.password),
-                "accept" => auth.accept(&input.token, &input.name, &input.email, &input.password),
+            let Credentials {
+                name,
+                email,
+                password,
+                token,
+                code,
+                credential,
+                action,
+            } = &input;
+            match action.as_str() {
+                "setup" => auth.setup(name, email, password),
+                "login" => auth.login_with_code(email, password, code),
+                "accept" => auth.accept_with_code(token, name, email, password, code),
+                "passkey" => auth
+                    .login_with_passkey(credential.as_ref().ok_or("Supply the passkey response.")?),
                 _ => Err("Unknown account operation.".into()),
             }
         })
         .await
         .map_err(|_| reject(StatusCode::INTERNAL_SERVER_ERROR, "Unable to sign in."))?
-        .map_err(bad)?
+        .map_err(|error| {
+            let code_required = needs_code(&error);
+            let (status, Json(mut body)) = bad(error);
+            if code_required {
+                body["code_required"] = json!(true);
+            }
+            (status, Json(body))
+        })?
     };
     let age = if token.is_empty() {
         0

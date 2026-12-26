@@ -118,7 +118,9 @@ export function factoryApi(port, signal) {
       const value = cookie?.match(/^factory_session_(\d+)=([a-f0-9]{64})(?:;|$)/);
       if (!res.ok || value?.[1] !== String(Number(port))) {
         throw new AccessError(
-          `Factory sign-in failed (HTTP ${res.status}). Check your account and port.`,
+          (await res.json().catch(() => null))?.code_required
+            ? "This account needs an authenticator code. Use a dedicated bridge account without one, or the local CLI."
+            : `Factory sign-in failed (HTTP ${res.status}). Check your account and port.`,
         );
       }
       token = value[2];

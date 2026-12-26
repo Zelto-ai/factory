@@ -422,13 +422,106 @@ export interface User {
 export interface Session {
   initialized: boolean;
   local: boolean;
+  /** Whether any account on this server has a passkey. Older servers omit it. */
+  passkeys?: boolean;
   user: User | null;
 }
 
 export interface Credentials {
   email: string;
   password: string;
+  /** Current authenticator code or an unused recovery code, when the account needs one. */
+  code?: string;
 }
+
+export interface SecurityStatus {
+  /** Account ID these settings belong to. */
+  id: string;
+  passkeys: {
+    id: string;
+    name: string;
+    /** Unix seconds. */
+    created: number;
+    lastUsed: number | null;
+  }[];
+  authenticator: { enabled: boolean; recoveryCodesRemaining: number };
+  /** Page where a person can add a passkey. Null until a server has started. */
+  url: string | null;
+}
+
+export interface RecoveryCodes extends SecurityStatus {
+  /** Ten single-use codes. Factory returns them only once. */
+  recoveryCodes: string[];
+}
+
+export interface AuthenticatorSetup {
+  /** Base32 key for apps that cannot scan the QR code. */
+  secret: string;
+  /** otpauth:// link with the same key. */
+  uri: string;
+  /** The link as an SVG data URL. */
+  qr: string;
+}
+
+/** Pass publicKey to PublicKeyCredential.parseCreationOptionsFromJSON(). */
+export interface PasskeyCreationOptions {
+  publicKey: {
+    rp: { id: string; name: string };
+    user: { id: string; name: string; displayName: string };
+    challenge: string;
+    pubKeyCredParams: { type: "public-key"; alg: number }[];
+    excludeCredentials: { type: "public-key"; id: string }[];
+    authenticatorSelection: {
+      residentKey: "required";
+      requireResidentKey: true;
+      userVerification: "required";
+    };
+    attestation: "none";
+    timeout: number;
+  };
+}
+
+/** Pass publicKey to PublicKeyCredential.parseRequestOptionsFromJSON(). */
+export interface PasskeyRequestOptions {
+  publicKey: {
+    challenge: string;
+    rpId: string;
+    allowCredentials: never[];
+    userVerification: "required";
+    timeout: number;
+  };
+}
+
+/** The result of PublicKeyCredential.toJSON() after create(). */
+export interface PasskeyRegistration {
+  id: string;
+  response: { clientDataJSON: string; attestationObject: string };
+}
+
+/** The result of PublicKeyCredential.toJSON() after get(). */
+export interface PasskeyAssertion {
+  id: string;
+  response: {
+    clientDataJSON: string;
+    authenticatorData: string;
+    signature: string;
+    userHandle?: string | null;
+  };
+}
+
+export type SecurityRequest =
+  | {
+      operation:
+        | "status"
+        | "passkey_options"
+        | "start_authenticator"
+        | "recovery_codes"
+        | "remove_authenticator";
+    }
+  | { operation: "add_passkey"; name: string; credential: PasskeyRegistration }
+  | { operation: "rename_passkey"; id: string; name: string }
+  | { operation: "remove_passkey"; id: string }
+  | { operation: "confirm_authenticator"; code: string };
 
 export interface WorkspaceMembers {
   subscriptions: { board: string; user: string }[];
@@ -610,6 +703,7 @@ export type Command =
   | { action: "agent_connection"; workspace: string; provider: "pi"; operation: "connect"; api_key: string }
   | { action: "agent_connection"; workspace: string; provider: AgentConnectionProvider; operation: AgentConnectionOperation }
   | ({ action: "t3"; workspace: string } & T3Request)
+  | { action: "security"; request?: SecurityRequest; password?: string; expected_account?: string }
   | { action: "profile"; picture?: string; expected_account?: string }
   | {action:"agent_grants";workspace:string;base?:Workspace}
   | {action:"grant_agent";workspace:string;agent:string;fingerprint:string;confirm:boolean}
@@ -700,6 +794,7 @@ interface Results {
   unsubscribe: BoardSubscription;
   members: WorkspaceMembers;
   profile: Profile;
+  security: SecurityStatus | RecoveryCodes | AuthenticatorSetup | PasskeyCreationOptions;
   invite: { token: string };
   revoke: { ok: true };
   set_role: { ok: true };

@@ -58,6 +58,30 @@ try {
 
 Node keeps the seven-day session token in memory on that client and uses it as a bearer credential. A same-origin browser uses Factory's HttpOnly cookie. Do not share a client between accounts. Use `session()` to read the current user and workspace roles. HTTP 401 means sign-in is required. HTTP 403 indicates the current account lacks permission.
 
+### Passkeys and authenticator codes
+
+If the account uses an authenticator app, `login` and `accept` fail with a `FactoryError` whose `codeRequired` is true. Ask for the current code, or a recovery code, and send it with the same credentials.
+
+```ts
+import { FactoryError } from "@zelto/factory";
+
+try {
+  await client.login({ email, password });
+} catch (error) {
+  if (!(error instanceof FactoryError) || !error.codeRequired) throw error;
+  await client.login({ email, password, code: await askForCode() });
+}
+```
+
+Manage the signed-in account with these methods.
+
+- `security()` returns its passkeys, authenticator status and the localhost page for creating a passkey.
+- `startAuthenticator(password)` returns a QR image and key. `confirmAuthenticator(code)` turns it on and returns `recoveryCodes` once. Use `replaceRecoveryCodes(password)` for a new set and `removeAuthenticator(password)` to turn it off.
+- `renamePasskey(id, name)` and `removePasskey(id, password)` manage existing passkeys.
+- `passkeyOptions(password)` and `addPasskey(name, credential)` register one. `passkeyLoginOptions()` and `loginWithPasskey(credential)` sign in with one. The browser creates the credential between the two calls, at `http://localhost` on the server's port. Send its binary fields as base64url.
+
+Never log keys, codes or recovery codes. Unattended clients need an account without an authenticator. See [how sign-in methods work](../docs/accounts.md#passkeys-and-authenticator-apps).
+
 ### Personal pictures
 
 Use the signed-in client for your own profile. A static PNG must fit in 96 KiB and 256 × 256 pixels. The server strips metadata. Existing messages and workspace rosters show the current picture.

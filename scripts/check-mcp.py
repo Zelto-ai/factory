@@ -1,16 +1,26 @@
 """Use the actual stdio protocol to build a factory in an isolated directory."""
+import base64
 import copy
+import hmac
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import tempfile
 import urllib.request
 
 from check_health import health_client
+
+
+def totp(secret):
+    key = base64.b32decode(secret)
+    tag = hmac.new(key, struct.pack(">q", int(time.time()) // 30), "sha1").digest()
+    at = tag[-1] & 15
+    return f"{(struct.unpack('>I', tag[at:at + 4])[0] & 0x7fffffff) % 1000000:06}"
 
 
 def setup_owner(exe, cwd, env):
@@ -212,7 +222,7 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  15 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 50
+            assert len(tools) == 51
             assert [t["name"] for t in tools] == sorted(t["name"] for t in tools)
             assert not next(t for t in tools if t["name"] == "factory_design")["annotations"]["readOnlyHint"]
             assert "clone_agent" in json.dumps(call("design", workspace="studio")["schema"])
@@ -347,6 +357,29 @@ def check(exe, cwd, env, read_only):
             assert call("profile", picture="")["picture"] is None
             assert cli("profile")["picture"] is None
             print("Profile        →  CLI upload, MCP read and removal", flush=True)
+            security = cli("security")
+            assert security["id"] == owner and security == call("security")
+            assert security["url"].startswith("http://localhost:") and security["url"].endswith("/#security")
+            assert cli("security", "add-passkey")["url"] == security["url"]
+            leaked = rpc("tools/call", {"name": "factory_security", "arguments": {"password": "x"}})
+            assert "error" in leaked
+            options = call("security", request={"operation": "passkey_options"})["publicKey"]
+            assert options["rp"]["id"] == "localhost" and options["challenge"]
+            setup = cli("security", "start-authenticator")
+            enabled = call("security", request={"operation": "confirm_authenticator", "code": totp(setup["secret"])})
+            assert enabled["authenticator"] == {"enabled": True, "recoveryCodesRemaining": 10}
+            replaced = cli("security", "recovery-codes")
+            assert not set(replaced["recoveryCodes"]) & set(enabled["recoveryCodes"])
+            assert "recoveryCodes" not in call("security")
+            assert not cli("security", "remove-authenticator")["authenticator"]["enabled"]
+            setup = call("security", request={"operation": "start_authenticator"})
+            enabled = cli("security", "confirm-authenticator", totp(setup["secret"]))
+            assert len(enabled["recoveryCodes"]) == 10
+            assert not call("security", request={"operation": "remove_authenticator"})["authenticator"]["enabled"]
+            text = subprocess.run([exe, "security", "start-authenticator"], cwd=cwd, env=env,
+                                  capture_output=True, check=True, text=True, timeout=10).stdout
+            assert "Or enter this key: " in text and "\x1b" not in text
+            print("Security       →  CLI and MCP set up and removed the same authenticator app", flush=True)
             assert cli("subscribe", "issues")["user"] == owner
             assert call("subscribe", workspace="qa", board="issues", user=owner)["subscribed"]
             submitted = call("enqueue", workspace="qa", board="issues", input="the blank CSV")

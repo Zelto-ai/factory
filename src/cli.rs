@@ -4,6 +4,7 @@ mod release;
 mod workspace;
 use clap::{Parser, Subcommand};
 use factory::{
+    auth::SecurityRequest,
     model::{Config, Workspace},
     runtime::{Status, Task},
     service::{
@@ -13,7 +14,10 @@ use factory::{
     triggers,
 };
 use serde_json::{Value, json};
-use std::{io::Write, path::PathBuf};
+use std::{
+    io::{IsTerminal, Write},
+    path::PathBuf,
+};
 
 #[derive(Parser)]
 #[command(version, about = "Factory • Build and run workspaces of agents")]
@@ -62,6 +66,11 @@ enum Command {
         /// Remove your current profile picture
         #[arg(long)]
         remove: bool,
+    },
+    /// Manage your passkeys and authenticator app (requires FACTORY_EMAIL and FACTORY_PASSWORD)
+    Security {
+        #[command(subcommand)]
+        request: Option<SecurityRequest>,
     },
     /// Preview workspace edits, apply with --revision, or list the JSON schema with no edits
     Design {
@@ -518,6 +527,65 @@ pub async fn run() -> Result<(), String> {
     }
 }
 
+fn security_text(value: &Value) -> Result<String, String> {
+    if let Some(uri) = value["uri"].as_str() {
+        let mut lines = vec!["Scan this code with your authenticator app:".to_owned()];
+        let colors = std::io::stdout().is_terminal();
+        for line in factory::auth::terminal_qr(uri)?.lines() {
+            lines.push(if colors {
+                format!("\x1b[97;40m{line}\x1b[0m")
+            } else {
+                line.into()
+            });
+        }
+        lines.push(format!(
+            "Or enter this key: {}",
+            value["secret"].as_str().unwrap_or_default()
+        ));
+        lines.push("Then run factory security confirm-authenticator CODE to turn it on.".into());
+        return Ok(lines.join("\n"));
+    }
+    let day = |value: &Value| {
+        value
+            .as_i64()
+            .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
+            .map(|at| at.format("%Y-%m-%d").to_string())
+    };
+    let mut lines = vec![];
+    for passkey in value["passkeys"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "{} · added {} · {}\n  {}",
+            passkey["name"].as_str().unwrap_or_default(),
+            day(&passkey["created"]).unwrap_or_default(),
+            day(&passkey["lastUsed"]).map_or("never used".into(), |at| format!("last used {at}")),
+            passkey["id"].as_str().unwrap_or_default(),
+        ));
+    }
+    if lines.is_empty() {
+        lines.push("No passkeys. Run factory security add-passkey to create one.".into());
+    }
+    lines.push(if value["authenticator"]["enabled"] == true {
+        format!(
+            "Authenticator app on · {} recovery codes left",
+            value["authenticator"]["recoveryCodesRemaining"]
+        )
+    } else {
+        "Authenticator app off. Run factory security start-authenticator to set it up.".into()
+    });
+    if let Some(codes) = value["recoveryCodes"].as_array() {
+        lines.push(
+            "Save these recovery codes now. Each works once and they won't be shown again:".into(),
+        );
+        lines.extend(
+            codes
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|code| format!("  {code}")),
+        );
+    }
+    Ok(lines.join("\n"))
+}
+
 type Output = Result<(Value, String), String>;
 async fn execute(cli: &Cli) -> Output {
     match &cli.command {
@@ -539,6 +607,33 @@ async fn execute(cli: &Cli) -> Output {
         #[cfg(target_os = "linux")]
         Command::InstallService { watchdog, dry_run } => {
             return crate::watchdog::install(*watchdog, *dry_run);
+        }
+        Command::Security { request } => {
+            let request = request.clone().unwrap_or_default();
+            // Only a browser can create a passkey. Point to it instead of
+            // printing a challenge that would expire unused.
+            let open = matches!(request, SecurityRequest::PasskeyOptions);
+            let value = Service::execute_at(
+                &cli.config,
+                Action::Security {
+                    request: if open {
+                        SecurityRequest::Status
+                    } else {
+                        request
+                    },
+                    password: None,
+                    expected_account: None,
+                },
+            )?;
+            let text = if open {
+                let url = value["url"]
+                    .as_str()
+                    .ok_or("Start factory serve to use passkeys.")?;
+                format!("Open {url} on this machine, sign in and choose Add a passkey.")
+            } else {
+                security_text(&value)?
+            };
+            return Ok((value, text));
         }
         Command::Profile { image, remove } => {
             use base64::{Engine, engine::general_purpose::STANDARD};

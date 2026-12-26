@@ -63,6 +63,9 @@ fn description(name: &str) -> &'static str {
         "profile" => {
             "Read or change only the account authenticated by FACTORY_EMAIL and FACTORY_PASSWORD. Never request credentials in tool arguments. Omit picture to read, pass a static inline PNG data URL up to 96 KiB and 256 × 256 to set, or an empty string to remove. Obtain explicit consent before changing."
         }
+        "security" => {
+            "Read or change sign-in methods only for the account authenticated by FACTORY_EMAIL and FACTORY_PASSWORD. Never request a password in tool arguments. status lists passkeys and authenticator state. A passkey needs the person's own browser: send them to the returned url unless you hold a WebAuthn client for passkey_options and add_passkey. start_authenticator returns a private key and QR code. confirm_authenticator turns it on and returns recovery codes once. Keep them private. Obtain explicit consent before any change."
+        }
         "members" => {
             "List workspace members and outstanding invitations. Keep personal information private."
         }
@@ -259,7 +262,7 @@ impl ServerHandler for FactoryTools {
             ));
         }
         let mut arguments = req.arguments.unwrap_or_default();
-        if arguments.contains_key("api_key") {
+        if arguments.contains_key("api_key") || arguments.contains_key("password") {
             return Err(ErrorData::invalid_params(
                 "Set credentials in workspace settings.",
                 None,
@@ -330,7 +333,21 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 50);
+    assert_eq!(all.len(), 51);
+    let security = all
+        .iter()
+        .find(|tool| tool.name == "factory_security")
+        .unwrap();
+    assert!(
+        security.input_schema["properties"]
+            .get("password")
+            .is_none()
+    );
+    assert!(
+        !tools(true)
+            .iter()
+            .any(|tool| tool.name == "factory_security")
+    );
     assert!(all.iter().any(|tool| tool.name == "factory_remove_agent"));
     assert!(
         !tools(true)

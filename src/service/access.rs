@@ -252,6 +252,19 @@ impl Service {
                     expected_account.as_deref(),
                 );
             }
+            Security {
+                request,
+                password,
+                expected_account,
+            } => {
+                return self.auth()?.security(
+                    &user.id,
+                    request,
+                    password.as_ref(),
+                    false,
+                    expected_account.as_deref(),
+                );
+            }
             Messages { .. } | Discussion { .. } => return self.discussion(Some(user), action),
             Channels { workspace } => return self.channels(Some(user), &workspace),
             Pick { .. } | Release { .. } | Assign { .. } => {

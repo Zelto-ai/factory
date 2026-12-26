@@ -1,6 +1,6 @@
 # Control Factory remotely over MCP
 
-Connect T3 Code or another Streamable HTTP client to `https://factory.example.com/api/v1/mcp` with an `Authorization: Bearer <key>` header. The project, Factory binary and workers stay on the Factory host.
+Connect Grok Bot, T3 Code or another Streamable HTTP client to `https://factory.example.com/api/v1/mcp` with an `Authorization: Bearer <key>` header. The project, Factory binary and workers stay on the Factory host.
 
 ## Choose what to delegate
 
@@ -46,6 +46,29 @@ curl -i -A 'Factory-HealthCheck/1.0' -X POST https://factory.example.com/api/v1/
 Expect HTTP 401 with “Provide an active Factory MCP key.” A successful browser GET is unnecessary. HTTP 403 usually means a mismatched upstream Host or Origin. For 404 check the exact path. For 502 check the local server and port.
 
 If a proxy returns 403 with Cloudflare error 1010, give your HTTP client a descriptive `User-Agent`. For example, a Python health check can use `request.add_header("User-Agent", "Factory-HealthCheck/1.0")` before opening a urllib request. The proxy sees this header before the request reaches Factory. MCP calls still require a valid key.
+
+## Connect Grok Bot
+
+This connection lets a Grok Bot use Factory tools remotely. To run a Grok model inside Factory, see [Grok CLI](chat-providers.md#grok).
+
+1. As the owner, open **Connect your agent → Grok Bot** from the canvas. You can also ask Factory Chat “Connect Grok Bot to control Factory” and open **Connect Grok Bot to Factory**.
+2. Confirm the HTTPS address. Choose **Preview only** for a first test, **Save paused routines** for scheduling, or **Full control** only for a Bot you trust with owner access to the entire project. Choose a lifetime. The default is 30 days.
+3. Create the key. Choose **Copy Grok Bot prompt** and paste it into Grok Bot. The prompt names a Remote HTTPS connector, the MCP endpoint and a secret reference. It contains no token.
+4. When Grok asks, use **Copy private key** and paste the key into its [secure secret card](https://docs.grok.com/grok-bot/vault). Choose **Save securely**. Do not paste it into either chat. Keep the Factory dialog open until you have saved the key. Closing it or switching clients discards the only visible copy.
+5. Ask Grok to finish setup if it needs a new message. The prompt checks tool discovery and calls `factory_preview` to return five weekday times in UTC. It requires no changes or worker runs. Use **Refresh access** in Factory to see the last authenticated request and tool discovery. The Grok Bot label records the intended client. Any holder of the token can use its permissions.
+6. If Grok cannot bind the secret automatically, use [Connect apps → Add a custom connector](https://docs.grok.com/grok-bot/computer-and-apps) and choose **Remote HTTPS**. Use the displayed connector name and endpoint. Set the private `Authorization` header to `Bearer`, one space and the key. Use the test prompt from Factory. A team administrator may have to allow your endpoint.
+
+To disconnect, revoke the key in Factory and remove the connector from Grok Bot. If the key was lost or shared in chat, revoke it and create another. No software installation on the Bot computer is required.
+
+### Create a Grok Bot connection from a trusted client
+
+Run `factory mcp-access -w studio create-grok-bot --origin https://factory.example.com --permission preview --expires 30d --json` in a private terminal. Keep the output private. For the authenticated owner API, send the following to `POST /api/v1/command`. For local writable MCP, pass the same arguments without `action` to `factory_mcp_access`. Remote keys cannot manage keys.
+
+```json
+{"action":"mcp_access","workspace":"studio","request":{"operation":"create_grok_bot","origin":"https://factory.example.com","permission":"preview","expires":"30d"}}
+```
+
+The SDK method is `client.createGrokBot("studio", { origin: "https://factory.example.com" })`. Permission accepts `preview` (default), `save` or `full`. Only share `setup.prompt` in chat. The separate `token` is returned once. Lists include `client: "grok_bot"` for these keys. Factory creates the optional client metadata table on startup. Existing keys keep their scope and expiration. The YAML definition is unchanged.
 
 ## Connect one project
 
@@ -117,4 +140,4 @@ For an authenticated owner, send the following body to the local `POST /api/v1/c
 
 The running server shows recent activity immediately. Separate processes such as the CLI and stdio MCP see the last saved timestamps. The server saves them in batches about once a minute during use and on graceful shutdown. An abrupt stop can lose pending activity times. Key creation and revocation take effect immediately, and each request checks expiry.
 
-The [SDK](../sdk/README.md) equivalent is `client.mcpAccess("studio", { operation: "create_full_control", expires: "90d" })`. For both creation operations, `expires` accepts `"30d"`, `"90d"`, `"1y"` or `"never"` and defaults to `"30d"`. Use `{ "operation": "list" }` or `{ "operation": "revoke", "id": "KEY_ID" }` for the other operations. Each key reports `fullControl` for project-wide access and `write` for write access. The result includes the endpoint path and active keys with expiry, last authenticated request and last tool discovery in Unix seconds. Permanent keys return `expires: null`.
+The [SDK](../sdk/README.md) equivalent is `client.mcpAccess("studio", { operation: "create_full_control", expires: "90d" })`. For all creation operations, `expires` accepts `"30d"`, `"90d"`, `"1y"` or `"never"` and defaults to `"30d"`. Use `{ "operation": "list" }` or `{ "operation": "revoke", "id": "KEY_ID" }` for the other operations. Each key reports `fullControl` for project-wide access and `write` for write access. The result includes the endpoint path and active keys with expiry, last authenticated request and last tool discovery in Unix seconds. Permanent keys return `expires: null`.

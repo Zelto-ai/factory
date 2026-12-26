@@ -147,7 +147,7 @@ enum Command {
     },
     /// Open the original factory.json pipeline editor
     Legacy,
-    /// Manage remote MCP keys for routines or full project control
+    /// Manage remote MCP keys or generate a private Grok Bot setup
     McpAccess {
         #[command(subcommand)]
         request: factory::auth::McpAccess,

@@ -1956,7 +1956,7 @@ pre {
 }
 .agent-clients {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
   padding: 18px 20px 0;
 }
@@ -2000,6 +2000,9 @@ pre {
 @media (max-width: 480px) {
   .agent-clients {
     grid-template-columns: repeat(2, 1fr);
+  }
+  .agent-clients button:last-child {
+    grid-column: 1 / -1;
   }
   .agent-clients button {
     flex-direction: row;
@@ -2418,6 +2421,11 @@ pre {
 }
 .remote-mcp .row small {
   display: block;
+}
+.remote-mcp details > pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 .remote-mcp .agent-snippet pre {
   max-height: 124px;

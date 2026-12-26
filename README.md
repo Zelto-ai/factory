@@ -51,6 +51,10 @@ The content starter runs offline with two template agents. You can try the compl
 
 Choose an agent on the canvas and look under **Provider**. An unconfigured agent stays disabled until you choose its provider and enable it. With **mock**, Factory inserts the input into a template. To use a model, [configure a provider](docs/chat-providers.md) and [authorize the agent on the worker machine](docs/local-agents.md). A review on the output channel lets someone decide whether to pass that draft along.
 
+## Connect Grok Bot
+
+Open **Connect your agent → Grok Bot** as the owner. Choose the permissions and lifetime, create a key and paste **Copy Grok Bot prompt** into Grok Bot. Provide the key only in the secure secret card. The prompt asks Grok to add the remote connector and verify it with a schedule preview. [Setup, discovery and revocation](docs/remote-mcp.md#connect-grok-bot)
+
 ## Connect T3 Code
 
 **Control Factory from T3 agents.** In Factory, open **Connect your agent → T3 Code → Remote URL** and enter the HTTPS address. Choose **Full control** only for a trusted client that needs owner access to every workspace and the Factory host. For schedules in one workspace, choose **Preview only** or **Save paused routines**. Keys expire after 30 days by default. Choose 90 days, one year or no expiration under **Key expiration**. [Publish the endpoint and verify tool discovery](docs/remote-mcp.md)

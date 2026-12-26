@@ -5,6 +5,7 @@ import type { useFactory } from './store'
 
 export type Tool = 'select' | 'pan' | 'agent' | 'board' | 'note' | 'text' | 'pen' | 'comment' | 'metric'
 export type TriggerOwner = { kind: 'board' | 'agent'; id: string }
+export type RemoteClient = 'T3 Code' | 'Grok Bot'
 export type Panel =
   | { kind: 'create'; item: 'workspace' | 'factory' | 'board' | 'agent'; at?: Point; name?: string }
   | { kind: 'rename'; item: 'factory' | 'workspace' | 'board'; id: string }
@@ -20,7 +21,7 @@ export type Panel =
       input?: string
       source?: { id: string; version: number }
     }
-  | { kind: 'help'; remoteMcp?: boolean }
+  | { kind: 'help'; remoteMcp?: RemoteClient }
 export type ReportPage = 'activity' | 'doctor'
 export type ActivityFilter = Status | 'attention' | 'delivered' | 'acknowledged'
 export type SettingsPage =

@@ -694,6 +694,9 @@ pub(super) fn context(service: &Service, ws: &Workspace, request: &str) -> Resul
     let tasks = relevant_tasks(service, ws, &request)?;
     let mut view = json!({"paused":service.runtime.paused()?.contains(&ws.id),"tasks":tasks,"truncated":false});
     let asks = |terms: &[&str]| terms.iter().any(|word| request.contains(word));
+    if asks(&["grok", "mcp"]) {
+        view["remoteMcp"] = json!({"workspace":ws.id,"ownerOnly":true,"setupPages":{"grokBot":"grok_bot","t3":"remote_mcp"},"defaultExpiry":"30d","permissions":["preview","save","full"]});
+    }
     if asks(&["codex"]) {
         view["codexInstalled"] = json!(Cli::Codex.installed());
     }

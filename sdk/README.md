@@ -27,11 +27,13 @@ To run the example against an authenticated server, first create the owner accou
 
 For a separate ESM project, run `npm pack` inside `sdk/` and install the resulting tarball with `npm install /path/to/zelto-factory-0.1.0.tgz`. The default server is `http://127.0.0.1:4141`. Use `--local-no-auth` only for a disposable, trusted local project. It gives every local caller owner access. A project with existing accounts rejects this flag.
 
-## Remote MCP for T3 agents
+## Remote MCP for Grok Bot and T3 agents
+
+Use `await client.createGrokBot("studio", { origin: "https://factory.example.com", permission: "preview", expires: "30d" })` as the installation owner. Copy only `setup.prompt` from the result into Grok Bot. Enter `token` separately in the secure secret card. Keep the result out of logs. Permission defaults to `preview`. Use `save` for paused schedules or `full` to grant owner access across the entire project. Check `client.mcpAccess("studio")` for the matching key ID, `client: "grok_bot"`, `lastDiscovery` and `lastSeen`. [Grok Bot setup](../docs/remote-mcp.md#connect-grok-bot)
 
 An authenticated owner can list keys with `await client.mcpAccess("studio")`, issue one with `await client.mcpAccess("studio", { operation: "create", write: true })` and revoke it with `await client.mcpAccess("studio", { operation: "revoke", id })`. Omit `write` for preview access. To grant owner permissions for all workspaces and the host, use `await client.mcpAccess("studio", { operation: "create_full_control" })`. These keys have `fullControl: true` and can be listed and revoked from any workspace. The routine option `write: true` stays limited to saving paused schedules.
 
-Both creation requests accept `expires` with `"30d"` (default), `"90d"`, `"1y"` or `"never"`. For example, `await client.mcpAccess("studio", { operation: "create", expires: "1y" })` issues a preview key for one year. Each active key reports `expires` in Unix seconds, or `null` if it stays active until revoked. Creation returns a private token once. Keep it out of logs. The returned `path` is relative to the HTTPS proxy. See [remote MCP setup and permissions](../docs/remote-mcp.md).
+All creation requests accept `expires` with `"30d"` (default), `"90d"`, `"1y"` or `"never"`. For example, `await client.mcpAccess("studio", { operation: "create", expires: "1y" })` issues a preview key for one year. Each active key reports `expires` in Unix seconds, or `null` if it stays active until revoked. Creation returns a private token once. Keep it out of logs. The returned `path` is relative to the HTTPS proxy. See [remote MCP setup and permissions](../docs/remote-mcp.md).
 
 ## Sign in and manage access
 

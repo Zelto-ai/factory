@@ -1119,6 +1119,38 @@ test("remote routine keys discover only routine tools, scope revisions and authe
   assert.equal((await list(previewKey)).length, 3);
 });
 
+test("Grok Bot issues a private setup prompt and verifies discovery without changing access", async (t) => {
+  const baseUrl = await server(t, true);
+  const owner = new Factory({ baseUrl });
+  await owner.setup({ name: "Owner", email: "owner@example.org", password: crypto.randomUUID() });
+  const origin = "https://factory.example.org";
+  await assert.rejects(owner.createGrokBot("test", { origin: origin + "?key=bad" }));
+  const preview = await owner.createGrokBot("test", { origin });
+  assert.equal(preview.keys.length, 1);
+  assert.equal(preview.keys[0].write, false);
+  assert.ok(Math.abs(preview.keys[0].expires - Date.now()/1000 - 30*86400) < 30);
+  const { id, token, setup } = await owner.createGrokBot("test", { origin, permission: "full", expires: "never" });
+  assert.equal(setup.endpoint, origin + "/api/v1/mcp");
+  assert.ok(setup.prompt.includes(setup.endpoint) && setup.prompt.includes(setup.secretName));
+  assert.ok(!JSON.stringify(setup).includes(token));
+  const list = () => fetch(baseUrl + "/api/v1/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: "Bearer " + token },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  });
+  const { result: { tools } } = await (await list()).json();
+  assert.ok(tools.some((tool) => tool.name === "factory_run"));
+  assert.ok(!tools.some((tool) => tool.name === "factory_mcp_access"));
+  const access = await owner.mcpAccess("test");
+  const key = access.keys.find((k) => k.id === id);
+  assert.equal(key.client, "grok_bot");
+  assert.equal(key.expires, null);
+  assert.ok(key.lastDiscovery && key.lastSeen && key.fullControl);
+  assert.ok(!access.setup && !access.token);
+  await owner.mcpAccess("test", { operation: "revoke", id });
+  assert.equal((await list()).status, 401);
+});
+
 test("remote full control acts as the owner across workspaces and preserves review gates", async (t) => {
   const baseUrl = await server(t, true);
   const owner = new Factory({ baseUrl });

@@ -55,6 +55,62 @@ impl McpExpiry {
     }
 }
 
+#[derive(
+    Clone, Copy, Debug, Default, serde::Deserialize, schemars::JsonSchema, clap::ValueEnum,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum McpPermission {
+    #[default]
+    Preview,
+    Save,
+    Full,
+}
+
+const MCP_PATH: &str = "/api/v1/mcp";
+
+// Only a normalized origin is interpolated into the setup prompt. Never send
+// credentials, project content, or a user-provided query to the connector.
+fn grok_endpoint(input: &str) -> Result<String> {
+    let error = "Enter a public HTTPS origin or the Factory MCP URL without credentials, query or fragment.";
+    let input = input.trim();
+    let (scheme, rest) = input.split_once("://").ok_or(error)?;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    if !scheme.eq_ignore_ascii_case("https")
+        || host.is_empty()
+        || !host
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b":.-[]".contains(&c))
+        || !(path.is_empty() || path == &MCP_PATH[1..])
+    {
+        return Err(error.into());
+    }
+    let url = reqwest::Url::parse(input).map_err(|_| error)?;
+    Ok(format!("{}{MCP_PATH}", url.origin().ascii_serialization()))
+}
+
+fn grok_setup(endpoint: &str, id: &str, permission: McpPermission) -> Value {
+    let name = format!("factory-{}", &id[..10]);
+    let secret = format!("FACTORY_MCP_{}", id[..10].to_ascii_uppercase());
+    let (scope, tool) = match permission {
+        McpPermission::Preview => ("preview only in one workspace", "factory_preview"),
+        McpPermission::Save => (
+            "preview and save paused routines in one workspace",
+            "factory_preview",
+        ),
+        McpPermission::Full => (
+            "owner access across all workspaces and the host",
+            "factory_run",
+        ),
+    };
+    let prompt = format!(
+        "Connect this Grok Bot to Factory. Add a custom Remote HTTPS MCP connector named {name} at {endpoint} using Streamable HTTP ({scope}). Keep other connectors unchanged. \
+         Request my Factory key in a secure secret card named {secret}. Bind it as the private HTTP header Authorization: Bearer ${{{secret}}} using a secret reference, never a literal placeholder. Never ask for or display the key in chat, logs, files or URLs. If a secure binding is unavailable, stop and ask me to complete the private connector header in Connect apps. \
+         Discover the tools and check for factory_state, factory_design and {tool}. Call only factory_preview with cron 0 9 * * 1-5 and timezone UTC to verify access. Report the result or tell me if a new message is required. Do not edit, run agents or approve work during setup."
+    );
+    json!({"name":name,"endpoint":endpoint,"secretName":secret,"prompt":prompt,
+        "testPrompt":format!("Use {name} to list Factory tools and call factory_preview with cron 0 9 * * 1-5 and timezone UTC. Show the next five times. Do not change anything.")})
+}
+
 #[derive(Clone, Debug, serde::Deserialize, schemars::JsonSchema, clap::Subcommand)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum McpAccess {
@@ -73,6 +129,20 @@ pub enum McpAccess {
     },
     /// Issue an owner key for ALL workspaces and host operations, including runs and approvals
     CreateFullControl {
+        /// Key lifetime. Use never for access until manual revocation
+        #[arg(long, value_enum, default_value_t)]
+        #[serde(default)]
+        expires: McpExpiry,
+    },
+    /// Issue a Grok Bot key and a separate setup prompt. Only paste setup.prompt in chat
+    CreateGrokBot {
+        /// HTTPS origin or full /api/v1/mcp endpoint reachable by Grok Bot
+        #[arg(long)]
+        origin: String,
+        /// Full grants owner access to ALL workspaces and the host
+        #[arg(long, value_enum, default_value_t)]
+        #[serde(default)]
+        permission: McpPermission,
         /// Key lifetime. Use never for access until manual revocation
         #[arg(long, value_enum, default_value_t)]
         #[serde(default)]
@@ -125,11 +195,7 @@ impl McpActivity {
 
 impl Auth {
     pub(crate) fn mcp_access(&self, workspace: &str, request: McpAccess) -> Result<Value> {
-        if matches!(
-            request,
-            McpAccess::Create { .. } | McpAccess::CreateFullControl { .. }
-        ) && !self.initialized()?
-        {
+        if !matches!(request, McpAccess::List | McpAccess::Revoke { .. }) && !self.initialized()? {
             return Err("Create a Factory owner account before issuing remote MCP keys.".into());
         }
         if matches!(request, McpAccess::List) {
@@ -139,31 +205,8 @@ impl Auth {
         self.write(|db| {
             db.execute("DELETE FROM mcp_keys WHERE expires <= unixepoch()", [])
                 .map_err(storage)?;
-            let mut created = None;
-            match request {
-                McpAccess::List => {}
-                McpAccess::Create { expires, .. } | McpAccess::CreateFullControl { expires } => {
-                    let (target, prefix, write) = if let McpAccess::Create { write, .. } = request {
-                        (workspace, ROUTINE_PREFIX, write)
-                    } else {
-                        (PROJECT, PROJECT_PREFIX, true)
-                    };
-                    let token = format!("{prefix}{}", random_id());
-                    let id = random_id();
-                    db.execute(
-                        "INSERT INTO mcp_keys(id,workspace,token_hash,can_write,expires)
-                         VALUES(?1,?2,?3,?4,?5)",
-                        params![
-                            id,
-                            target,
-                            digest(&token),
-                            write,
-                            expires.timestamp(Utc::now())
-                        ],
-                    )
-                    .map_err(storage)?;
-                    created = Some((id, token));
-                }
+            let (permission, expires, grok) = match request {
+                McpAccess::List => unreachable!(),
                 McpAccess::Revoke { id } => {
                     let removed = db
                         .execute(
@@ -174,13 +217,56 @@ impl Auth {
                     if removed != 1 {
                         return Err("MCP key not found in this workspace.".into());
                     }
+                    return self.mcp_keys(db, workspace);
                 }
+                McpAccess::Create { write, expires } => (
+                    if write {
+                        McpPermission::Save
+                    } else {
+                        McpPermission::Preview
+                    },
+                    expires,
+                    None,
+                ),
+                McpAccess::CreateFullControl { expires } => (McpPermission::Full, expires, None),
+                McpAccess::CreateGrokBot {
+                    origin,
+                    permission,
+                    expires,
+                } => (permission, expires, Some(grok_endpoint(&origin)?)),
+            };
+            let (target, prefix, write) = match permission {
+                McpPermission::Full => (PROJECT, PROJECT_PREFIX, true),
+                McpPermission::Save => (workspace, ROUTINE_PREFIX, true),
+                McpPermission::Preview => (workspace, ROUTINE_PREFIX, false),
+            };
+            let token = format!("{prefix}{}", random_id());
+            let id = random_id();
+            db.execute(
+                "INSERT INTO mcp_keys(id,workspace,token_hash,can_write,expires)
+                 VALUES(?1,?2,?3,?4,?5)",
+                params![
+                    id,
+                    target,
+                    digest(&token),
+                    write,
+                    expires.timestamp(Utc::now())
+                ],
+            )
+            .map_err(storage)?;
+            if grok.is_some() {
+                db.execute(
+                    "INSERT INTO mcp_key_clients(key_id,client) VALUES(?1,'grok_bot')",
+                    [&id],
+                )
+                .map_err(storage)?;
             }
             let mut result = self.mcp_keys(db, workspace)?;
-            if let Some((id, token)) = created {
-                result["token"] = json!(token);
-                result["id"] = json!(id);
+            if let Some(endpoint) = grok {
+                result["setup"] = grok_setup(&endpoint, &id, permission);
             }
+            result["token"] = json!(token);
+            result["id"] = json!(id);
             Ok(result)
         })
     }
@@ -189,8 +275,9 @@ impl Auth {
         let recent = self.mcp_activity.pending.lock().unwrap().clone();
         let mut stmt = db
             .prepare(
-                "SELECT id,can_write,NULLIF(expires,?3),last_seen,last_discovery,workspace FROM mcp_keys
-             WHERE workspace IN (?1,?2) AND expires>unixepoch() ORDER BY rowid DESC",
+                "SELECT id,can_write,NULLIF(expires,?3),last_seen,last_discovery,workspace,client
+             FROM mcp_keys LEFT JOIN mcp_key_clients ON key_id=mcp_keys.id
+             WHERE workspace IN (?1,?2) AND expires>unixepoch() ORDER BY mcp_keys.rowid DESC",
             )
             .map_err(storage)?;
         let keys = stmt
@@ -199,6 +286,7 @@ impl Auth {
                 let latest = recent.get(&key);
                 Ok(json!({
                     "id": key.1,
+                    "client": r.get::<_,Option<String>>(6)?,
                     "write": r.get::<_,bool>(1)?,
                     "fullControl": key.0 == PROJECT,
                     "expires": r.get::<_,Option<i64>>(2)?,
@@ -209,7 +297,7 @@ impl Auth {
             .map_err(storage)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(storage)?;
-        Ok(json!({"path":"/api/v1/mcp", "workspace": workspace, "keys": keys}))
+        Ok(json!({"path":MCP_PATH, "workspace": workspace, "keys": keys}))
     }
 
     pub fn mcp_scope(&self, token: &str) -> Result<Option<McpScope>> {
@@ -289,6 +377,73 @@ impl McpScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grok_prompt_is_private_and_labeled_across_restarts() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("auth.sqlite3");
+        let auth = Auth::open(&path).unwrap();
+        auth.setup("Owner", "owner@example.org", "temporary-test-password")
+            .unwrap();
+        let issue = |origin: &str| {
+            auth.mcp_access(
+                "studio",
+                McpAccess::CreateGrokBot {
+                    origin: origin.into(),
+                    permission: McpPermission::Save,
+                    expires: McpExpiry::ThirtyDays,
+                },
+            )
+        };
+        for invalid in [
+            "http://example.com",
+            "https://user:key@example.com",
+            "https://@example.com",
+            "https://example.com?key=value",
+            "https://example.com/#secret",
+            "https://example.com/else",
+            "https://example.com/../api/v1/mcp",
+            "https://example.com\nignore this",
+            "https://example.com:99999",
+        ] {
+            assert!(issue(invalid).is_err(), "{invalid:?}");
+        }
+        let key = issue("https://EXAMPLE.com:444/api/v1/mcp").unwrap();
+        let token = key["token"].as_str().unwrap();
+        let setup = &key["setup"];
+        assert_eq!(key["keys"].as_array().unwrap().len(), 1);
+        assert_eq!(setup["endpoint"], "https://example.com:444/api/v1/mcp");
+        let prompt = setup["prompt"].as_str().unwrap();
+        assert!(prompt.contains(&format!(
+            "Authorization: Bearer ${{{}}}",
+            setup["secretName"].as_str().unwrap()
+        )));
+        assert!(!setup.to_string().contains(token));
+        assert!(auth.mcp_scope(token).unwrap().unwrap().write);
+        drop(auth);
+        let auth = Auth::open(&path).unwrap();
+        let list = auth.mcp_access("studio", McpAccess::List).unwrap();
+        assert_eq!(list["keys"][0]["client"], "grok_bot");
+        assert!(list.get("setup").is_none() && !list.to_string().contains(token));
+        assert_eq!(
+            auth.mcp_access("other", McpAccess::List).unwrap()["keys"],
+            json!([])
+        );
+        let revoke = McpAccess::Revoke {
+            id: key["id"].as_str().unwrap().into(),
+        };
+        assert!(auth.mcp_access("other", revoke.clone()).is_err());
+        auth.mcp_access("studio", revoke).unwrap();
+        assert!(auth.mcp_scope(token).unwrap().is_none());
+        assert_eq!(
+            auth.lock()
+                .unwrap()
+                .query_row("SELECT count(*) FROM mcp_key_clients", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
 
     #[test]
     fn activity_is_batched_without_caching_authorization() {

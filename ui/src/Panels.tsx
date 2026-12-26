@@ -35,7 +35,7 @@ import type { Board, Factory, Named } from './api'
 import { Icon, Inspector, Submit } from './controls'
 import { Modal } from './Modal'
 import { SegmentedControl } from './SegmentedControl'
-import { shortcut, useEditor, type Panel } from './editor'
+import { shortcut, useEditor, type Panel, type RemoteClient } from './editor'
 import {
   agentKey,
   annotationKey,
@@ -713,7 +713,7 @@ function WirePanel({ wire }: { wire: Wire }) {
   )
 }
 
-export function HelpPanel({ close, remoteMcp }: { close: () => void; remoteMcp?: boolean }) {
+export function HelpPanel({ close, remoteMcp }: { close: () => void; remoteMcp?: RemoteClient }) {
   const { workspace } = useEditor()
   if (useViewer(workspace.id))
     return (

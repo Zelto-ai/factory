@@ -604,6 +604,11 @@ fn only_project_owners_can_issue_remote_mcp_keys() {
             &member(role),
             json!({"action":"mcp_access","workspace":"studio","request":{"operation":"create_full_control"}}),
         ));
+        denied(call(
+            &app,
+            &member(role),
+            json!({"action":"mcp_access","workspace":"studio","request":{"operation":"create_grok_bot","origin":"https://example.org","permission":"full"}}),
+        ));
     }
 }
 

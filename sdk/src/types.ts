@@ -607,14 +607,26 @@ export type McpAccessRequest =
   | { operation: "create"; write?: boolean; expires?: McpExpiry }
   /** Grants owner control of every workspace and the host. */
   | { operation: "create_full_control"; expires?: McpExpiry }
+  /** Only share setup.prompt in conversation. "full" grants owner access to the host and all workspaces. */
+  | { operation: "create_grok_bot"; origin: string; permission?: "preview" | "save" | "full"; expires?: McpExpiry }
   | { operation: "revoke"; id: string };
+export type GrokBotSetup = {
+  name: string;
+  endpoint: string;
+  secretName: string;
+  prompt: string;
+  testPrompt: string;
+};
 export type McpAccessResult = {
+  setup?: GrokBotSetup;
   workspace: string;
   path: string;
   keys: {
     id: string;
     write: boolean;
     fullControl: boolean;
+    /** Client chosen when issuing the key, not an authenticated caller identity. */
+    client: "grok_bot" | null;
     /** Unix time in seconds, or null for a key with no expiration. */
     expires: number | null;
     lastSeen: number | null;

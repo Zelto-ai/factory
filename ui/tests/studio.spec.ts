@@ -860,7 +860,11 @@ test('connect modal offers real project commands, scoped prompts and local logos
   const modal = page.getByRole('dialog', { name: 'Connect your agent' })
   await launch.click()
   await expect(modal).toBeVisible()
-  await expect(modal.locator('img')).toHaveCount(3)
+  await expect(modal.locator('img')).toHaveCount(4)
+  await expect(modal.getByRole('button', { name: 'Grok Bot' }).locator('img')).toHaveAttribute(
+    'src',
+    '/assets/client-grok.png',
+  )
   await expect
     .poll(() =>
       modal
@@ -886,6 +890,9 @@ test('connect modal offers real project commands, scoped prompts and local logos
   await modal.getByRole('button', { name: 'T3 Code' }).click()
   await expect(modal.locator('pre').first()).toContainText('t3_mcp_server_update')
   await expect(modal.locator('pre').first()).toContainText('connect t3')
+  await modal.getByRole('button', { name: 'Grok Bot' }).click()
+  await expect(modal.getByText('Owner account required')).toBeVisible()
+  await expect(modal.getByRole('button', { name: 'Copy private key' })).toHaveCount(0)
   await modal.getByRole('button', { name: 'Other MCP' }).click()
   const { mcpServers } = JSON.parse(await modal.locator('pre').first().innerText())
   expect(Object.values(mcpServers)).toEqual([

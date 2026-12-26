@@ -21,6 +21,8 @@ import type {
   BoardRequest,
   ChatRequest,
   McpAccessRequest,
+  GrokBotSetup,
+  McpAccessResult,
   AgentConnectionProvider,
   AgentConnectionOperation,
   T3Request,
@@ -463,6 +465,17 @@ export class Factory {
   /** Owner only. Manage workspace routine keys and project-wide full control keys. */
   mcpAccess(workspace: string, request: McpAccessRequest = { operation: "list" }) {
     return this.command({ action: "mcp_access", workspace, request });
+  }
+
+  /** Owner only. Copy setup.prompt to Grok Bot. Keep token out of chat and logs. */
+  async createGrokBot(
+    workspace: string,
+    options: Omit<Extract<McpAccessRequest, { operation: "create_grok_bot" }>, "operation">,
+  ): Promise<McpAccessResult & { setup: GrokBotSetup; id: string; token: string }> {
+    const access = await this.mcpAccess(workspace, { ...options, operation: "create_grok_bot" });
+    const { setup, id, token } = access;
+    if (!setup || !id || !token) throw new Error("Missing Grok Bot setup response.");
+    return { ...access, setup, id, token };
   }
 
   /** Owner only. Contains absolute host paths and no credentials. */

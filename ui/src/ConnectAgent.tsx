@@ -6,10 +6,10 @@ import { Icon, Toggle } from './controls'
 import { Snippet } from './Snippet'
 import { RemoteMcp } from './RemoteMcp'
 import { Modal } from './Modal'
-import { useEditor } from './editor'
+import { useEditor, type RemoteClient } from './editor'
 
 type Profile = { mcpServers: Record<string, { command: string; args: string[] }> }
-const clients = ['Codex', 'Claude Code', 'T3 Code', 'Other MCP'] as const
+const clients = ['Codex', 'Claude Code', 'T3 Code', 'Grok Bot', 'Other MCP'] as const
 type Client = (typeof clients)[number]
 
 export function quote(value: string) {
@@ -39,13 +39,13 @@ export function setupText(profile: Profile, client: Client, write: boolean) {
   return [prefix, quote(name), '--', ...[server.command, ...args].map(quote)].join(' ')
 }
 
-function Setup({ remoteMcp }: { remoteMcp?: boolean }) {
+function Setup({ remoteMcp }: { remoteMcp?: RemoteClient }) {
   const { workspace, factory } = useEditor()
-  const [client, choose] = useState<Client>(remoteMcp ? 'T3 Code' : 'Codex')
+  const [client, choose] = useState<Client>(remoteMcp ?? 'Codex')
   const { local } = useAuth()
-  const [remote, setRemote] = useState(remoteMcp || !local)
+  const [remote, setRemote] = useState(remoteMcp === 'T3 Code' || !local)
   const t3 = client === 'T3 Code'
-  const showRemote = t3 && remote
+  const showRemote = client === 'Grok Bot' || (t3 && remote)
   const [write, allowWrite] = useState(false)
   const [pending, setPending] = useState(false)
   const [installed, setInstalled] = useState(false)
@@ -120,7 +120,7 @@ function Setup({ remoteMcp }: { remoteMcp?: boolean }) {
         </div>
       )}
       {showRemote ? (
-        <RemoteMcp key={workspace.id} />
+        <RemoteMcp key={workspace.id + client} client={client} />
       ) : error ? (
         <section>
           <p className="error">{error}</p>
@@ -242,7 +242,7 @@ export function ConnectAgent({
 }: {
   children: ReactNode
   close: () => void
-  remoteMcp?: boolean
+  remoteMcp?: RemoteClient
 }) {
   const { user } = useAuth()
   return (

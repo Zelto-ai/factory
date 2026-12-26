@@ -113,7 +113,7 @@ fn description(name: &str) -> &'static str {
         }
         "revoke_agent" => "Revoke future local model access for the named workspace agent.",
         "mcp_access" => {
-            "Manage remote MCP keys at /api/v1/mcp. Use create for this workspace’s routines only. create_full_control grants owner access across ALL workspaces and the host. For either creation operation, expires defaults to 30d. Use 90d, 1y or never only on explicit request. Obtain explicit owner approval. Create returns a private token once. Prefer the Connect your agent dialog for private handoff."
+            "Manage remote MCP keys at /api/v1/mcp. Use create for this workspace’s routines only. create_full_control grants owner access across ALL workspaces and the host. Use create_grok_bot with origin (HTTPS) and permission preview (default), save or full to generate a Grok Bot connector. Full grants the same owner access. Only share setup.prompt in chat. Pass the token separately via a secure secret card. For all keys expires defaults to 30d. Use 90d, 1y or never only on explicit request. Obtain explicit owner approval. Create returns a private token once. Prefer the Connect your agent dialog for private handoff."
         }
         "connection" => {
             "Read the local read-only MCP client profile. It contains private host paths."

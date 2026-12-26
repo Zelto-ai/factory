@@ -345,6 +345,16 @@ def check(exe, cwd, env, read_only):
             assert cli("mcp-access", "list")["keys"] == full["keys"]
             assert full["keys"][0]["fullControl"]
             assert not cli("mcp-access", "revoke", full["id"])["keys"]
+            origin = "https://factory.example.org"
+            grok = cli("mcp-access", "create-grok-bot", "--origin", origin, "--permission", "full")
+            assert grok["keys"][0]["client"] == "grok_bot" and grok["keys"][0]["fullControl"]
+            assert grok["setup"]["endpoint"] == origin + "/api/v1/mcp"
+            assert "factory_run" in grok["setup"]["prompt"] and grok["token"] not in str(grok["setup"])
+            assert not call("mcp_access", workspace="qa", request={"operation":"revoke", "id":grok["id"]})["keys"]
+            grok = call("mcp_access", workspace="qa", request={"operation":"create_grok_bot", "origin":origin})
+            assert "secure secret card" in grok["setup"]["prompt"] and not grok["keys"][0]["write"]
+            assert cli("mcp-access", "list")["keys"] == grok["keys"]
+            assert not cli("mcp-access", "revoke", grok["id"])["keys"]
             cli("metrics", "record", "clicks", "17", "--key", "page-stats")
             text = "{{metrics.clicks}} clicks"
             assert cli("simulate", "scout", text)["output"] == "Reproduce 17 clicks"

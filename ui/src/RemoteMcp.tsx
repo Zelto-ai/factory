@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { request, type McpAccessRequest, type McpExpiry } from './api'
 import { useAuth } from './Auth'
 import { Select } from './Select'
-import { useEditor } from './editor'
+import { useEditor, type RemoteClient } from './editor'
 import { Snippet } from './Snippet'
 import { describe } from './store'
 
@@ -21,8 +21,10 @@ const expirations = [
 
 type Access = {
   path: string
+  setup?: { name: string; prompt: string; testPrompt: string; secretName: string }
   keys: {
     id: string
+    client: 'grok_bot' | null
     write: boolean
     fullControl: boolean
     expires: number | null
@@ -51,7 +53,9 @@ function httpsOrigin(input: string, path?: string) {
   }
 }
 
-export function RemoteMcp() {
+export function RemoteMcp({ client }: { client: RemoteClient }) {
+  const grok = client === 'Grok Bot'
+  const [promptCopy, setPromptCopy] = useState('')
   const { workspace } = useEditor()
   const { local } = useAuth()
   const [base, setBase] = useState(httpsOrigin(location.origin) ?? '')
@@ -65,8 +69,25 @@ export function RemoteMcp() {
   const origin = httpsOrigin(base, access?.path)
   const endpoint = origin && access && origin + access.path
   const token = access?.token
+  const setup = access?.setup
   const full = token ? access.keys.find((k) => k.id === access.id)?.fullControl : permission === 'full'
   const name = 'factory-' + access?.id?.slice(0, 10)
+  function issue() {
+    if (!origin || !endpoint || pending) return
+    const expires = expiry.value
+    if (grok)
+      return send({
+        operation: 'create_grok_bot',
+        origin,
+        permission: permission === 'full' || permission === 'save' ? permission : 'preview',
+        expires,
+      })
+    return send(
+      full
+        ? { operation: 'create_full_control', expires }
+        : { operation: 'create', write: permission === 'save', expires },
+    )
+  }
   async function send(op: McpAccessRequest, signal?: AbortSignal) {
     setPending(true)
     setError('')
@@ -78,7 +99,7 @@ export function RemoteMcp() {
       if (signal?.aborted) return
       setAccess((old) =>
         old?.id && next.keys.some((k) => k.id === old.id) && !next.token
-          ? { ...next, id: old.id, token: old.token }
+          ? { ...next, id: old.id, token: old.token, setup: old.setup }
           : next,
       )
       if (next.token) {
@@ -87,6 +108,7 @@ export function RemoteMcp() {
       }
       reveal(false)
       setCopy('')
+      setPromptCopy('')
     } catch (e) {
       if (!signal?.aborted) setError(describe(e))
     } finally {
@@ -104,17 +126,20 @@ export function RemoteMcp() {
     return (
       <section>
         <h3>Owner account required</h3>
-        <p>Start Factory without --local-no-auth and create an owner account to connect T3 by URL.</p>
+        <p>Start Factory without --local-no-auth and create an owner account to connect {client} by URL.</p>
       </section>
     )
 
   return (
     <section className="install-agent remote-mcp">
       <div>
-        <h3>Connect T3 Code to {full ? 'all workspaces' : workspace.name}</h3>
+        <h3>
+          Connect {client} to {full ? 'all workspaces' : workspace.name}
+        </h3>
         <p>
-          T3 needs an HTTPS address that reaches this Factory server. No Factory installation is needed on
-          the T3 machine.
+          {grok
+            ? 'Generate a setup prompt for Grok Bot. It adds Factory as a remote connector and checks access. You provide the key privately when Grok asks.'
+            : 'T3 needs an HTTPS address that reaches this Factory server. No Factory installation is needed on the T3 machine.'}
         </p>
       </div>
       {!token && (
@@ -140,8 +165,9 @@ export function RemoteMcp() {
             <details>
               <summary>Check the HTTPS connection before creating a key</summary>
               <p>
-                Your proxy must forward only <code>{access.path}</code> to Factory with its local Host
-                header and preserve Authorization. Run this on the T3 machine.
+                Forward <code>{access.path}</code> to Factory with its local Host header and preserve
+                Authorization.{' '}
+                {grok ? 'Check from a network that can reach this address.' : 'Run this on the T3 machine.'}
               </p>
               <Snippet label="Copy connection check" value={`curl -i -X POST '${endpoint}'`} />
               <p>
@@ -186,28 +212,52 @@ export function RemoteMcp() {
             />
           </label>
           {expiry.value === 'never' && <p>This key stays active until you revoke it.</p>}
-          <button
-            className="primary"
-            disabled={pending || !endpoint}
-            onClick={() =>
-              void send(
-                full
-                  ? { operation: 'create_full_control', expires: expiry.value }
-                  : { operation: 'create', write: permission === 'save', expires: expiry.value },
-              )
-            }
-          >
+          <button className="primary" disabled={pending || !endpoint} onClick={() => void issue()}>
             Create {expiry.adjective} {full ? 'full control key' : 'key'}
+            {grok && ' and Grok prompt'}
           </button>
         </>
       ) : (
         <>
-          <h3>1. Paste this request in your T3 project</h3>
-          <Snippet
-            label="Copy T3 setup request"
-            value={`Connect this T3 project to ${full ? 'Factory with owner access to all workspaces' : `Factory workspace "${workspace.id}"`}. Use request_secret to ask me privately for my Factory MCP key. Use t3_mcp_server_update with the current projectId, name "${name}", and server {"url":"${endpoint}","headers":{"Authorization":{"secretRef":"<returned secretRef>","prefix":"Bearer "}}}. Preserve other entries. Verify the project entry with t3_mcp_servers_read. Check for factory_state, factory_design and ${full ? 'factory_run' : 'factory_preview'}. Do not change Factory or run agents during setup. If unavailable, tell me to start a new thread in this project. Never print the key.`}
-          />
-          <h3>2. Enter the key in T3’s private prompt</h3>
+          {setup ? (
+            <>
+              <h3>1. Paste this prompt in Grok Bot</h3>
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(setup.prompt)
+                      setPromptCopy('Copied')
+                    } catch {
+                      setPromptCopy('Open the prompt below to copy it manually.')
+                    }
+                  }}
+                >
+                  Copy Grok Bot prompt
+                </button>
+                <small role="status">{promptCopy}</small>
+              </div>
+              <details>
+                <summary>Review prompt for {setup.name}</summary>
+                <pre>{setup.prompt}</pre>
+              </details>
+              <h3>2. Enter the key in Grok’s secure secret card</h3>
+              <p>
+                Look for <code>{setup.secretName}</code>. Paste only the key in the masked field and choose
+                Save securely.
+              </p>
+            </>
+          ) : (
+            <>
+              <h3>1. Paste this request in your T3 project</h3>
+              <Snippet
+                label="Copy T3 setup request"
+                value={`Connect this T3 project to ${full ? 'Factory with owner access to all workspaces' : `Factory workspace "${workspace.id}"`}. Use request_secret to ask me privately for my Factory MCP key. Use t3_mcp_server_update with the current projectId, name "${name}", and server {"url":"${endpoint}","headers":{"Authorization":{"secretRef":"<returned secretRef>","prefix":"Bearer "}}}. Preserve other entries. Verify the project entry with t3_mcp_servers_read. Check for factory_state, factory_design and ${full ? 'factory_run' : 'factory_preview'}. Do not change Factory or run agents during setup. If unavailable, tell me to start a new thread in this project. Never print the key.`}
+              />
+              <h3>2. Enter the key in T3’s private prompt</h3>
+            </>
+          )}
           <small>Keep it out of chat. You can only copy this key until you close this setup.</small>
           <div className="row">
             <button
@@ -238,15 +288,34 @@ export function RemoteMcp() {
               onFocus={(e) => e.target.select()}
             />
           )}
-          <h3>3. Test in a new T3 thread</h3>
-          <Snippet
-            label="Copy test prompt"
-            value={
-              full
-                ? `Use ${name} to call factory_state and list all workspaces. Check the agents and pending reviews in "${workspace.id}". Use factory_design to preview one improvement. Do not save, run or approve anything.`
-                : `Use ${name} to call factory_state for workspace "${workspace.id}". List the agents. Pick one, check weekdays at 9 AM in ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'} with factory_preview, then use factory_design to preview a paused schedule for it. Do not save or run anything.`
-            }
-          />
+          {setup ? (
+            <>
+              <h3>3. Confirm the connection</h3>
+              <p>Grok should preview five scheduled times. Refresh access below to check tool discovery.</p>
+              <details>
+                <summary>If Grok needs another message or a manual connection</summary>
+                <Snippet label="Copy test prompt" value={setup.testPrompt} />
+                <p>
+                  In Grok Bot, open Connect apps → Add a custom connector → Remote HTTPS. Use the URL above
+                  and the name <code>{setup.name}</code>. Set the private <code>Authorization</code> header
+                  to <code>Bearer</code> followed by a space and the key. Only enter the key in a private
+                  field.
+                </p>
+              </details>
+            </>
+          ) : (
+            <>
+              <h3>3. Test in a new T3 thread</h3>
+              <Snippet
+                label="Copy test prompt"
+                value={
+                  full
+                    ? `Use ${name} to call factory_state and list all workspaces. Check the agents and pending reviews in "${workspace.id}". Use factory_design to preview one improvement. Do not save, run or approve anything.`
+                    : `Use ${name} to call factory_state for workspace "${workspace.id}". List the agents. Pick one, check weekdays at 9 AM in ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'} with factory_preview, then use factory_design to preview a paused schedule for it. Do not save or run anything.`
+                }
+              />
+            </>
+          )}
         </>
       )}
       {error && (
@@ -262,8 +331,8 @@ export function RemoteMcp() {
       </div>
       {access && access.keys.length > 0 && (
         <small>
-          Full control keys appear in every workspace. Refresh after starting a T3 thread. “Tools listed”
-          confirms that a client requested the tool list with that key.
+          Full control keys appear in every workspace. Refresh after connecting. “Tools listed” confirms
+          that a client requested the tool list with that key.
         </small>
       )}
       {access?.keys.length === 0 && <small>No active keys in this workspace.</small>}
@@ -271,7 +340,7 @@ export function RemoteMcp() {
         <div className="row" key={key.id}>
           <div>
             <strong>
-              factory-{key.id.slice(0, 10)} ·{' '}
+              {key.client === 'grok_bot' && 'Grok Bot · '}factory-{key.id.slice(0, 10)} ·{' '}
               {key.fullControl
                 ? 'Full control · All workspaces'
                 : key.write
@@ -284,7 +353,7 @@ export function RemoteMcp() {
                 : key.lastSeen
                   ? 'Connected · waiting for tool discovery'
                   : 'No requests yet'}{' '}
-              ·{' '}
+              · {key.lastSeen && <>Last active {new Date(key.lastSeen * 1000).toLocaleString()} · </>}
               {key.expires === null
                 ? 'Never expires'
                 : 'Expires ' + new Date(key.expires * 1000).toLocaleDateString()}
@@ -298,7 +367,7 @@ export function RemoteMcp() {
                 window.confirm(
                   key.fullControl
                     ? 'Revoke full control for all workspaces? This blocks new requests immediately. Existing changes and queued tasks remain.'
-                    : 'Revoke this key? T3 will lose access immediately. Saved schedules will remain.',
+                    : 'Revoke this key? The client will lose access immediately. Saved schedules will remain.',
                 )
               )
                 void send({ operation: 'revoke', id: key.id })

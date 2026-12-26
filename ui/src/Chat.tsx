@@ -81,6 +81,7 @@ function SetupControl({ details }: { details: string }) {
     new_workspace: 'New workspace',
     connect_agent: 'Connect your agent',
     remote_mcp: 'Connect T3 to Factory',
+    grok_bot: 'Connect Grok Bot to Factory',
     cursor: 'Cursor',
     pi: 'Pi',
     hermes: 'Hermes',
@@ -98,7 +99,9 @@ function SetupControl({ details }: { details: string }) {
       case 'new_workspace':
         return open({ kind: 'create', item: 'workspace' })
       case 'remote_mcp':
-        return open({ kind: 'help', remoteMcp: true })
+        return open({ kind: 'help', remoteMcp: 'T3 Code' })
+      case 'grok_bot':
+        return open({ kind: 'help', remoteMcp: 'Grok Bot' })
       case 'connect_agent':
         return open({ kind: 'help' })
       case 'channels':

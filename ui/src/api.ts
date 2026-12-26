@@ -141,6 +141,12 @@ export type McpAccessRequest =
   | { operation: 'list' }
   | { operation: 'create'; write: boolean; expires?: McpExpiry }
   | { operation: 'create_full_control'; expires?: McpExpiry }
+  | {
+      operation: 'create_grok_bot'
+      origin: string
+      permission: 'preview' | 'save' | 'full'
+      expires: McpExpiry
+    }
   | { operation: 'revoke'; id: string }
 
 export type SecurityRequest =

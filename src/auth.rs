@@ -7,7 +7,7 @@ mod totp;
 mod webauthn;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 pub(crate) use mcp::McpActivity;
-pub use mcp::{McpAccess, McpExpiry, McpScope};
+pub use mcp::{McpAccess, McpExpiry, McpPermission, McpScope};
 use rand::{RngCore, rngs::OsRng};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 pub use security::{Password, SecurityRequest, needs_code};
@@ -198,6 +198,9 @@ impl Auth {
             CREATE TABLE IF NOT EXISTS mcp_keys(
               id TEXT PRIMARY KEY, workspace TEXT NOT NULL, token_hash BLOB NOT NULL UNIQUE,
               can_write INTEGER NOT NULL CHECK(can_write IN (0,1)), expires INTEGER NOT NULL, last_seen INTEGER, last_discovery INTEGER
+            );
+            CREATE TABLE IF NOT EXISTS mcp_key_clients(
+              key_id TEXT PRIMARY KEY REFERENCES mcp_keys(id) ON DELETE CASCADE, client TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS memberships(
               workspace TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id),

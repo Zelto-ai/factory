@@ -14,7 +14,14 @@ import { Chat } from './Chat'
 import type { Drafts } from './MessageComposer'
 import { ChannelRoom } from './ChannelRoom'
 import { ReviewProvider } from './Reviews'
-import { EditorContext, type Editor, type Panel, type Selection, type Tool } from './editor'
+import {
+  EditorContext,
+  type Editor,
+  type Panel,
+  type RemoteClient,
+  type Selection,
+  type Tool,
+} from './editor'
 import { selectionFromHash, selectionHash } from './location'
 import { position, stations } from './graph'
 import { Header, Palette, SectionRail, Sidebar } from './Nav'
@@ -109,7 +116,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const [phone, setPhone] = useState(() => matchMedia('(max-width: 690px)').matches)
   const [tool, setTool] = useState<Tool>('select')
   const [panel, setPanel] = useState<Panel>()
-  const [connecting, setConnecting] = useState<false | 'local' | 'remote'>(false)
+  const [connecting, setConnecting] = useState<false | 'local' | RemoteClient>(false)
   const [palette, setPalette] = useState(false)
   const [sidebar, setSidebar] = useState(() => !narrow())
   const canvasDraft = useRef(false)
@@ -179,7 +186,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   }
   function open(next?: Panel) {
     if (next?.kind === 'rename' && next.item === 'workspace') return context.openSettings()
-    if (next?.kind === 'help') return setConnecting(next.remoteMcp ? 'remote' : 'local')
+    if (next?.kind === 'help') return setConnecting(next.remoteMcp ?? 'local')
     if (next && JSON.stringify(next) === JSON.stringify(panel)) return
     if (
       report &&
@@ -606,7 +613,10 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
             )}
           </main>
           {connecting && (
-            <HelpPanel remoteMcp={connecting === 'remote'} close={() => setConnecting(false)} />
+            <HelpPanel
+              remoteMcp={connecting === 'local' ? undefined : connecting}
+              close={() => setConnecting(false)}
+            />
           )}
           {palette && <Palette close={() => setPalette(false)} />}
           <UpdateNotice />

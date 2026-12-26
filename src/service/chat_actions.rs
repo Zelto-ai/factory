@@ -948,7 +948,11 @@ mod tests {
         assert!(execute(&svc, &ws, &status, "status").is_err());
         svc.auth()
             .unwrap()
-            .setup("Owner", "owner@example.org", "a synthetic password")
+            .setup(
+                "Owner",
+                "owner@example.org",
+                &hex::encode(rand::random::<[u8; 24]>()),
+            )
             .unwrap();
         let (_, summary) = parse(&ws, &status).unwrap().unwrap();
         assert!(summary.starts_with("Read your sign-in methods"));

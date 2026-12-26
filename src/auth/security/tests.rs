@@ -7,7 +7,7 @@ use ring::{
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-const PASSWORD: &str = "a synthetic test password";
+static PASSWORD: std::sync::LazyLock<String> = std::sync::LazyLock::new(random_id);
 const OWNER: &str = "owner@example.org";
 const MEMBER: &str = "member@example.org";
 const ORIGIN: &str = "http://localhost:4141";
@@ -126,14 +126,14 @@ fn password(text: &str) -> Password {
 
 fn fixture() -> (Auth, String) {
     let auth = Auth::open(Path::new(":memory:")).unwrap();
-    auth.setup("Operator", OWNER, PASSWORD).unwrap();
+    auth.setup("Operator", OWNER, &PASSWORD).unwrap();
     auth.set_port(4141).unwrap();
     let id = auth.owner_id().unwrap();
     (auth, id)
 }
 
 fn call(auth: &Auth, user: &str, request: SecurityRequest) -> Result<Value> {
-    auth.security(user, request, Some(&password(PASSWORD)), false, None)
+    auth.security(user, request, Some(&password(&PASSWORD)), false, None)
 }
 
 fn add(auth: &Auth, user: &str, device: &Device) -> Result<Value> {
@@ -283,7 +283,7 @@ fn a_counter_that_does_not_grow_reveals_a_copied_key() {
 fn accounts_manage_only_their_own_sign_in_methods_with_a_password() {
     let (auth, owner) = fixture();
     let invite = auth.invite("studio", MEMBER, "viewer").unwrap();
-    let token = auth.accept(&invite, "Member", MEMBER, PASSWORD).unwrap();
+    let token = auth.accept(&invite, "Member", MEMBER, &PASSWORD).unwrap();
     let member = auth.user(&token).unwrap().unwrap().id;
     let device = Device::new(b"laptop");
     let status = add(&auth, &owner, &device).unwrap();
@@ -314,7 +314,7 @@ fn accounts_manage_only_their_own_sign_in_methods_with_a_password() {
         SecurityRequest::RemoveAuthenticator,
     ] {
         assert!(request.accepts_secret());
-        for wrong in [None, Some(password("wrong password"))] {
+        for wrong in [None, Some(password(&random_id()))] {
             let result = auth.security(&owner, request.clone(), wrong.as_ref(), false, None);
             assert!(result.is_err(), "{request:?}");
         }
@@ -339,35 +339,35 @@ fn authenticator_codes_guard_password_sign_in_and_work_once() {
     let (auth, owner) = fixture();
     call(&auth, &owner, SecurityRequest::StartAuthenticator).unwrap();
     // An unfinished setup must not lock anyone out.
-    auth.login(OWNER, PASSWORD).unwrap();
+    auth.login(OWNER, &PASSWORD).unwrap();
     let wrong = SecurityRequest::ConfirmAuthenticator { code: "x".into() };
     assert!(call(&auth, &owner, wrong).is_err());
     let (secret, codes) = enable(&auth, &owner);
     assert!(call(&auth, &owner, SecurityRequest::StartAuthenticator).is_err());
 
     // Nobody learns that a code is needed without the password.
-    let error = auth.login(OWNER, "wrong password").unwrap_err();
+    let error = auth.login(OWNER, &random_id()).unwrap_err();
     assert!(!needs_code(&error));
-    assert_eq!(auth.login(OWNER, PASSWORD).unwrap_err(), CODE_REQUIRED);
+    assert_eq!(auth.login(OWNER, &PASSWORD).unwrap_err(), CODE_REQUIRED);
     assert!(needs_code(CODE_REQUIRED));
     let code = totp::current(&secret, now());
     let spaced = format!("{} {}", &code[..3], &code[3..]);
-    auth.login_with_code(OWNER, PASSWORD, &spaced).unwrap();
+    auth.login_with_code(OWNER, &PASSWORD, &spaced).unwrap();
     assert_eq!(
-        auth.login_with_code(OWNER, PASSWORD, &code).unwrap_err(),
+        auth.login_with_code(OWNER, &PASSWORD, &code).unwrap_err(),
         BAD_CODE
     );
 
     let recovery = codes[0].to_uppercase();
-    auth.login_with_code(OWNER, PASSWORD, &recovery).unwrap();
+    auth.login_with_code(OWNER, &PASSWORD, &recovery).unwrap();
     assert_eq!(
-        auth.login_with_code(OWNER, PASSWORD, &codes[0])
+        auth.login_with_code(OWNER, &PASSWORD, &codes[0])
             .unwrap_err(),
         BAD_CODE
     );
     let fresh = call(&auth, &owner, SecurityRequest::RecoveryCodes).unwrap();
     assert_eq!(fresh["recoveryCodes"].as_array().unwrap().len(), 10);
-    assert!(auth.login_with_code(OWNER, PASSWORD, &codes[1]).is_err());
+    assert!(auth.login_with_code(OWNER, &PASSWORD, &codes[1]).is_err());
 
     // A passkey already verified the person.
     let device = Device::new(b"laptop");
@@ -377,7 +377,7 @@ fn authenticator_codes_guard_password_sign_in_and_work_once() {
     let off = call(&auth, &owner, SecurityRequest::RemoveAuthenticator).unwrap();
     assert_eq!(off["authenticator"]["enabled"], false);
     assert_eq!(off["authenticator"]["recoveryCodesRemaining"], 0);
-    auth.login(OWNER, PASSWORD).unwrap();
+    auth.login(OWNER, &PASSWORD).unwrap();
 }
 
 #[test]
@@ -400,9 +400,9 @@ fn failed_codes_lock_the_app_but_not_recovery_codes() {
     let later = at + LOCK_SECONDS;
     assert_eq!(attempt(&totp::current(&secret, later), later), Ok(()));
     // Failures through the public sign-in path are committed as well.
-    auth.login_with_code(OWNER, PASSWORD, "not-a-code")
+    auth.login_with_code(OWNER, &PASSWORD, "not-a-code")
         .unwrap_err();
-    auth.login_with_code(OWNER, PASSWORD, bad).unwrap_err();
+    auth.login_with_code(OWNER, &PASSWORD, bad).unwrap_err();
     let failures: i64 = auth
         .lock()
         .unwrap()
@@ -415,17 +415,17 @@ fn failed_codes_lock_the_app_but_not_recovery_codes() {
 fn accepting_an_invitation_needs_the_second_factor_and_keeps_the_link() {
     let (auth, _) = fixture();
     let first = auth.invite("studio", MEMBER, "editor").unwrap();
-    let token = auth.accept(&first, "Member", MEMBER, PASSWORD).unwrap();
+    let token = auth.accept(&first, "Member", MEMBER, &PASSWORD).unwrap();
     let member = auth.user(&token).unwrap().unwrap().id;
     let (secret, _) = enable(&auth, &member);
     let second = auth.invite("sandbox", MEMBER, "viewer").unwrap();
     assert_eq!(
-        auth.accept(&second, "", MEMBER, PASSWORD).unwrap_err(),
+        auth.accept(&second, "", MEMBER, &PASSWORD).unwrap_err(),
         CODE_REQUIRED
     );
     let code = totp::current(&secret, now());
     let token = auth
-        .accept_with_code(&second, "", MEMBER, PASSWORD, &code)
+        .accept_with_code(&second, "", MEMBER, &PASSWORD, &code)
         .unwrap();
     assert_eq!(auth.user(&token).unwrap().unwrap().roles.len(), 2);
 }
@@ -435,7 +435,7 @@ fn secrets_are_hashed_and_settings_survive_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("auth.sqlite3");
     let auth = Auth::open(&path).unwrap();
-    auth.setup("Operator", OWNER, PASSWORD).unwrap();
+    auth.setup("Operator", OWNER, &PASSWORD).unwrap();
     let owner = auth.owner_id().unwrap();
     // The CLI can run before any server has.
     assert!(call(&auth, &owner, SecurityRequest::PasskeyOptions).is_err());
@@ -455,5 +455,5 @@ fn secrets_are_hashed_and_settings_survive_restart() {
     }
     let auth = Auth::open(&path).unwrap();
     enter(&auth, &device, &owner).unwrap();
-    assert_eq!(auth.login(OWNER, PASSWORD).unwrap_err(), CODE_REQUIRED);
+    assert_eq!(auth.login(OWNER, &PASSWORD).unwrap_err(), CODE_REQUIRED);
 }

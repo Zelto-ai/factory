@@ -172,7 +172,15 @@ function FactoryTitle() {
   )
 }
 
-export function Header({ toggle, expanded }: { toggle: () => void; expanded: boolean }) {
+export function Header({
+  toggle,
+  expanded,
+  chatActions,
+}: {
+  toggle: () => void
+  expanded: boolean
+  chatActions: (slot: HTMLElement | null) => void
+}) {
   const {
     workspace,
     factory,
@@ -222,7 +230,7 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
       {caption ? (
         <span className="chat-caption">
           <span className="slash">/</span>
-          {caption}
+          <span>{caption}</span>
         </span>
       ) : (
         factory.id && (
@@ -239,9 +247,14 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
         )
       )}
       <div className="header-end">
+        {chatting && <div ref={chatActions} className="chat-actions" />}
         {chatting || settings ? (
-          <button className="secondary canvas-link" onClick={() => navigate(workspace.id, factory.id)}>
-            <Workflow /> Canvas
+          <button
+            className="secondary canvas-link"
+            aria-label="Canvas"
+            onClick={() => navigate(workspace.id, factory.id)}
+          >
+            <Workflow /> <span>Canvas</span>
           </button>
         ) : (
           <>
@@ -266,12 +279,13 @@ export function Header({ toggle, expanded }: { toggle: () => void; expanded: boo
             ) : (
               <button
                 className="primary"
+                aria-label="New task"
                 disabled={!!offline || !canRun}
                 onClick={() =>
                   open({ kind: 'run', board: workspace.boards.find((b) => b.id === currentChannel)?.id })
                 }
               >
-                <Plus /> New task
+                <Plus /> <span>New task</span>
               </button>
             )}
           </>

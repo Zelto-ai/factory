@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   ArrowUp,
   ArrowUpRight,
@@ -15,6 +16,7 @@ import {
   MessagesSquare,
   Plus,
   Square,
+  SquarePen,
   Workflow,
   X,
 } from 'lucide-react'
@@ -49,6 +51,8 @@ type Props = {
   }
   sidebar?: boolean
   hide?: () => void
+  /** Header slot for page actions on phones. */
+  actions?: HTMLElement | null
   inert?: boolean
   thread?: string
   selectThread: (id?: string) => void
@@ -311,6 +315,7 @@ function OwnerChat({
   canvas,
   sidebar,
   hide,
+  actions,
   inert,
   thread,
   selectThread,
@@ -648,6 +653,14 @@ function OwnerChat({
   ]
   return (
     <>
+      {actions &&
+        !sidebar &&
+        createPortal(
+          <Icon label="New chat" disabled={busy} onClick={() => navigate()}>
+            <SquarePen />
+          </Icon>,
+          actions,
+        )}
       {sidebar && hide && (
         <ThreadList
           thread={thread}
@@ -661,7 +674,7 @@ function OwnerChat({
       <div className="chat-surface" inert={inert}>
         <div className={'chat-studio' + (showDiagram ? ' with-workflow' : '')}>
           <section className={'chat-workspace' + (!thread ? ' chat-fresh' : '')} aria-label="Factory chat">
-            <div className="chat-toolbar">
+            <div className={'chat-toolbar' + (actions ? ' chat-page-toolbar' : '')}>
               <strong>{canvas ? factory.name : active?.thread?.title}</strong>
               {canvas && thread && (
                 <Icon label="Open in Chat" onClick={canvas.open}>

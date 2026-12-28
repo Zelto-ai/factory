@@ -647,6 +647,39 @@ test('Factory header uses the full wordmark and a compact Gate mark on phones', 
   expect(icon.headers()['content-type']).toContain('image/svg+xml')
 })
 
+test('phone header anchors the iOS top edge and keeps its controls apart', async ({ studio: p }) => {
+  await expect(p.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute(
+    'content',
+    'default',
+  )
+  const header = p.locator('header')
+  for (const width of [440, 390, 360, 320]) {
+    await p.setViewportSize({ width, height: 844 })
+    for (const page of ['factory=support', 'page=chat', 'page=activity']) {
+      await p.evaluate((page) => (location.hash = 'workspace=studio&' + page), page)
+      await expect(button(p, page === 'page=chat' ? 'Canvas' : 'New task')).toBeInViewport({ ratio: 1 })
+      // iOS 27 blurs an installed app unless an opaque sticky element is hit at the top edge.
+      expect(
+        await header.evaluate((el) => {
+          const { position, backgroundColor } = getComputedStyle(el)
+          const { top, width } = el.getBoundingClientRect()
+          const edge = document.elementFromPoint(innerWidth / 2, 4)
+          return { position, backgroundColor, top, full: width === innerWidth, hit: el.contains(edge) }
+        }),
+      ).toEqual({ position: 'sticky', backgroundColor: 'rgb(12, 28, 53)', top: 0, full: true, hit: true })
+      const gaps = await header.evaluate((el) => {
+        const items = [...el.children, ...el.querySelector('.header-end')!.children]
+          .filter((item) => !item.matches('.header-end, h1, [popover]') && item.getClientRects().length)
+          .map((item) => item.getBoundingClientRect())
+          .sort((a, b) => a.left - b.left)
+        return items.slice(1).map((item, i) => item.left - items[i].right)
+      })
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(0)
+      expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+  }
+})
+
 async function raster(p: Page, format = 'png') {
   const data = await p.evaluate((format) => {
     const canvas = document.createElement('canvas')

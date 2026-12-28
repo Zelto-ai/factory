@@ -151,9 +151,9 @@ export type McpAccessRequest =
 
 export type SecurityRequest =
   | {
-      operation:
-        'status' | 'passkey_options' | 'start_authenticator' | 'recovery_codes' | 'remove_authenticator'
+      operation: 'status' | 'start_authenticator' | 'recovery_codes' | 'remove_authenticator'
     }
+  | { operation: 'passkey_options'; origin?: string }
   | {
       operation: 'add_passkey'
       name: string

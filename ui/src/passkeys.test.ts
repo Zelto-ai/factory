@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 import { decode, encode, passkeySupport } from './passkeys'
 
-const at = (url: string, available = true) => passkeySupport(new URL(url) as unknown as Location, available)
+const at = (url: string, available = true, publicOrigin?: string) =>
+  passkeySupport(new URL(url) as unknown as Location, available, publicOrigin)
 
 test('passkeys need the localhost address of the same server', () => {
   expect(at('http://localhost:4141/')).toBe('ready')
@@ -11,6 +12,15 @@ test('passkeys need the localhost address of the same server', () => {
   // The server accepts only its loopback origin.
   expect(at('https://factory.example.org/')).toBe('unavailable')
   expect(at('https://localhost/')).toBe('unavailable')
+})
+
+test('passkeys work at the exact public address the operator set', () => {
+  const site = 'https://factory.example.org'
+  expect(at(site + '/#security', true, site)).toBe('ready')
+  expect(at(site + '/', false, site)).toBe('unavailable')
+  expect(at('https://other.example.org/', true, site)).toBe('unavailable')
+  expect(at('http://factory.example.org/', true, site)).toBe('unavailable')
+  expect(at('http://localhost:4141/', true, site)).toBe('ready')
 })
 
 test('base64url survives every byte and length', () => {

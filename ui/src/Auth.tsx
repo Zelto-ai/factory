@@ -12,7 +12,13 @@ import { ArrowRight, KeyRound, LoaderCircle, LogOut, Camera, ShieldCheck, Trash2
 import './auth.css'
 import { AccountSecurity } from './AccountSecurity'
 import { request } from './api'
-import { currentSupport, getPasskey, type PasskeyAssertion, type RequestOptions } from './passkeys'
+import {
+  currentSupport,
+  getPasskey,
+  passkeySite,
+  type PasskeyAssertion,
+  type RequestOptions,
+} from './passkeys'
 import { Portrait } from './Portrait'
 import { resizeSquare } from './WorkspaceLogo'
 
@@ -24,7 +30,13 @@ export interface User {
   picture?: string
   roles: Record<string, string>
 }
-type Session = { initialized: boolean; user: User | null; local: boolean; passkeys?: boolean }
+type Session = {
+  initialized: boolean
+  user: User | null
+  local: boolean
+  passkeys?: boolean
+  passkeyOrigin?: string | null
+}
 type Command =
   | { action: 'logout' }
   | { action: 'passkey'; credential: PasskeyAssertion }
@@ -69,7 +81,7 @@ export function useViewer(workspaceId: string) {
 }
 
 async function sessionRequest<T = Session>(
-  command?: Command | { action: 'passkey_options' },
+  command?: Command | { action: 'passkey_options'; origin?: string },
   signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch('/api/v1/session', {
@@ -232,7 +244,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
       >
         {children}
         {security && !session.local && (
-          <AccountSecurity account={account} close={() => setSecurity(false)} />
+          <AccountSecurity
+            account={account}
+            passkeyOrigin={session.passkeyOrigin}
+            close={() => setSecurity(false)}
+          />
         )}
         {error && (
           <div className="toast error" role="alert">
@@ -270,11 +286,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   const support =
-    action === 'login' && session?.passkeys && !codeRequired ? currentSupport() : 'unavailable'
+    action === 'login' && session?.passkeys && !codeRequired
+      ? currentSupport(session.passkeyOrigin)
+      : 'unavailable'
   function signInWithPasskey() {
     void authenticate(async () => ({
       action: 'passkey',
-      credential: await getPasskey(await sessionRequest<RequestOptions>({ action: 'passkey_options' })),
+      credential: await getPasskey(
+        await sessionRequest<RequestOptions>({ action: 'passkey_options', ...passkeySite() }),
+      ),
     }))
   }
 

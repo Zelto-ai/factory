@@ -27,6 +27,9 @@ pub(super) const SCHEMA: &str = "
     );
     CREATE TABLE IF NOT EXISTS server_address(
       id INTEGER PRIMARY KEY CHECK(id=1), port INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS passkey_address(
+      id INTEGER PRIMARY KEY CHECK(id=1), host TEXT NOT NULL
     );";
 
 const MAX_PASSKEYS: i64 = 20;
@@ -68,7 +71,12 @@ pub enum SecurityRequest {
     /// Create a passkey in your browser. Prints the page to open
     // Other clients receive the WebAuthn creation options, valid once for 5 minutes.
     #[command(name = "add-passkey")]
-    PasskeyOptions,
+    PasskeyOptions {
+        /// The public passkey address from the session, or omit it for localhost.
+        #[serde(default)]
+        #[arg(skip)]
+        origin: Option<String>,
+    },
     /// Save the browser's response to passkey_options
     #[command(skip)]
     AddPasskey {
@@ -94,7 +102,7 @@ impl SecurityRequest {
     fn needs_password(&self) -> bool {
         matches!(
             self,
-            Self::PasskeyOptions
+            Self::PasskeyOptions { .. }
                 | Self::RemovePasskey { .. }
                 | Self::StartAuthenticator
                 | Self::RecoveryCodes
@@ -110,6 +118,32 @@ impl SecurityRequest {
 
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
+}
+
+/// Passkeys belong to a whole host name, so accept nothing else in the address.
+fn public_host(address: &str) -> Result<String> {
+    let address = address.trim().to_ascii_lowercase();
+    let host = address.strip_prefix("https://").unwrap_or_default();
+    let host = host.strip_suffix('/').unwrap_or(host);
+    let label = |label: &str| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    let named = host.rsplit('.').next().is_some_and(|top| {
+        top.bytes().any(|b| b.is_ascii_alphabetic()) && host.contains('.') && host.len() <= 253
+    });
+    if !named || !host.split('.').all(label) {
+        return Err(
+            "Use an HTTPS address with a domain name and no port or path, such as https://factory.example.com."
+                .into(),
+        );
+    }
+    Ok(host.into())
 }
 
 fn check_name(name: &str) -> Result<&str> {
@@ -245,8 +279,62 @@ impl Auth {
             .map(|port| format!("http://{}:{port}", webauthn::RP_ID)))
     }
 
-    fn passkey_origin(&self) -> Result<String> {
-        Self::origin(&*self.lock()?)?.ok_or_else(|| "Start factory serve to use passkeys.".into())
+    /// Localhost always comes first.
+    fn passkey_sites(&self) -> Result<Vec<webauthn::Site>> {
+        let origin = Self::origin(&*self.lock()?)?.ok_or("Start factory serve to use passkeys.")?;
+        let mut sites = vec![webauthn::Site {
+            origin,
+            rp: webauthn::RP_ID.into(),
+        }];
+        if let Some(host) = self.passkey_host()? {
+            sites.push(webauthn::Site {
+                origin: format!("https://{host}"),
+                rp: host,
+            });
+        }
+        Ok(sites)
+    }
+
+    fn passkey_site(&self, origin: Option<&str>) -> Result<webauthn::Site> {
+        let mut sites = self.passkey_sites()?.into_iter();
+        match origin {
+            None => sites.next(),
+            Some(origin) => sites.find(|site| site.origin == origin),
+        }
+        .ok_or_else(|| "This server does not accept passkeys at that address.".into())
+    }
+
+    fn passkey_host(&self) -> Result<Option<String>> {
+        self.lock()?
+            .query_row("SELECT host FROM passkey_address", [], |r| r.get(0))
+            .optional()
+            .map_err(storage)
+    }
+
+    /// The public HTTPS origin where passkeys also work.
+    pub fn passkey_address(&self) -> Result<Option<String>> {
+        Ok(self.passkey_host()?.map(|host| format!("https://{host}")))
+    }
+
+    /// Whoever sets this decides which site can ask for passkeys, so only the
+    /// host CLI calls it.
+    pub fn set_passkey_address(&self, address: &str) -> Result<()> {
+        let host = public_host(address)?;
+        self.lock()?
+            .execute(
+                "INSERT INTO passkey_address(id,host) VALUES(1,?1)
+                 ON CONFLICT(id) DO UPDATE SET host=excluded.host",
+                [host],
+            )
+            .map_err(storage)?;
+        Ok(())
+    }
+
+    pub fn remove_passkey_address(&self) -> Result<()> {
+        self.lock()?
+            .execute("DELETE FROM passkey_address", [])
+            .map_err(storage)?;
+        Ok(())
     }
 
     pub fn has_passkeys(&self) -> Result<bool> {
@@ -300,12 +388,12 @@ impl Auth {
     }
 
     /// Options for navigator.credentials.get(). They name no account.
-    pub fn passkey_login_options(&self) -> Result<Value> {
-        self.passkey_origin()?;
+    pub fn passkey_login_options(&self, origin: Option<&str>) -> Result<Value> {
+        let site = self.passkey_site(origin)?;
         let challenge = self.write(|db| Self::issue_challenge(db, None))?;
         Ok(json!({"publicKey":{
             "challenge": challenge,
-            "rpId": webauthn::RP_ID,
+            "rpId": site.rp,
             "allowCredentials": [],
             "userVerification": "required",
             "timeout": CHALLENGE_SECONDS * 1000,
@@ -315,7 +403,7 @@ impl Auth {
     /// A passkey proves possession and a fingerprint, face or PIN. It replaces
     /// both the password and the authenticator code.
     pub fn login_with_passkey(&self, input: &webauthn::Assertion) -> Result<String> {
-        let presented = webauthn::present(input, &self.passkey_origin()?)?;
+        let presented = webauthn::present(input, &self.passkey_sites()?)?;
         self.spend_challenge(&presented.challenge, None)?;
         let found = self
             .lock()?
@@ -396,7 +484,9 @@ impl Auth {
         }
         match request {
             SecurityRequest::Status => {}
-            SecurityRequest::PasskeyOptions => return self.passkey_options(user),
+            SecurityRequest::PasskeyOptions { origin } => {
+                return self.passkey_options(user, origin.as_deref());
+            }
             SecurityRequest::AddPasskey { name, credential } => {
                 self.add_passkey(user, &name, &credential)?
             }
@@ -495,8 +585,8 @@ impl Auth {
         }))
     }
 
-    fn passkey_options(&self, user: &str) -> Result<Value> {
-        self.passkey_origin()?;
+    fn passkey_options(&self, user: &str, origin: Option<&str>) -> Result<Value> {
+        let site = self.passkey_site(origin)?;
         self.write(|db| {
             let (name, email): (String, String) = db
                 .query_row("SELECT name,email FROM users WHERE id=?1", [user], |r| {
@@ -518,7 +608,7 @@ impl Auth {
             }
             let handle = hex::decode(user).map_err(|_| SIGN_IN)?;
             Ok(json!({"publicKey":{
-                "rp": {"id": webauthn::RP_ID, "name": "Factory"},
+                "rp": {"id": site.rp, "name": "Factory"},
                 "user": {"id": webauthn::encode(&handle), "name": email, "displayName": name},
                 "challenge": Self::issue_challenge(db, Some(user))?,
                 "pubKeyCredParams": webauthn::ALGORITHMS
@@ -542,7 +632,7 @@ impl Auth {
         credential: &webauthn::Registration,
     ) -> Result<()> {
         let name = check_name(name)?;
-        let new = webauthn::register(credential, &self.passkey_origin()?)?;
+        let new = webauthn::register(credential, &self.passkey_sites()?)?;
         self.spend_challenge(&new.challenge, Some(user))?;
         self.write(|db| {
             let result = db.execute(

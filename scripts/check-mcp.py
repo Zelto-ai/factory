@@ -375,6 +375,12 @@ def check(exe, cwd, env, read_only):
             assert "error" in leaked
             options = call("security", request={"operation": "passkey_options"})["publicKey"]
             assert options["rp"]["id"] == "localhost" and options["challenge"]
+            assert cli("passkey-address") == {"address": None}
+            site = "https://factory.example.org"
+            assert cli("passkey-address", site) == {"address": site}
+            options = call("security", request={"operation": "passkey_options", "origin": site})["publicKey"]
+            assert options["rp"]["id"] == "factory.example.org"
+            assert cli("passkey-address", "--remove")["address"] is None
             setup = cli("security", "start-authenticator")
             enabled = call("security", request={"operation": "confirm_authenticator", "code": totp(setup["secret"])})
             assert enabled["authenticator"] == {"enabled": True, "recoveryCodesRemaining": 10}

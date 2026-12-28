@@ -12,6 +12,7 @@ const OWNER: &str = "owner@example.org";
 const MEMBER: &str = "member@example.org";
 const ORIGIN: &str = "http://localhost:4141";
 const ALL: u8 = 0b101;
+const LOCAL: SecurityRequest = SecurityRequest::PasskeyOptions { origin: None };
 
 enum Key {
     P256(EcdsaKeyPair),
@@ -137,7 +138,7 @@ fn call(auth: &Auth, user: &str, request: SecurityRequest) -> Result<Value> {
 }
 
 fn add(auth: &Auth, user: &str, device: &Device) -> Result<Value> {
-    let options = call(auth, user, SecurityRequest::PasskeyOptions)?;
+    let options = call(auth, user, LOCAL)?;
     call(
         auth,
         user,
@@ -149,7 +150,7 @@ fn add(auth: &Auth, user: &str, device: &Device) -> Result<Value> {
 }
 
 fn enter(auth: &Auth, device: &Device, user: &str) -> Result<String> {
-    let options = auth.passkey_login_options()?;
+    let options = auth.passkey_login_options(None)?;
     auth.login_with_passkey(&serde_json::from_value(device.sign(&options, user)).unwrap())
 }
 
@@ -196,13 +197,13 @@ fn passkeys_sign_in_once_per_challenge_for_each_supported_key() {
     assert!(status["passkeys"][0]["lastUsed"].is_i64());
     assert_eq!(status["url"], "http://localhost:4141/#security");
 
-    let options = auth.passkey_login_options().unwrap();
+    let options = auth.passkey_login_options(None).unwrap();
     assert!(!options.to_string().contains(OWNER));
     let signed: webauthn::Assertion =
         serde_json::from_value(laptop.sign(&options, &owner)).unwrap();
     auth.login_with_passkey(&signed).unwrap();
     assert_eq!(auth.login_with_passkey(&signed).unwrap_err(), EXPIRED);
-    let options = auth.passkey_login_options().unwrap();
+    let options = auth.passkey_login_options(None).unwrap();
     auth.lock()
         .unwrap()
         .execute("UPDATE passkey_challenges SET expires=unixepoch()", [])
@@ -254,13 +255,13 @@ fn passkey_responses_from_other_sites_keys_or_unverified_people_fail() {
         BAD_PASSKEY
     );
     // A sign-in challenge cannot register a passkey, and the reverse.
-    let options = auth.passkey_login_options().unwrap();
+    let options = auth.passkey_login_options(None).unwrap();
     let request = SecurityRequest::AddPasskey {
         name: "Swap".into(),
         credential: Device::new(b"swap").create(&options),
     };
     assert_eq!(call(&auth, &owner, request).unwrap_err(), EXPIRED);
-    let options = call(&auth, &owner, SecurityRequest::PasskeyOptions).unwrap();
+    let options = call(&auth, &owner, LOCAL).unwrap();
     let signed = serde_json::from_value(device.sign(&options, &owner)).unwrap();
     assert_eq!(auth.login_with_passkey(&signed).unwrap_err(), EXPIRED);
     enter(&auth, &device, &owner).unwrap();
@@ -298,7 +299,7 @@ fn accounts_manage_only_their_own_sign_in_methods_with_a_password() {
     assert!(call(&auth, &owner, rename("  ")).is_err());
     assert!(call(&auth, &owner, rename("a\nb")).is_err());
     // A challenge issued to one account cannot add a passkey to another.
-    let options = call(&auth, &owner, SecurityRequest::PasskeyOptions).unwrap();
+    let options = call(&auth, &owner, LOCAL).unwrap();
     let request = SecurityRequest::AddPasskey {
         name: "Stolen".into(),
         credential: Device::new(b"other").create(&options),
@@ -307,7 +308,7 @@ fn accounts_manage_only_their_own_sign_in_methods_with_a_password() {
 
     enable(&auth, &owner);
     for request in [
-        SecurityRequest::PasskeyOptions,
+        LOCAL,
         remove(),
         SecurityRequest::StartAuthenticator,
         SecurityRequest::RecoveryCodes,
@@ -438,7 +439,7 @@ fn secrets_are_hashed_and_settings_survive_restart() {
     auth.setup("Operator", OWNER, &PASSWORD).unwrap();
     let owner = auth.owner_id().unwrap();
     // The CLI can run before any server has.
-    assert!(call(&auth, &owner, SecurityRequest::PasskeyOptions).is_err());
+    assert!(call(&auth, &owner, LOCAL).is_err());
     let status = call(&auth, &owner, SecurityRequest::Status).unwrap();
     assert!(status["url"].is_null());
     auth.set_port(4141).unwrap();
@@ -456,4 +457,79 @@ fn secrets_are_hashed_and_settings_survive_restart() {
     let auth = Auth::open(&path).unwrap();
     enter(&auth, &device, &owner).unwrap();
     assert_eq!(auth.login(OWNER, &PASSWORD).unwrap_err(), CODE_REQUIRED);
+}
+
+#[test]
+fn a_public_address_has_its_own_passkeys() {
+    const PUBLIC: &str = "https://factory.example.org";
+    let (auth, owner) = fixture();
+    let public = || SecurityRequest::PasskeyOptions {
+        origin: Some(PUBLIC.into()),
+    };
+    let mut phone = Device::new(b"phone");
+    (phone.origin, phone.rp) = (PUBLIC.into(), "factory.example.org".into());
+    let save = |device: &Device, options: &Value| {
+        let name = "Phone".into();
+        let credential = device.create(options);
+        call(
+            &auth,
+            &owner,
+            SecurityRequest::AddPasskey { name, credential },
+        )
+    };
+    // Nothing outside localhost works until the operator allows it.
+    assert!(call(&auth, &owner, public()).is_err());
+    assert!(auth.passkey_login_options(Some(PUBLIC)).is_err());
+    assert!(add(&auth, &owner, &phone).is_err());
+
+    for bad in [
+        "http://factory.example.org",
+        "factory.example.org",
+        "https://factory.example.org:8443",
+        "https://factory.example.org/app",
+        "https://me@factory.example.org",
+        "https://192.0.2.1",
+        "https://localhost",
+        "https://.org",
+        "https://",
+    ] {
+        assert!(auth.set_passkey_address(bad).is_err(), "{bad}");
+    }
+    auth.set_passkey_address("https://Factory.example.org/")
+        .unwrap();
+    assert_eq!(auth.passkey_address().unwrap().as_deref(), Some(PUBLIC));
+
+    let options = call(&auth, &owner, public()).unwrap();
+    assert_eq!(options["publicKey"]["rp"]["id"], "factory.example.org");
+    save(&phone, &options).unwrap();
+    let sign_in = |device: &Device| {
+        let options = auth.passkey_login_options(Some(PUBLIC)).unwrap();
+        assert_eq!(options["publicKey"]["rpId"], "factory.example.org");
+        let signed = serde_json::from_value(device.sign(&options, &owner)).unwrap();
+        auth.login_with_passkey(&signed)
+    };
+    let token = sign_in(&phone).unwrap();
+    assert_eq!(auth.user(&token).unwrap().unwrap().id, owner);
+
+    // Neither site can present the other's relying party.
+    phone.rp = "localhost".into();
+    assert!(sign_in(&phone).is_err());
+    (phone.origin, phone.rp) = (ORIGIN.into(), "factory.example.org".into());
+    assert!(sign_in(&phone).is_err());
+    phone.origin = "https://evil.example.org".into();
+    assert!(sign_in(&phone).is_err());
+    assert!(
+        auth.passkey_login_options(Some("https://evil.example.org"))
+            .is_err()
+    );
+
+    let laptop = Device::new(b"laptop");
+    add(&auth, &owner, &laptop).unwrap();
+    enter(&auth, &laptop, &owner).unwrap();
+    phone.origin = PUBLIC.into();
+    let options = auth.passkey_login_options(Some(PUBLIC)).unwrap();
+    auth.remove_passkey_address().unwrap();
+    let signed = serde_json::from_value(phone.sign(&options, &owner)).unwrap();
+    assert!(auth.login_with_passkey(&signed).is_err());
+    enter(&auth, &laptop, &owner).unwrap();
 }

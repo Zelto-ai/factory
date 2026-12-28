@@ -77,7 +77,7 @@ type AuthRequest =
   | ({ action: "setup"; name: string } & Credentials)
   | ({ action: "login" } & Credentials)
   | ({ action: "accept"; token: string; name?: string } & Credentials)
-  | { action: "passkey_options" }
+  | { action: "passkey_options"; origin?: string }
   | { action: "passkey"; credential: PasskeyAssertion }
   | { action: "logout" };
 
@@ -365,9 +365,9 @@ export class Factory {
     });
   }
 
-  /** Get a single-use challenge for navigator.credentials.get(). */
-  passkeyLoginOptions() {
-    return this.#request<PasskeyRequestOptions>("session", { action: "passkey_options" });
+  /** Get a single-use challenge for navigator.credentials.get(). Pass the session's passkeyOrigin when signing in there instead of on localhost. */
+  passkeyLoginOptions(origin?: string) {
+    return this.#request<PasskeyRequestOptions>("session", { action: "passkey_options", origin });
   }
 
   /** Sign in with the response to passkeyLoginOptions(). Needs no password or code. */
@@ -384,9 +384,9 @@ export class Factory {
     return this.#security<SecurityStatus>({ operation: "status" });
   }
 
-  /** Get single-use options for navigator.credentials.create() on http://localhost. */
-  passkeyOptions(password: string) {
-    return this.#security<PasskeyCreationOptions>({ operation: "passkey_options" }, password);
+  /** Get single-use options for navigator.credentials.create() on http://localhost, or at the session's passkeyOrigin. */
+  passkeyOptions(password: string, origin?: string) {
+    return this.#security<PasskeyCreationOptions>({ operation: "passkey_options", origin }, password);
   }
 
   /** Save the response to passkeyOptions(). */

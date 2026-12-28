@@ -424,6 +424,8 @@ export interface Session {
   local: boolean;
   /** Whether any account on this server has a passkey. Older servers omit it. */
   passkeys?: boolean;
+  /** Public HTTPS origin where passkeys also work. Null or absent means only localhost. */
+  passkeyOrigin?: string | null;
   user: User | null;
 }
 
@@ -513,11 +515,11 @@ export type SecurityRequest =
   | {
       operation:
         | "status"
-        | "passkey_options"
         | "start_authenticator"
         | "recovery_codes"
         | "remove_authenticator";
     }
+  | { operation: "passkey_options"; origin?: string }
   | { operation: "add_passkey"; name: string; credential: PasskeyRegistration }
   | { operation: "rename_passkey"; id: string; name: string }
   | { operation: "remove_passkey"; id: string }

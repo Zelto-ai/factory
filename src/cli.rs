@@ -72,6 +72,15 @@ enum Command {
         #[command(subcommand)]
         request: Option<SecurityRequest>,
     },
+    /// Show or set the public HTTPS address where passkeys also work
+    PasskeyAddress {
+        /// Address people open, such as https://factory.example.com
+        #[arg(conflicts_with = "remove")]
+        address: Option<String>,
+        /// Accept passkeys only on localhost again
+        #[arg(long)]
+        remove: bool,
+    },
     /// Preview workspace edits, apply with --revision, or list the JSON schema with no edits
     Design {
         /// JSON object or ordered array. Use - to read stdin
@@ -612,7 +621,7 @@ async fn execute(cli: &Cli) -> Output {
             let request = request.clone().unwrap_or_default();
             // Only a browser can create a passkey. Point to it instead of
             // printing a challenge that would expire unused.
-            let open = matches!(request, SecurityRequest::PasskeyOptions);
+            let open = matches!(request, SecurityRequest::PasskeyOptions { .. });
             let value = Service::execute_at(
                 &cli.config,
                 Action::Security {
@@ -634,6 +643,20 @@ async fn execute(cli: &Cli) -> Output {
                 security_text(&value)?
             };
             return Ok((value, text));
+        }
+        Command::PasskeyAddress { address, remove } => {
+            let auth = Service::open(&cli.config)?.auth()?;
+            if *remove {
+                auth.remove_passkey_address()?;
+            } else if let Some(address) = address {
+                auth.set_passkey_address(address)?;
+            }
+            let address = auth.passkey_address()?;
+            let text = match &address {
+                Some(origin) => format!("Passkeys work at {origin} and on localhost."),
+                None => "Passkeys work only on localhost.".into(),
+            };
+            return Ok((json!({"address":address}), text));
         }
         Command::Profile { image, remove } => {
             use base64::{Engine, engine::general_purpose::STANDARD};

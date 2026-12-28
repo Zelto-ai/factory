@@ -5,7 +5,7 @@ import { Icon, Submit } from './controls'
 import { InlineNotice } from './Feedback'
 import { FormField } from './FormField'
 import { Modal } from './Modal'
-import { createPasskey, currentSupport, type CreationOptions } from './passkeys'
+import { createPasskey, currentSupport, passkeySite, type CreationOptions } from './passkeys'
 import { Snippet } from './Snippet'
 
 type Passkey = { id: string; name: string; created: number; lastUsed: number | null }
@@ -26,7 +26,15 @@ type Step =
 const day = (at: number) => new Date(at * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
 const overview: Step = { kind: 'overview' }
 
-export function AccountSecurity({ account, close }: { account: string; close: () => void }) {
+export function AccountSecurity({
+  account,
+  passkeyOrigin,
+  close,
+}: {
+  account: string
+  passkeyOrigin?: string | null
+  close: () => void
+}) {
   const [status, setStatus] = useState<Status>()
   const [step, setStep] = useState<Step>(overview)
   const [busy, setBusy] = useState(false)
@@ -35,7 +43,7 @@ export function AccountSecurity({ account, close }: { account: string; close: ()
   const [attempt, setAttempt] = useState(0)
   const title = useId()
   const heading = useRef<HTMLHeadingElement>(null)
-  const support = currentSupport()
+  const support = currentSupport(passkeyOrigin)
 
   const send = <T = Status,>(request_: SecurityRequest, password?: string) =>
     request<T>({
@@ -164,7 +172,9 @@ export function AccountSecurity({ account, close }: { account: string; close: ()
             </button>
           ) : support === 'unavailable' ? (
             <small>
-              Open Factory at its localhost address in a browser with passkey support to add one.
+              {location.protocol === 'https:' && location.origin !== passkeyOrigin
+                ? `Passkeys are not set up for this address. On the Factory host, run: factory passkey-address ${location.origin}`
+                : 'Open Factory at its localhost address in a browser with passkey support to add one.'}
             </small>
           ) : (
             <>
@@ -296,7 +306,10 @@ export function AccountSecurity({ account, close }: { account: string; close: ()
         copy: 'Confirm your password, then follow your browser’s prompt.',
         label: 'Continue',
         run: async (form) => {
-          const options = await send<CreationOptions>({ operation: 'passkey_options' }, password(form))
+          const options = await send<CreationOptions>(
+            { operation: 'passkey_options', ...passkeySite() },
+            password(form),
+          )
           const credential = await createPasskey(options)
           finish(
             await send({ operation: 'add_passkey', name: String(form.get('name')), credential }),

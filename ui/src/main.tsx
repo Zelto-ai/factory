@@ -119,6 +119,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
   const [connecting, setConnecting] = useState<false | 'local' | RemoteClient>(false)
   const [palette, setPalette] = useState(false)
   const [sidebar, setSidebar] = useState(() => !narrow())
+  const [chatActions, setChatActions] = useState<HTMLElement | null>(null)
   const canvasDraft = useRef(false)
   const canvasDirty = useCallback((value: boolean) => {
     canvasDraft.current = value
@@ -542,7 +543,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     <EditorContext.Provider value={context}>
       <ReviewProvider key={user.id + ':' + workspace.id}>
         <div className="studio">
-          <Header toggle={() => setSidebar(!sidebar)} expanded={sidebar} />
+          <Header toggle={() => setSidebar(!sidebar)} expanded={sidebar} chatActions={setChatActions} />
           <main
             ref={root}
             className={panel && !(panel.kind === 'create' && panel.item === 'agent') ? 'inspecting' : ''}
@@ -591,6 +592,7 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
               <Chat
                 sidebar={sidebar}
                 hide={() => setSidebar(false)}
+                actions={chatActions}
                 inert={narrow() && sidebar}
                 thread={selection.thread}
                 selectThread={(id) => selectChat(workspace.id, id)}

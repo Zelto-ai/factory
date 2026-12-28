@@ -96,7 +96,14 @@
   justify-content: flex-start;
   padding-inline: 10px;
 }
-@media (max-width: 410px) {
+@media (max-width: 690px) {
+  .account-toggle {
+    width: 32px;
+  }
+  header .account-toggle {
+    min-height: 32px;
+    margin-left: 4px;
+  }
   header:has(.account-toggle) .brand {
     display: none;
   }

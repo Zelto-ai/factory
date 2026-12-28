@@ -237,7 +237,11 @@ main {
   position: relative;
   isolation: isolate;
 }
+/* Nothing scrolls the header. It is sticky because iOS 27 blurs the top of an installed
+   app unless an opaque fixed or sticky element sits at the page's top edge. */
 header {
+  position: sticky;
+  top: 0;
   background: var(--nav);
   border-bottom: 1px solid var(--edge);
   height: var(--header);
@@ -1722,10 +1726,31 @@ pre {
 }
 @media (max-width: 690px) {
   :root {
-    --header: 54px;
+    --header: 56px;
   }
   header {
-    padding: 0 8px;
+    padding: 0 12px 0 6px;
+  }
+  header button,
+  header > button.icon,
+  .chat-actions > button.icon,
+  .header-end > button.icon {
+    min-height: 40px;
+  }
+  header > button.icon,
+  .chat-actions > button.icon {
+    width: 40px;
+  }
+  .header-end > button.icon {
+    width: 36px;
+  }
+  :is(header, .chat-actions) > button.icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .workspace {
+    --logo-size: 28px;
+    flex: none;
   }
   .brand img {
     width: 21px;
@@ -1739,7 +1764,7 @@ pre {
   .workspace > button,
   .pause {
     gap: 5px;
-    padding: 0 2px;
+    padding: 0 4px;
   }
   .workspace .initial {
     display: grid;
@@ -1748,17 +1773,18 @@ pre {
     display: none;
   }
   .factory-title {
-    font-size: 12px;
+    font-size: 15px;
+    font-weight: 600;
     flex: 1;
     justify-content: flex-start;
     padding: 0 2px;
   }
   .header-end .primary {
-    font-size: 12px;
-    padding: 0 9px;
+    width: 40px;
+    padding: 0;
   }
-  .header-end .primary svg {
-    width: 14px;
+  .header-end .primary span {
+    display: none;
   }
   .inspector {
     position: absolute;
@@ -1789,7 +1815,7 @@ pre {
   .toast {
     width: max-content;
     bottom: auto;
-    top: 60px;
+    top: calc(var(--header) + 6px);
     font-size: 12px;
   }
   input,
@@ -1800,7 +1826,6 @@ pre {
   }
 }
 @media (max-width: 365px) {
-  .header-end .primary svg,
   .mobile-search {
     display: none;
   }
@@ -2071,8 +2096,14 @@ pre {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
   font-size: 13px;
   font-weight: 550;
+}
+.chat-caption > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .chat-links {
@@ -2082,9 +2113,33 @@ pre {
 .canvas-link {
   font-size: 13px;
 }
+.chat-actions {
+  display: none;
+}
 
-@media (max-width: 365px) {
+/* On phones New chat moves from the chat toolbar into the header. */
+@media (max-width: 690px) {
+  .chat-actions {
+    display: flex;
+  }
+  .chat-page-toolbar .secondary,
+  .chat-fresh .chat-page-toolbar {
+    display: none;
+  }
   .chat-caption {
+    font-size: 15px;
+    font-weight: 600;
+  }
+}
+@media (max-width: 365px) {
+  header:has(.report-search) .chat-caption {
+    display: none;
+  }
+  .canvas-link {
+    width: 40px;
+    padding: 0;
+  }
+  .canvas-link span {
     display: none;
   }
 }

@@ -118,6 +118,8 @@ Open the loopback URL printed by `factory serve` in Chrome or Edge and choose **
 
 The editor needs the running Factory server for workspaces, tasks and chat. When the server is unreachable, the installed app shows a **Try again** screen. The service worker caches only that screen. PWA installation is managed by the browser.
 
+On iPhone, open your HTTPS Factory address in Safari and choose **Share → Add to Home Screen**. The header stays fixed and opaque at the top edge because iOS 27 otherwise blurs the top of installed web apps. If an older icon still shows the blur after updating Factory, close and reopen the app. If the blur persists, remove the icon and add it again.
+
 ## Use a CI archive
 
 The **Package Factory** workflow produces test artifacts for Apple Silicon Macs, x86-64 Linux and ARM64 Linux. Each artifact includes a native `.tar.gz` and a matching `.tar.gz.sha256` file. Choose a trusted workflow run for the commit you intend to use and unzip its artifact into a new directory. From that directory, check the archive and unpack it.

@@ -80,7 +80,7 @@ Manage the signed-in account with these methods.
 - `security()` returns its passkeys, authenticator status and the localhost page for creating a passkey.
 - `startAuthenticator(password)` returns a QR image and key. `confirmAuthenticator(code)` turns it on and returns `recoveryCodes` once. Use `replaceRecoveryCodes(password)` for a new set and `removeAuthenticator(password)` to turn it off.
 - `renamePasskey(id, name)` and `removePasskey(id, password)` manage existing passkeys.
-- `passkeyOptions(password)` and `addPasskey(name, credential)` register one. `passkeyLoginOptions()` and `loginWithPasskey(credential)` sign in with one. The browser creates the credential between the two calls, at `http://localhost` on the server's port. Send its binary fields as base64url.
+- `passkeyOptions(password)` and `addPasskey(name, credential)` register one. `passkeyLoginOptions()` and `loginWithPasskey(credential)` sign in with one. The browser creates the credential between the two calls, at `http://localhost` on the server's port. If `session()` returns a `passkeyOrigin`, pass it as `passkeyOptions(password, origin)` and `passkeyLoginOptions(origin)` to use that public address instead. Send its binary fields as base64url.
 
 Never log keys, codes or recovery codes. Unattended clients need an account without an authenticator. See [how sign-in methods work](../docs/accounts.md#passkeys-and-authenticator-apps).
 

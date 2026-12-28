@@ -37,7 +37,7 @@ function totp(secret: string, offset = 0) {
   return String((tag.readUInt32BE(tag.at(-1)! & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
 }
 
-const test = base.extend<{ factory: { url: string; password: string } }>({
+const test = base.extend<{ factory: { url: string; password: string; cli: (...args: string[]) => void } }>({
   factory: async ({ page }, use, info) => {
     const cwd = info.outputPath('security')
     mkdirSync(cwd, { recursive: true })
@@ -56,7 +56,7 @@ const test = base.extend<{ factory: { url: string; password: string } }>({
         data: { action: 'setup', name: 'Marina', email, password },
       })
       expect(setup.ok()).toBe(true)
-      await use({ url, password })
+      await use({ url, password, cli: (...args) => void execFileSync(bin, args, { cwd, env }) })
       expect(errors).toEqual([])
     } finally {
       server.kill()
@@ -142,6 +142,44 @@ test('add a passkey on localhost, sign in without a password, rename and remove 
   await button(page, 'Close security settings').click()
   await signOut(page)
   await expect(button(page, 'Sign in with a passkey')).toHaveCount(0)
+})
+
+test('sign in with only a passkey at the public address the operator set', async ({
+  page,
+  context,
+  factory: { url, password, cli },
+}) => {
+  const site = 'https://factory.example.org'
+  // Stand in for the HTTPS proxy, which sends the server its own loopback address.
+  await context.route(site + '/**', async (route) => {
+    const request = route.request()
+    const headers = { ...request.headers(), ...(request.headers().origin && { origin: url }) }
+    try {
+      await route.fulfill({
+        response: await route.fetch({ url: request.url().replace(site, url), headers }),
+      })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+  await addAuthenticator(context, page)
+  await page.goto(site)
+  let dialog = await openSecurity(page)
+  await expect(dialog.getByText('run: factory passkey-address ' + site)).toBeVisible()
+  await expect(button(page, 'Add a passkey')).toHaveCount(0)
+
+  cli('passkey-address', site)
+  await page.reload()
+  dialog = await openSecurity(page)
+  await button(page, 'Add a passkey').click()
+  await dialog.getByLabel('Passkey name').fill('Phone')
+  await dialog.getByLabel('Current password').fill(password)
+  await button(page, 'Continue').click()
+  await expect(dialog.getByRole('status')).toHaveText(/Passkey added/)
+  await button(page, 'Close security settings').click()
+  await signOut(page)
+  await button(page, 'Sign in with a passkey').click()
+  await expect(button(page, 'Account menu')).toBeVisible()
 })
 
 test('an authenticator app and recovery codes protect password sign-in on a phone', async ({

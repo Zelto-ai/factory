@@ -1,4 +1,5 @@
-//! WebAuthn checks for the one relying party Factory serves: itself on localhost.
+//! WebAuthn checks for the relying parties Factory serves: itself on localhost and,
+//! when the operator sets one, its public HTTPS address.
 //! Browsers reject IP addresses as relying parties, so 127.0.0.1 cannot be used.
 //! Attestation is not requested. Registration trusts the signed-in account.
 use super::Result;
@@ -12,6 +13,14 @@ use sha2::{Digest, Sha256};
 pub(super) const RP_ID: &str = "localhost";
 /// COSE algorithms in order of preference: Ed25519, ES256 and RS256 (Windows Hello).
 pub(super) const ALGORITHMS: [i64; 3] = [-8, -7, -257];
+
+/// An exact origin and the relying party ID its passkeys belong to.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Site {
+    pub origin: String,
+    pub rp: String,
+}
+
 const INVALID: &str = "Your browser returned an invalid passkey response. Try again.";
 const PRESENT: u8 = 1;
 const VERIFIED: u8 = 1 << 2;
@@ -85,17 +94,24 @@ struct ClientData {
     cross_origin: bool,
 }
 
-fn client_data(raw: &[u8], kind: &str, origin: &str) -> Result<Vec<u8>> {
+fn client_data<'a>(raw: &[u8], kind: &str, sites: &'a [Site]) -> Result<(Vec<u8>, &'a Site)> {
     let data: ClientData = serde_json::from_slice(raw).map_err(|_| INVALID)?;
     if data.kind != kind {
         return Err(INVALID.into());
     }
     // Every web app on this machine shares the localhost relying party.
     // The exact origin, including the port, keeps them apart.
-    if data.origin != origin || data.cross_origin {
-        return Err(format!("Open Factory at {origin} to use passkeys."));
+    let site = sites.iter().find(|site| site.origin == data.origin);
+    match site.filter(|_| !data.cross_origin) {
+        Some(site) => Ok((decode(&data.challenge)?, site)),
+        None => {
+            let origins: Vec<_> = sites.iter().map(|site| site.origin.as_str()).collect();
+            Err(format!(
+                "Open Factory at {} to use passkeys.",
+                origins.join(" or ")
+            ))
+        }
     }
-    decode(&data.challenge)
 }
 
 struct AuthenticatorData<'a> {
@@ -104,10 +120,10 @@ struct AuthenticatorData<'a> {
     rest: &'a [u8],
 }
 
-fn authenticator_data(raw: &[u8]) -> Result<AuthenticatorData<'_>> {
+fn authenticator_data<'a>(raw: &'a [u8], rp_id: &str) -> Result<AuthenticatorData<'a>> {
     let (rp, rest) = raw.split_at_checked(32).ok_or(INVALID)?;
     let (&[flags, a, b, c, d], rest) = rest.split_first_chunk::<5>().ok_or(INVALID)?;
-    if rp != Sha256::digest(RP_ID).as_slice() || flags & PRESENT == 0 {
+    if rp != Sha256::digest(rp_id).as_slice() || flags & PRESENT == 0 {
         return Err(INVALID.into());
     }
     if flags & VERIFIED == 0 {
@@ -120,9 +136,9 @@ fn authenticator_data(raw: &[u8]) -> Result<AuthenticatorData<'_>> {
     })
 }
 
-pub(super) fn register(input: &Registration, origin: &str) -> Result<NewCredential> {
+pub(super) fn register(input: &Registration, sites: &[Site]) -> Result<NewCredential> {
     let client = decode(&input.response.client_data)?;
-    let challenge = client_data(&client, "webauthn.create", origin)?;
+    let (challenge, site) = client_data(&client, "webauthn.create", sites)?;
     let object: Cbor = ciborium::from_reader(decode(&input.response.attestation)?.as_slice())
         .map_err(|_| INVALID)?;
     let raw = object
@@ -133,7 +149,7 @@ pub(super) fn register(input: &Registration, origin: &str) -> Result<NewCredenti
         })
         .and_then(|(_, value)| value.as_bytes())
         .ok_or(INVALID)?;
-    let data = authenticator_data(raw)?;
+    let data = authenticator_data(raw, &site.rp)?;
     if data.flags & ATTESTED == 0 {
         return Err(INVALID.into());
     }
@@ -160,11 +176,11 @@ pub(super) fn register(input: &Registration, origin: &str) -> Result<NewCredenti
     })
 }
 
-pub(super) fn present(input: &Assertion, origin: &str) -> Result<Presented> {
+pub(super) fn present(input: &Assertion, sites: &[Site]) -> Result<Presented> {
     let client = decode(&input.response.client_data)?;
-    let challenge = client_data(&client, "webauthn.get", origin)?;
+    let (challenge, site) = client_data(&client, "webauthn.get", sites)?;
     let mut message = decode(&input.response.authenticator_data)?;
-    let count = authenticator_data(&message)?.count;
+    let count = authenticator_data(&message, &site.rp)?.count;
     message.extend_from_slice(&Sha256::digest(&client));
     Ok(Presented {
         challenge,

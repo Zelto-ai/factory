@@ -38,9 +38,21 @@ Open **Account menu → Sign-in and security**. Both options are personal and op
 
 Adding or removing a way to sign in asks for your current password. Renaming a passkey does not. Sessions that are already open stay signed in after any of these changes.
 
-### Use localhost for passkeys
+### Use localhost or your public address
 
-Browsers do not allow passkeys on an IP address, so they work only at `http://localhost:PORT`, on the port Factory uses. From `127.0.0.1` the interface links to the same page on localhost, where you sign in again because the session cookie is separate. A port forward works if the local port matches the server's port. Passkeys are not available through an HTTPS proxy, on a custom domain or inside the Mac app, which opens your browser instead. Passwords and authenticator codes work at every address.
+Browsers do not allow passkeys on an IP address. Without further setup they work only at `http://localhost:PORT`, on the port Factory uses. From `127.0.0.1` the interface links to the same page on localhost, where you sign in again because the session cookie is separate. A port forward works if the local port matches the server's port. The Mac app opens your browser instead. Passwords and authenticator codes work at every address.
+
+If people reach Factory at a domain through an HTTPS proxy, name that address on the Factory host. Passkeys then work there too, without a restart.
+
+```sh
+factory passkey-address https://factory.example.com
+factory passkey-address                   # show the current address
+factory passkey-address --remove          # accept passkeys only on localhost again
+```
+
+A passkey belongs to the address where you created it. One made on localhost does not work on the domain, so sign in there with your password once and add another. Changing the address stops passkeys made for the old one until you change it back. Use only the standard HTTPS port.
+
+Only the host CLI can set the address, because it decides which site may ask for passkeys. HTTP and SDK clients can read it as `passkeyOrigin` in the session.
 
 ### If you lose your phone
 
@@ -74,7 +86,7 @@ Over HTTP, send management requests to `/api/v1/command`. The operations are `st
 {"action":"security","request":{"operation":"start_authenticator"},"password":"…"}
 ```
 
-To sign in, `POST /api/v1/session` accepts `code` with the `login` and `accept` actions. When a code is missing or wrong, the error includes `"code_required": true`. For a passkey, send `{"action":"passkey_options"}`, pass the result to the browser, then send its response with `{"action":"passkey","credential":{…}}`.
+To sign in, `POST /api/v1/session` accepts `code` with the `login` and `accept` actions. When a code is missing or wrong, the error includes `"code_required": true`. `GET /api/v1/session` returns `passkeyOrigin`, the public address for passkeys or null. For a passkey, send `{"action":"passkey_options"}`, with `"origin":"https://factory.example.com"` when signing in at that address, pass the result to the browser, then send its response with `{"action":"passkey","credential":{…}}`.
 
 Unattended clients cannot answer a code prompt. Give a bridge or script its own account without an authenticator.
 
@@ -116,7 +128,7 @@ Append the private invitation token to the server URL as `/#invite=TOKEN`. Never
 
 The private project directory contains a separate auth.sqlite3 database with Argon2id password hashes, digests of random session and invite tokens, accounts, workspace grants, passkey public keys, authenticator secrets and recovery code digests. Back it up with the task database and definition. Do not commit the private directory. Sessions expire after seven days and logout revokes the current session. Browser cookies are HttpOnly and SameSite Strict on loopback. Use the editor or CLI to change definitions so membership guards apply. Reusing IDs through manual file edits can reconnect existing tasks and permissions.
 
-Opening the account database adds the passkey and authenticator tables automatically. Existing accounts keep signing in with their password, and no YAML migration is needed. A release from before this feature can still open the database but ignores those tables. **After a downgrade, accounts with an authenticator sign in with only a password.** Their setup returns when you upgrade again.
+Opening the account database adds the passkey, public passkey address and authenticator tables automatically. Existing accounts keep signing in with their password, and no YAML migration is needed. A release from before this feature can still open the database but ignores those tables. **After a downgrade, accounts with an authenticator sign in with only a password.** Their setup returns when you upgrade again.
 
 The authenticated server enables SQLite write-ahead logging (WAL) for the account database. For a live backup, use SQLite’s backup API. To copy files directly, stop Factory and copy the whole private directory, including any WAL files. A running server may have committed account changes outside the main database file.
 

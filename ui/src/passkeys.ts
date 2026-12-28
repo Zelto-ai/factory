@@ -1,18 +1,24 @@
 // WebAuthn needs a domain name, so browsers refuse passkeys on 127.0.0.1.
-// The same server answers on localhost.
+// The same server answers on localhost, and at the public address its operator set.
 export type PasskeySupport = 'ready' | 'unavailable' | { open: string }
 
 export function passkeySupport(
-  { hostname, port, protocol }: Pick<Location, 'hostname' | 'port' | 'protocol'>,
+  { hostname, port, protocol, origin }: Pick<Location, 'hostname' | 'port' | 'protocol' | 'origin'>,
   available: boolean,
+  publicOrigin?: string | null,
 ): PasskeySupport {
+  if (available && protocol === 'https:' && origin === publicOrigin) return 'ready'
   if (protocol !== 'http:' || !available) return 'unavailable'
   if (hostname === 'localhost') return 'ready'
   if (hostname === '127.0.0.1') return { open: 'http://localhost' + (port ? ':' + port : '') + '/' }
   return 'unavailable'
 }
 
-export const currentSupport = () => passkeySupport(location, typeof PublicKeyCredential !== 'undefined')
+export const currentSupport = (publicOrigin?: string | null) =>
+  passkeySupport(location, typeof PublicKeyCredential !== 'undefined', publicOrigin)
+
+// Older servers know only localhost and reject the field.
+export const passkeySite = () => (location.protocol === 'https:' ? { origin: location.origin } : {})
 
 type Descriptor = { type: 'public-key'; id: string }
 export type CreationOptions = {

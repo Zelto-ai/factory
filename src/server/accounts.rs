@@ -134,17 +134,19 @@ impl Accounts {
             .map_err(|_| limited())
     }
     fn status(&self, token: &str) -> Result<Json<Value>, ApiError> {
-        let (initialized, passkeys) = match &self.auth {
+        let (initialized, passkeys, origin) = match &self.auth {
             Some(auth) => (
                 auth.initialized().map_err(bad)?,
                 auth.has_passkeys().map_err(bad)?,
+                auth.passkey_address().map_err(bad)?,
             ),
-            None => (true, false),
+            None => (true, false, None),
         };
         Ok(Json(json!({
             "initialized": initialized,
             "local": self.auth.is_none(),
             "passkeys": passkeys,
+            "passkeyOrigin": origin,
             "user": self.lookup(token)?,
         })))
     }
@@ -172,6 +174,7 @@ pub(super) struct Credentials {
     #[serde(default)]
     code: String,
     credential: Option<Assertion>,
+    origin: Option<String>,
 }
 
 pub(super) async fn authenticate(
@@ -190,7 +193,8 @@ pub(super) async fn authenticate(
     } else if input.action == "passkey_options" {
         // Only a challenge. The caller's session and cookie stay as they are.
         accounts.attempt()?;
-        return Ok(Json(auth.passkey_login_options().map_err(bad)?).into_response());
+        let options = auth.passkey_login_options(input.origin.as_deref());
+        return Ok(Json(options.map_err(bad)?).into_response());
     } else {
         let permit = accounts.password_attempt()?;
         tokio::task::spawn_blocking(move || {
@@ -203,6 +207,7 @@ pub(super) async fn authenticate(
                 code,
                 credential,
                 action,
+                ..
             } = &input;
             match action.as_str() {
                 "setup" => auth.setup(name, email, password),

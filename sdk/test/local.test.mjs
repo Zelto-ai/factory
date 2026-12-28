@@ -1283,14 +1283,14 @@ function totp(secret, offset = 0) {
   return String(word % 1_000_000).padStart(6, "0");
 }
 
-function authenticator(origin) {
+function authenticator(origin, rp = "localhost") {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const { x, y } = publicKey.export({ format: "jwk" });
   const id = Buffer.from("sdk-passkey");
   const hash = (data) => createHash("sha256").update(data).digest();
   const url = (data) => Buffer.from(data).toString("base64url");
   const client = (type, { challenge }) => Buffer.from(JSON.stringify({ type, challenge, origin }));
-  const data = (flags) => Buffer.concat([hash("localhost"), Buffer.from([flags, 0, 0, 0, 0])]);
+  const data = (flags) => Buffer.concat([hash(rp), Buffer.from([flags, 0, 0, 0, 0])]);
   let user;
   return {
     create({ publicKey }) {
@@ -1394,6 +1394,35 @@ test("passkeys and authenticator apps protect accounts over HTTP", async (t) => 
       params: { name: "factory_security", arguments: { request: { operation: "status" } } } }),
   });
   assert.ok((await response.json()).error);
+});
+
+test("a public address has its own passkeys", async (t) => {
+  let cwd;
+  const baseUrl = await server(t, true, (path) => { cwd = path; });
+  const bin = resolve(process.env.FACTORY_BIN ?? "../target/debug/factory");
+  const address = (...args) =>
+    JSON.parse(execFileSync(bin, ["--json", "passkey-address", ...args], { cwd, encoding: "utf8" }));
+  const origin = "https://factory.example.com";
+  const client = new Factory({ baseUrl });
+  const password = crypto.randomUUID();
+  const { user } = await client.setup({ name: "Owner", email: "owner@example.org", password });
+  assert.equal((await client.session()).passkeyOrigin, null);
+  await assert.rejects(client.passkeyOptions(password, origin));
+
+  assert.deepEqual(address(origin), { address: origin });
+  assert.equal((await client.session()).passkeyOrigin, origin);
+  const device = authenticator(origin, "factory.example.com");
+  const options = await client.passkeyOptions(password, origin);
+  assert.equal(options.publicKey.rp.id, "factory.example.com");
+  await client.addPasskey("Phone", device.create(options));
+  const phone = new Factory({ baseUrl });
+  assert.equal((await phone.loginWithPasskey(device.get(await phone.passkeyLoginOptions(origin)))).user.id, user.id);
+  await assert.rejects(phone.passkeyLoginOptions("https://other.example.com"));
+
+  const pending = device.get(await phone.passkeyLoginOptions(origin));
+  address("--remove");
+  await assert.rejects(new Factory({ baseUrl }).loginWithPasskey(pending));
+  assert.equal((await client.session()).passkeyOrigin, null);
 });
 
 test("guessing passwords through account settings is rate limited", async (t) => {

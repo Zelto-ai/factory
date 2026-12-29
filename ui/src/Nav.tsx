@@ -423,6 +423,26 @@ export function Sidebar({ hide }: { hide: () => void }) {
             <span>{f.name}</span>
           </button>
         ))}
+        {canvas && !viewer && (
+          <>
+            <button className="nav-item" onClick={() => open({ kind: 'template' })}>
+              <Layers />
+              <span>Save as template</span>
+            </button>
+            {workspace.templates
+              ?.filter((t) => t.source.id === factory.id)
+              .map((t) => (
+                <button
+                  className="nav-item"
+                  key={t.id}
+                  onClick={() => open({ kind: 'template', update: t.id })}
+                >
+                  <Workflow />
+                  <span>Update template · {t.name}</span>
+                </button>
+              ))}
+          </>
+        )}
         <div className="group-title">
           <h2>Workspace boards</h2>
           {!viewer && (

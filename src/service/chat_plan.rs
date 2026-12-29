@@ -138,6 +138,8 @@ enum Change {
         id: String,
     },
     #[serde(untagged)]
+    TemplateEdit(design::templates::Edit),
+    #[serde(untagged)]
     AgentEdit(design::agents::AgentEdit),
     #[serde(untagged)]
     CanvasEdit(design::canvas::CanvasEdit),
@@ -414,6 +416,7 @@ impl Change {
                 }
                 Ok(changes.join(" · "))
             }
+            Self::TemplateEdit(edit) => design::templates::apply(ws, edit),
             Self::AgentEdit(edit) => design::agents::apply(ws, edit),
             Self::CanvasEdit(edit) => design::canvas::apply(ws, edit),
             Self::MergeFactories { target, sources } => merge::merge(ws, &target, &sources),
@@ -798,7 +801,10 @@ fn compile(
         if !reviewed
             && matches!(
                 change,
-                Change::AgentEdit(_) | Change::CanvasEdit(_) | Change::WorkspaceSettings { .. }
+                Change::TemplateEdit(_)
+                    | Change::AgentEdit(_)
+                    | Change::CanvasEdit(_)
+                    | Change::WorkspaceSettings { .. }
             )
         {
             return Err("Review these edits before applying.".into());

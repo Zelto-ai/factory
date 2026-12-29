@@ -2807,3 +2807,81 @@ test('a legacy document PR opens from both the task card and report text', async
     await tab.close()
   }
 })
+
+test('factory templates preview a separate workflow and publish source changes', async ({ studio: p }) => {
+  await button(p, 'Save as template').click()
+  await inspector(p).getByRole('textbox', { name: 'Name', exact: true }).fill('Triage')
+  await button(p, 'Preview changes').click()
+  await button(p, 'Save template').click()
+  await button(p, 'New factory').click()
+  const picker = p.getByRole('combobox', { name: 'Template', exact: true })
+  await picker.click()
+  await expect(p.getByRole('option', { name: 'Triage' })).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(picker).toHaveText(/Blank factory/)
+  await picker.click()
+  await p.keyboard.press('End')
+  await p.keyboard.press('Enter')
+  await expect(picker).toHaveText(/Triage/)
+  await inspector(p).getByRole('textbox', { name: 'Name', exact: true }).fill('West')
+  await button(p, 'Preview changes').click()
+  await expect(inspector(p)).toContainText('disabled agents')
+  await button(p, 'Create factory').click()
+  await expect(p.getByTestId('rf__node-agent:west-writer')).toBeVisible()
+  await button(p, 'Customer support').click()
+  await button(p, 'Update template · Triage').click()
+  await button(p, 'Preview changes').click()
+  await expect(inspector(p)).toContainText('1 linked factories')
+  await button(p, 'Publish update').click()
+  await expect(inspector(p)).toHaveCount(0)
+})
+
+test('project maintenance template starts with a paused Sentry repair queue', async ({ studio: p }) => {
+  await button(p, 'New factory').click()
+  await p.getByRole('combobox', { name: 'Template', exact: true }).click()
+  await p.getByRole('option', { name: 'Project maintenance' }).click()
+  await inspector(p).getByRole('textbox', { name: 'Name', exact: true }).fill('West')
+  await p.getByLabel('Repository', { exact: true }).fill('org/west')
+  await p.getByLabel('Sentry projects', { exact: true }).fill('org/west, org/front')
+  await button(p, 'Preview changes').click()
+  await expect(inspector(p)).toContainText('3 disabled agents')
+  await button(p, 'Create factory').click()
+  await expect(p.getByTestId('rf__node-agent:west-sentry-fix')).toBeVisible()
+  await expect(p.getByTestId('rf__node-board:west-pending')).toBeVisible()
+})
+
+test('maintenance binds the selected T3 project and model in preview', async ({ studio: p }) => {
+  await p.route('**/api/v1/command', async (route) => {
+    if (route.request().postDataJSON().action !== 't3') return route.fallback()
+    await route.fulfill({
+      json: {
+        connected: true,
+        environments: [{
+          id:'local',name:'Mac',projects:[{id:'web',name:'Web',path:'/test/web'}],
+          providers:[{id:'codex',name:'Codex',models:[{id:'test',name:'Test model'}]}],
+        }],
+      },
+    })
+  })
+  await button(p, 'New factory').click()
+  await p.getByRole('combobox', { name:'Template' }).click()
+  await p.getByRole('option', { name:'Project maintenance' }).click()
+  await p.getByRole('textbox',{name:'Name',exact:true}).fill('Web')
+  await p.getByLabel('Repository',{exact:true}).fill('org/web')
+  await p.getByLabel('Sentry projects',{exact:true}).fill('org/web')
+  const picker=p.getByRole('combobox',{name:'T3 project'})
+  await picker.click()
+  await expect(p.getByRole('option',{name:'Web · Mac'})).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(picker).toContainText('Configure later')
+  await picker.click()
+  await p.keyboard.press('End')
+  await p.keyboard.press('Enter')
+  await expect(picker).toContainText('Web · Mac')
+  await button(p,/Choose model/).click()
+  await p.getByRole('dialog').getByText(/Test model/).first().click()
+  await button(p,'Preview changes').click()
+  await inspector(p).getByText('Full proposed definitions').click()
+  await expect(inspector(p).locator('pre')).toContainText('"repo": "web"')
+  await expect(inspector(p).locator('pre')).toContainText('"environment": "local"')
+})

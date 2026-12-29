@@ -1,16 +1,17 @@
 //! One definition compiler for the visual builder, Chat and programmatic edits.
 pub(crate) mod agents;
 pub(crate) mod canvas;
+pub(crate) mod templates;
 use super::{Service, Workspace, chat_plan};
 use crate::auth::User;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 pub(super) fn guides() -> String {
-    format!("{}\n{}", agents::GUIDE, canvas::GUIDE)
+    format!("{}\n{}\n{}", agents::GUIDE, canvas::GUIDE, templates::GUIDE)
 }
 pub(super) fn context(ws: &Workspace) -> Value {
-    json!({"agents":agents::context(ws),"canvas":canvas::context(ws)})
+    json!({"templates":templates::context(ws),"agents":agents::context(ws),"canvas":canvas::context(ws)})
 }
 impl Service {
     pub(super) fn design(

@@ -295,3 +295,11 @@ test("auto-settle leaves newer work and human replies alone", async () => {
   },params,checkpoint),true);
   assert.deepEqual(actions,[["t3_thread_organize",{environmentId:"office",threadId:"original",action:"settle"}]]);
 });
+
+test("maintenance titles include only the short issue key and local date", async () => {
+  const { launchTitle } = await import("./discover.mjs");
+  const base = {maintenance:true,agent:"web-sentry-fix",input:"SENTRY WEB-12 12345\nPrivate data",attempt:2,created:1798592400};
+  assert.equal(launchTitle(base),"Sentry · WEB-12 · Corrección de error · 29 dic 2026 · Intento 2");
+  assert.equal(launchTitle({...base,input:"private"}),"Sentry · Corrección de error · 29 dic 2026 · Intento 2");
+  assert.equal(launchTitle({...base,agent:"web-deps",attempt:1}),"Dependencias · Seguridad y actualizaciones · 29 dic 2026");
+});

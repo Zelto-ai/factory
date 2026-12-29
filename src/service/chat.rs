@@ -46,6 +46,7 @@ impl Permission {
                     op["op"] != "command"
                         && op["op"] != "workspace_settings"
                         && op["op"] != "merge_factories"
+                        && op["op"] != "update_factory_template"
                         && op["op"] != "remove_agent"
                         && !(op["op"] == "add_metric" && op["agent"].is_string())
                 })

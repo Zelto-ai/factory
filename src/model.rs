@@ -46,6 +46,28 @@ pub struct Workspace {
     pub boards: Vec<Board>,
     #[serde(default)]
     pub factories: Vec<Factory>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<FactoryTemplate>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FactoryTemplate {
+    pub id: String,
+    pub name: String,
+    pub source: Factory,
+    pub boards: Vec<Board>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct Binding {
+    pub template: String,
+    pub maintenance: bool,
+    pub repository: String,
+    pub sentry: String,
+    pub time: String,
+    pub timezone: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default, JsonSchema)]
@@ -86,6 +108,8 @@ pub struct Factory {
     pub agents: Vec<Agent>,
     #[serde(default)]
     pub layout: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<Binding>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -442,6 +466,26 @@ impl Workspace {
     }
     pub fn validate(&self) -> Result<(), String> {
         logo::validate(&self.logo)?;
+        let mut templates = HashSet::new();
+        for t in &self.templates {
+            register(&mut templates, "template", &t.id, &t.name)?;
+            let mut source = t.source.clone();
+            source.binding = None;
+            Workspace {
+                boards: t.boards.clone(),
+                factories: vec![source],
+                ..Default::default()
+            }
+            .validate()
+            .map_err(|e| format!("Template '{}': {e}", t.id))?;
+        }
+        for f in &self.factories {
+            if let Some(b) = &f.binding
+                && !templates.contains(b.template.as_str())
+            {
+                return Err(format!("Unknown template '{}' on '{}'.", b.template, f.id));
+            }
+        }
         let mut boards = HashSet::new();
         let mut factories = HashSet::new();
         let mut agents = HashSet::new();

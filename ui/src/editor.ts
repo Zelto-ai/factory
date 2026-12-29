@@ -7,6 +7,7 @@ export type Tool = 'select' | 'pan' | 'agent' | 'board' | 'note' | 'text' | 'pen
 export type TriggerOwner = { kind: 'board' | 'agent'; id: string }
 export type RemoteClient = 'T3 Code' | 'Grok Bot'
 export type Panel =
+  | { kind: 'template'; update?: string }
   | { kind: 'create'; item: 'workspace' | 'factory' | 'board' | 'agent'; at?: Point; name?: string }
   | { kind: 'rename'; item: 'factory' | 'workspace' | 'board'; id: string }
   | { kind: 'annotation'; id?: string; type?: 'note' | 'text'; at?: Point }

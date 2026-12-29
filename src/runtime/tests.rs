@@ -1394,3 +1394,74 @@ fn legacy_replacements_match_only_the_original_failure_version_once() {
         }
     }
 }
+
+#[test]
+fn maintenance_pairs_cards_deduplicates_and_closes_only_the_verified_issue() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("factory.yaml");
+    std::fs::write(&file, include_bytes!("../../factory.yaml")).unwrap();
+    let service = crate::service::Service::open(&file).unwrap();
+    let action = serde_json::json!({"action":"design","workspace":"studio","edits":[
+        {"op":"create_from_template","id":"web","name":"Web","template":"maintenance","repository":"org/web","sentry":"org/project"}]});
+    let preview = service
+        .execute(serde_json::from_value(action).unwrap())
+        .unwrap();
+    let mut ws: Workspace = serde_json::from_value(preview["preview"].clone()).unwrap();
+    for agent in &mut ws.factories.last_mut().unwrap().agents {
+        agent.enabled = true;
+        agent.provider = "mock".into();
+    }
+    let cfg = Config {
+        version: 1,
+        workspaces: vec![ws.clone()],
+    };
+    let db = home.path().join("queue.sqlite3");
+    let rt = Runtime::open(&db).unwrap();
+    let scan = |runtime: &Runtime| {
+        runtime.run(&ws, "web-sentry", "Detect", None).unwrap();
+        let mut detector = runtime.boards.claim(&cfg).unwrap().unwrap();
+        assert_eq!(detector.agent, "web-sentry");
+        detector
+            .finish(
+                serde_json::json!({"summary":"Two issues","tasks":[
+                  {"board":"web-issues","text":"SENTRY WEB-A 11\nLogin"},
+                  {"board":"web-issues","text":"SENTRY WEB-B 22\nPost"},
+                  {"board":"web-issues","text":"SENTRY WEB-A 11\nDuplicate"}
+                ]})
+                .to_string(),
+            )
+            .unwrap();
+        runtime.boards.settle(detector.clone()).unwrap();
+        assert!(runtime.boards.settle(detector).is_err());
+    };
+    scan(&rt);
+    let mut a = rt.boards.claim(&cfg).unwrap().unwrap();
+    assert_eq!(a.agent, "web-sentry-fix");
+    assert!(rt.boards.claim(&cfg).unwrap().is_none());
+    scan(&rt);
+    let cards = |runtime: &Runtime| {
+        runtime
+            .tasks()
+            .unwrap()
+            .into_iter()
+            .filter(|t| t.status == Status::Review)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cards(&rt).len(), 2);
+    let key = super::maintenance::issue(&a.input).unwrap().to_owned();
+    a.finish(format!("Verified\nSENTRY_RESUELTO {key}"))
+        .unwrap();
+    assert!(a.resolved());
+    rt.boards.settle(a).unwrap();
+    drop(rt);
+    let rt = Runtime::open(&db).unwrap();
+    assert_eq!(cards(&rt).len(), 1);
+    let mut next = rt.boards.claim(&cfg).unwrap().unwrap();
+    next.finish(format!("SENTRY_RESUELTO {key}")).unwrap();
+    assert!(!next.resolved());
+    rt.boards.settle(next).unwrap();
+    assert_eq!(cards(&rt).len(), 1);
+    assert!(rt.boards.claim(&cfg).unwrap().is_none());
+    scan(&rt);
+    assert_eq!(cards(&rt).len(), 2);
+}

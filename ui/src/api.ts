@@ -12,12 +12,21 @@ export interface Workspace extends Named {
   logo?: string
   boards: Board[]
   factories: Factory[]
+  templates?: (Named & { source: Factory; boards: Board[] })[]
 }
 export interface Board extends Named {
   review?: boolean
   triggers?: Trigger[]
 }
 export interface Factory extends Named {
+  binding?: {
+    template: string
+    maintenance: boolean
+    repository: string
+    sentry: string
+    time: string
+    timezone: string
+  }
   agents: Agent[]
   layout: Layout | null
 }
@@ -54,6 +63,7 @@ export interface Artifact {
   title?: string
 }
 export interface Task {
+  maintenance?: boolean
   acknowledged?: boolean
   replaces?: string
   metric_links?: Record<string, { operation: 'record' | 'increment'; guidance: string }>
@@ -224,7 +234,7 @@ type Command =
     }
   | { action: 'schema' }
   | { action: 'validate'; config: Config }
-  | { action: 'design'; workspace: string; edits: Record<string, unknown>[] }
+  | { action: 'design'; workspace: string; revision?: string; edits: Record<string, unknown>[] }
   | { action: 'save'; base: Config; config: Config }
   | { action: 'preview'; cron: string; timezone: string }
   | { action: 'pause' | 'resume' | 'doctor'; workspace: string }

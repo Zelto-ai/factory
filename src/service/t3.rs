@@ -400,7 +400,7 @@ pub async fn execute(
     } else {
         connection_key(project, &task.workspace, agent)
     };
-    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":resume,"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"reasoningEffort":agent.reasoning_effort,"environment":environment,"instructions":instructions,"routing":task.routing_prompt(),"input":input,"review":review_context(previous.unwrap_or(task)),"revision":previous.map(|source|json!({"previousOutput":source.result_context(),"feedback":task.feedback})),"created":task.created});
+    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":resume,"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"reasoningEffort":agent.reasoning_effort,"environment":environment,"instructions":instructions,"routing":task.routing_prompt(),"input":input,"review":review_context(previous.unwrap_or(task)),"revision":previous.map(|source|json!({"previousOutput":source.result_context(),"feedback":task.feedback})),"created":task.created,"maintenance":task.maintenance});
     let value = invoke_worker(payload).await?;
     let answer = value["answer"].as_str().ok_or("T3 returned no answer.")?;
     crate::engine::check_text(answer)?;

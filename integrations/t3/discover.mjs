@@ -162,6 +162,28 @@ async function reply(call, target, runId) {
   return answer;
 }
 
+export function launchTitle(params) {
+  const { agent, task, attempt, created, maintenance, input } = params;
+  const fallback = `Factory ${agent} · ${task} · ${attempt}`;
+  if (!maintenance) return fallback;
+  const issue = /^SENTRY ([A-Z0-9]+(?:-[A-Z0-9]+)+) [1-9]\d*(?:\r?\n|$)/.exec(input);
+  let name;
+  if (agent.endsWith("-sentry-fix")) {
+    name = issue && issue[1].length <= 64
+      ? `Sentry · ${issue[1]} · Corrección de error` : "Sentry · Corrección de error";
+  } else if (agent.endsWith("-sentry")) name = "Sentry · Revisión de errores";
+  else if (agent.endsWith("-deps")) name = "Dependencias · Seguridad y actualizaciones";
+  else return fallback;
+  const date = new Date(created * 1000);
+  if (Number.isFinite(date.getTime())) {
+    const parts = new Intl.DateTimeFormat("es-UY", {
+      timeZone: "America/Montevideo", day: "numeric", month: "short", year: "numeric",
+    }).formatToParts(date);
+    name += " · " + parts.filter(p => p.type !== "literal").map(p => p.value.replace(/\.$/, "")).join(" ");
+  }
+  return name + (attempt > 1 ? " · Intento " + attempt : "");
+}
+
 export function taskMessage({ instructions = "", input = "", review }) {
   const token = "{{input}}";
   const parts = instructions.split(token);
@@ -264,7 +286,7 @@ export async function run(call, catalog, params, checkpoint) {
         clientRequestId,
         environmentId,
         projectId,
-        title: `Factory ${agent} · ${task} · ${attempt}`,
+        title: launchTitle(params),
         runtimeMode,
         modelSelection: {
           instanceId: provider.id,

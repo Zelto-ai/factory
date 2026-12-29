@@ -14,6 +14,9 @@ export type DesignEdit =
   | { op: "rename"; kind: "factory" | "board" | "agent"; id: string; name: string }
   | { op: "add_schedule"; id: string; cron: string; agent?: string; board?: string; task?: string; timezone?: string }
   | { op: "add_webhook"; id: string; agent?: string; board?: string }
+  | { op: "save_factory_template"; factory: string; id: string; name: string }
+  | { op: "create_from_template"; template: string; id: string; name: string; environment?: string; model?: string; project?: string; repository?: string; sentry?: string; time?: string; timezone?: string }
+  | { op: "update_factory_template"; template: string }
   | { op: "clone_agent"; id: string; newId: string; name: string; x?: number; y?: number }
   | { op: "set_agent_avatar"; id: string; color?: string; icon?: string; reset?: boolean }
   | { op: "configure_agent"; id: string; agentRouting?: boolean; autoSettle?: boolean; enabled?: boolean; environment?: string; instructions?: string; model?: string; name?: string; outputs?: Array<string>; provider?: string; reasoningEffort?: string; repo?: string; runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access"; watches?: Array<string> }

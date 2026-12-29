@@ -1,0 +1,31 @@
+.factory-template .template-note {
+  padding: 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.factory-template .template-note p {
+  margin: 5px 0 0;
+}
+.template-review h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.template-review summary {
+  cursor: pointer;
+  font-weight: 550;
+  padding: 6px 0;
+}
+.template-review details details {
+  padding-left: 12px;
+}
+.template-review p,
+.template-review pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.template-review pre {
+  font-size: 11px;
+  max-height: 340px;
+  overflow: auto;
+}

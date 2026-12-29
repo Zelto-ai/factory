@@ -136,6 +136,7 @@ export interface CanvasImage {
 }
 
 export interface FactoryInput {
+  binding?: { template: string; maintenance: boolean; repository: string; sentry: string; time: string; timezone: string };
   id: string;
   name: string;
   agents?: AgentInput[];
@@ -164,6 +165,7 @@ export interface WorkspaceInput {
   logo?: WorkspaceLogo;
   boards?: Board[];
   factories?: FactoryInput[];
+  templates?: Array<{id: string; name: string; source: FactoryDefinition; boards: Board[]}>;
 }
 
 export interface WorkspaceUpdate {
@@ -212,6 +214,7 @@ export interface RoutedReport extends AgentReport {
   tasks: { board: string; text: string; artifacts?: ArtifactInput[] }[];
 }
 export interface Task {
+  maintenance?: boolean;
   /** Failed task removed from active work, retained in history. */
   acknowledged?: boolean;
   /** Failed task this new submission replaced in the same workspace. */

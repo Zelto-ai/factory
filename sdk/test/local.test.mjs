@@ -1463,3 +1463,59 @@ test("guessing passwords through account settings is rate limited", async (t) =>
   assert.ok(limited > 0 && limited <= 30);
   assert.equal((await client.security()).passkeys.length, 0);
 });
+
+test("factory templates preserve local overrides through a reviewed SDK and HTTP update", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  const apply = async edits => {
+    const preview = await ws.design(edits);
+    assert.equal(preview.applied, false);
+    await ws.design(edits, preview.revision);
+    await assert.rejects(ws.design(edits, preview.revision));
+    return (await client.state()).config.workspaces[0];
+  };
+  await apply([
+    {op:"add_factory",id:"press",name:"Press"},
+    {op:"add_board",id:"posts",name:"Posts"},
+    {op:"add_agent",factory:"press",id:"writer",name:"Writer",instructions:"Draft for {{factory}} at {{repository}}",outputs:["posts"]},
+    {op:"save_factory_template",factory:"press",id:"daily",name:"Daily"},
+    ...["west","east"].map(id=>({op:"create_from_template",template:"daily",id,name:id,repository:"org/"+id}))
+  ]);
+  const saved=await apply([
+    {op:"configure_agent",id:"west-writer",instructions:"Local"},
+    {op:"configure_agent",id:"writer",instructions:"New for {{repository}}"},
+    {op:"update_factory_template",template:"daily"}
+  ]);
+  const [source,west,east]=saved.factories;
+  assert.equal(source.agents[0].instructions,"New for {{repository}}");
+  assert.equal(west.agents[0].instructions,"Local");
+  assert.equal(east.agents[0].instructions,"New for org/east");
+  assert.equal(east.agents[0].enabled,false);
+  assert.deepEqual(east.agents[0].outputs,["east-posts"]);
+  assert.equal(saved.templates[0].source.id,"press");
+  const create = id=>({op:"create_from_template",template:"maintenance",id,name:id,repository:"org/"+id,sentry:"org/"+id,time:id==="one"?"20:30":"09:05",environment:"env",project:id,model:'["codex","example"]'});
+  const provisioned=await apply([create("one"),create("two")]);
+  const two=provisioned.factories.at(-1);
+  assert.equal(two.agents[0].triggers[0].cron,"5 9 * * *");
+  assert.equal(two.agents[0].triggers[0].enabled,false);
+  assert.match(two.agents[0].instructions,/org\/two/);
+  assert.doesNotMatch(two.agents[0].instructions,/org\/one/);
+  assert.equal(two.agents[0].repo,"two");
+  assert.equal(two.agents[1].autoSettle,false);
+  assert.deepEqual(two.agents[1].watches,["two-issues"]);
+  const one = provisioned.factories.find(f => f.id === "one");
+  const propagated = await apply([
+    {op:"configure_agent",id:"one-sentry",instructions:one.agents[0].instructions+"\nCheck again."},
+    {op:"update_factory_template",template:"maintenance"}
+  ]);
+  const revised = propagated.factories.find(f => f.id === "two");
+  assert.match(revised.agents[0].instructions,/Check again/);
+  assert.match(revised.agents[0].instructions,/two-issues/);
+  assert.doesNotMatch(revised.agents[0].instructions,/one-issues|org\/one/);
+  assert.equal(revised.agents[0].triggers[0].cron,"5 9 * * *");
+  assert.equal(revised.agents[0].repo,"two");
+  assert.equal(revised.agents[0].model,'["codex","example"]');
+  await assert.rejects(ws.design([{...create("bad"),time:"25:01"}]));
+  await assert.rejects(ws.design([{...create("bad"),sentry:"https://example.org"}]));
+  await assert.rejects(ws.design([{...create("bad"),model:undefined}]));
+});

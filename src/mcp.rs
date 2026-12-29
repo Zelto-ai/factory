@@ -106,7 +106,7 @@ fn description(name: &str) -> &'static str {
             "Authorize a local model for new work. Requires the current agent fingerprint and explicit owner confirmation of permissions including automated triggers."
         }
         "design" => {
-            "Build or edit a workspace. Send workspace alone for operation schemas. Preview a routine with create_trigger (kind schedule, agent or board, cron, timezone and task). New schedules start paused. Pass edits to preview agent settings (configure_agent with reasoningEffort, default to reset), clones, triggers, layout, comments, metrics, channels or merges. After user approval repeat the same edits with revision to apply."
+            "Build or edit a workspace. Send workspace alone for operation schemas. Preview a routine with create_trigger (kind schedule, agent or board, cron, timezone and task). New schedules start paused. Use save_factory_template, create_from_template (including maintenance) and update_factory_template for reusable factories. Pass edits to preview agent settings (configure_agent with reasoningEffort, default to reset), clones, triggers, layout, comments, metrics, channels or merges. After user approval repeat the same edits with revision to apply."
         }
         "remove_agent" => {
             "Remove an agent and its triggers from a specific factory. Set detach_boards to true only when asked to also detach linked channels that no remaining agent in this factory uses. Workspace channels, messages and task history are preserved."

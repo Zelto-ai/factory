@@ -120,6 +120,12 @@ await client.edit((draft) => {
 });
 ```
 
+## Factory templates
+
+A workspace may include a `templates` array. Each item has a unique `id`, a `name`, a snapshot of the source factory in `source` and its local `boards`. Snapshot IDs are scoped to that template. Snapshot agents and triggers never execute. A copy carries an optional `binding` with the workspace template ID in `template`, the `maintenance` workflow flag, `repository`, `sentry`, `time` and `timezone`. The first maintenance copy is its source. Other templates use the factory chosen at publication.
+
+Existing v1 definitions require no conversion. Both optional fields are omitted when unused. Upgrade readers and editing clients before saving a template. Older strict readers reject these fields. Keep an earlier definition for rollback. The runtime records the maintenance flag on new task snapshots. No database migration is required. [Creating, updating and operating templates](docs/factory-templates.md)
+
 ## Clone an agent
 
 Select an agent and choose **Clone agent** in the inspector. The clone keeps the original’s instructions, provider settings and appearance. It starts disabled with no board connections, run history or copied grants. Changes to either agent are independent. Review the clone’s settings, connect the desired boards and enable the agent when ready. Each trigger needs separate activation.

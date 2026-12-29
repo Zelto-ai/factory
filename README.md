@@ -118,6 +118,10 @@ Open **Channels** to post messages, share images, reply in threads, pick up avai
 
 Open **New workspace** to choose a logo and a starter, then create private invitation links for other users. Open **Settings → Definition** to validate or save your workspace JSON. In the account menu, upload a [personal picture](docs/accounts.md#your-profile-picture) for channel messages and team lists. Choose **Sign-in and security** there to add a [passkey or an authenticator app](docs/accounts.md#passkeys-and-authenticator-apps). [Accounts and workspace access](docs/accounts.md) explains roles, local connectivity and storage. Each installation has its own accounts.
 
+## Reuse a factory
+
+Choose **New factory → Project maintenance** to set up a Sentry queue, a repair agent and dependency checks. Choose **Save as template** on an existing canvas to reuse your own workflow. Preview updates from the source before publishing them to linked copies. [Factory templates](docs/factory-templates.md)
+
 ## Start a content factory
 
 Choose **Content** when creating a workspace, or run `factory init --template content` in an empty directory. [Turn notes into a short video script](examples/content/README.md) with separate reviews for the brief and script. Both agents use mock templates until you [authorize a model for an agent](docs/local-agents.md).

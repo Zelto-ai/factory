@@ -1,3 +1,4 @@
+import { TemplateEditor, TemplateSelect } from './FactoryTemplates'
 import { FormField } from './FormField'
 import { MetricEditor } from './CanvasMetrics'
 import { useReloadDraft } from './drafts'
@@ -118,6 +119,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
   }[panel.item] as Named[]
   const initial = panel.kind === 'rename' ? list.find((item) => item.id === panel.id)?.name || '' : ''
   const [name, setName] = useState(panel.kind === 'create' ? (panel.name ?? '') : initial)
+  const [template, setTemplate] = useState('')
   const [newId, setNewId] = useState<string>()
   const scope = [factory.id, panel.kind, panel.item, panel.kind === 'rename' ? panel.id : null]
   useReloadDraft([...scope, 'name'], name, setName, initial)
@@ -220,6 +222,10 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
     }
   }
 
+  const creatingFactory = panel.kind === 'create' && panel.item === 'factory'
+  const selector = creatingFactory && <TemplateSelect value={template} change={setTemplate} />
+  if (creatingFactory && template)
+    return <TemplateEditor key={template} template={template} initial={name} selector={selector} />
   const creatingAgent = panel.kind === 'create' && panel.item === 'agent'
   const form = (
     <form
@@ -229,6 +235,7 @@ function NamePanel({ panel }: { panel: Extract<Panel, { kind: 'create' | 'rename
       }}
     >
       <section>
+        {selector}
         <FormField label="Name">
           {(field) => (
             <input {...field} autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
@@ -799,6 +806,8 @@ export function Panels({ panel }: { panel: Panel }) {
   const viewer = useViewer(workspace.id)
   if (viewer && (panel.kind === 'run' || panel.kind === 'rename' || panel.kind === 'create')) return null
   switch (panel.kind) {
+    case 'template':
+      return viewer ? null : <TemplateEditor update={panel.update} />
     case 'create':
     case 'rename':
       return <NamePanel panel={panel} />

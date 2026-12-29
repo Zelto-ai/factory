@@ -21,7 +21,7 @@ fn storage(error: rusqlite::Error) -> String {
     format!("Board storage: {error}")
 }
 
-fn read(row: &Row<'_>) -> rusqlite::Result<Task> {
+pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Task> {
     let mut task: Task = serde_json::from_str(row.get_ref(0)?.as_str()?)
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e)))?;
     // Older tasks have no persisted references. Derive them without rewriting history.
@@ -38,7 +38,7 @@ fn encode(task: &Task) -> rusqlite::Result<String> {
     serde_json::to_string(task).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
 }
 
-fn insert(db: &Connection, mut task: Task, key: Option<&str>) -> rusqlite::Result<Task> {
+pub(super) fn insert(db: &Connection, mut task: Task, key: Option<&str>) -> rusqlite::Result<Task> {
     task.id = db.query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?;
     db.execute(
         "INSERT INTO factory_tasks(data,request_key) VALUES (?1,?2)",
@@ -379,9 +379,7 @@ impl BoardProvider for SqliteBoard {
             } else if !settle_row(db, &task)? {
                 return Ok(false);
             }
-            for successor in task.successors() {
-                insert(db, successor, None)?;
-            }
+            task.handoff(db)?;
             Ok(true)
         })?;
         if !committed {
@@ -391,7 +389,7 @@ impl BoardProvider for SqliteBoard {
     }
 }
 
-fn settle_row(db: &Connection, task: &Task) -> rusqlite::Result<bool> {
+pub(super) fn settle_row(db: &Connection, task: &Task) -> rusqlite::Result<bool> {
     let count = db.execute(
         "UPDATE factory_tasks SET data=?1, lease_until=NULL
          WHERE workspace=?2 AND id=?3 AND version+1=json_extract(?1, '$.version')

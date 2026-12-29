@@ -82,6 +82,7 @@ enum Command {
         remove: bool,
     },
     /// Preview workspace edits, apply with --revision, or list the JSON schema with no edits
+    /// Use save_factory_template, create_from_template or update_factory_template for reusable factories.
     Design {
         /// JSON object or ordered array. Use - to read stdin. Set reasoningEffort with configure_agent (default clears it)
         edits: Option<String>,

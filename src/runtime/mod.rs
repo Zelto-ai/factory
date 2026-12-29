@@ -2,6 +2,7 @@
 //! claim, never a database lock, while it waits for an external process.
 pub(crate) mod artifacts;
 pub use artifacts::Artifact;
+mod maintenance;
 mod measurements;
 mod routing;
 pub use measurements::MetricLink;
@@ -57,6 +58,8 @@ pub struct Task {
     pub assignee: String,
     pub agent: String,
     pub factory: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maintenance: bool,
     pub parent: String,
     /// Explicitly submitted revision, separate from automatic board handoffs.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -202,6 +205,12 @@ impl Task {
         self.agent = agent.id.clone();
         self.factory = factory.into();
         self.snapshot = Some(agent.clone());
+        self.maintenance = ws
+            .factories
+            .iter()
+            .find(|f| f.id == factory)
+            .and_then(|f| f.binding.as_ref())
+            .is_some_and(|b| b.maintenance);
         self.metric_links = ws
             .factories
             .iter()
@@ -281,6 +290,7 @@ impl Task {
         } else {
             (self.output, self.artifacts) = artifacts::broadcast(output)?;
         }
+        self.validate_issues()?;
         self.measurements = measurements;
         self.transition(status, self.output.clone());
         Ok(())
@@ -653,7 +663,11 @@ impl Runtime {
         if committed.status == Status::Completed
             && let Some(agent) = &committed.snapshot
             && agent.provider == "t3-connect"
-            && agent.auto_settle
+            && (if committed.repair() {
+                committed.resolved()
+            } else {
+                agent.auto_settle
+            })
             && let Some(project) = &self.project
             && !matches!(
                 tokio::time::timeout(

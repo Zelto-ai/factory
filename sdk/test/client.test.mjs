@@ -754,10 +754,13 @@ test("T3 agent settings store catalog IDs without switching the agent on", () =>
   });
 });
 
-test("T3 selection includes an explicit approval mode", () => {
-  assert.equal(t3Selection({
+test("T3 selection includes explicit approval mode and reasoning effort", () => {
+  const selected = t3Selection({
     environment: "mac", project: "docs", provider: "claude", model: "opus", runtimeMode: "auto-accept-edits",
-  }).runtimeMode, "auto-accept-edits");
+    reasoningEffort: "high",
+  });
+  assert.equal(selected.runtimeMode, "auto-accept-edits");
+  assert.equal(selected.reasoningEffort, "high");
 });
 
 function agentCloneFixture() {

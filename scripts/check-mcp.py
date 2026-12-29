@@ -227,11 +227,23 @@ def check(exe, cwd, env, read_only):
             assert not next(t for t in tools if t["name"] == "factory_design")["annotations"]["readOnlyHint"]
             assert "clone_agent" in json.dumps(call("design", workspace="studio")["schema"])
             edits = [{"op":"clone_agent","id":"writer","newId":"writer-two","name":"Second writer"},
-                     {"op":"set_agent_avatar","id":"writer-two","icon":"pip"}]
+                     {"op":"set_agent_avatar","id":"writer-two","icon":"pip"},
+                     {"op":"configure_agent","id":"writer-two","provider":"factory-codex",
+                      "model":"gpt-6.2-sol","reasoningEffort":"high"}]
             args = [exe, "-w", "studio", "design", json.dumps(edits), "--json"]
             draft = json.loads(subprocess.check_output(args, cwd=cwd, env=env))
             assert draft["revision"] == call("design",workspace="studio",edits=edits)["revision"]
             assert call("design",workspace="studio",edits=edits,revision=draft["revision"])["applied"]
+            def clone_effort():
+                agents = call("state")["config"]["workspaces"][0]["factories"][0]["agents"]
+                return next(a for a in agents if a["id"] == "writer-two").get("reasoningEffort")
+
+            assert clone_effort() == "high"
+            reset = [{"op":"configure_agent","id":"writer-two","reasoningEffort":"default"}]
+            draft = call("design", workspace="studio", edits=reset)
+            args = [exe, "-w", "studio", "design", json.dumps(reset), "--revision", draft["revision"], "--json"]
+            assert json.loads(subprocess.check_output(args, cwd=cwd, env=env))["applied"]
+            assert clone_effort() is None
             assert call("remove_agent",workspace="studio",factory="support",agent="writer-two")["removed"]=="writer-two"
             widgets = [{"op":"add_metric","factory":"support","id":metric,"label":metric,"widgetId":key}
                        for metric, key in zip(["pages","posts","leads","clicks"], "abcd")]

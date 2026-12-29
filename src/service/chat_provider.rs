@@ -6,7 +6,7 @@ mod openrouter;
 pub(crate) mod pi;
 use agents::{AGENTS, agent_cli};
 
-use crate::engine::LIMIT;
+use crate::{engine::LIMIT, model::LOCAL_EFFORTS as EFFORTS};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -41,9 +41,8 @@ const FAILED: &str =
     "Chat provider failed. Check the selected model and the CLI on the Factory host.";
 const TOO_LONG: &str = "Chat provider output exceeded its limit.";
 
-const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 const INVALID_MODEL: &str = "Choose a listed Codex model.";
-const INVALID_EFFORT: &str =
+pub(super) const INVALID_EFFORT: &str =
     "Choose a reasoning effort supported by this model or use its default.";
 
 #[derive(serde::Serialize)]
@@ -640,6 +639,20 @@ pub(super) fn probe_agent(id: &str) -> Result<Value, String> {
     })
 }
 
+pub(super) fn codex_efforts() -> Value {
+    blocking(|rt, cwd| {
+        let catalog = rt.block_on(Host::current().models(cwd, &AtomicBool::new(false)));
+        Ok(Value::Object(
+            catalog
+                .into_iter()
+                .filter(|m| !m.efforts.is_empty())
+                .map(|m| (m.id, json!(m.efforts)))
+                .collect(),
+        ))
+    })
+    .unwrap_or(Value::Null)
+}
+
 pub fn providers(connected: &[&str]) -> Result<Value, String> {
     blocking(|rt, cwd| rt.block_on(Host::current().discover(cwd, connected)))
 }
@@ -681,6 +694,7 @@ pub(super) fn validate_selection(
 pub fn answer(
     provider: &str,
     model: &str,
+    effort: Option<&str>,
     prompt: &str,
     cancel: &AtomicBool,
 ) -> Result<String, String> {
@@ -688,7 +702,7 @@ pub fn answer(
     if provider == "claude" {
         return Err("Claude Code is available only in owner chat.".into());
     }
-    answer_with_effort(provider, model, None, prompt, cancel)
+    answer_with_effort(provider, model, effort, prompt, cancel)
 }
 
 pub(super) fn answer_with_effort(

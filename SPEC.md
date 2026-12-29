@@ -12,6 +12,7 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 | provider | Defaults to mock in portable definitions. Use unconfigured with enabled set to false to defer provider setup. Other names select configured workers. |
 | instructions | Up to 64 KiB. Mock mode replaces every `{{input}}` or appends the input. |
 | model, repo, environment | Optional execution metadata for the selected provider |
+| reasoningEffort | Optional [reasoning level](#agent-reasoning-effort) for an explicit Codex or T3 model. Omit to use the provider default. |
 | autoSettle | Defaults to true. T3 Connect settles successful agent threads after Factory commits the result. Set false to keep them open. No migration required. |
 | runtimeMode | Optional T3 Code execution mode. Defaults to `approval-required`. The other choices are `auto-accept-edits`, `auto` and `full-access`, subject to [host authorization](integrations/t3/README.md#agent-permissions). Existing definitions and task snapshots need no migration. |
 | agentRouting | Optional boolean. When true, the agent chooses the destinations and text for each task. Defaults to false for broadcast. |
@@ -22,6 +23,22 @@ Use 1–96 lowercase ASCII letters, digits, underscores or hyphens per ID. Works
 A schedule has an ID, `kind: schedule`, a five-field `cron`, IANA `timezone` (UTC by default) and optional `task`. A `webhook` or `slack` trigger references a secret by environment variable name beginning with `FACTORY_HOOK_`. Slack also requires a channel ID. Each trigger can be disabled independently with `enabled: false`.
 
 Automatic cycles, duplicate wires, missing boards and unknown fields are errors. Each reviewed channel accepts an edited approval or a rejection. Multiple output boards create independent tasks. A board without a watcher holds work until a consumer is available.
+
+## Agent reasoning effort
+
+Open the agent’s **Settings** tab. Select a model under **Codex · ChatGPT** or **T3 Code**, choose **Reasoning effort** and save. For an existing T3 connection, use **Refresh choices** to load model capabilities. Only supported levels appear. **Default** leaves the choice to the model. Switching provider or model in Settings clears the override. Local Codex requires a new host authorization after a change. The Chat composer has its own independent setting.
+
+Set `reasoningEffort: high` in the agent definition or omit the field for the default. Existing definitions and task snapshots need no migration. For `factory-codex`, select a specific model and check its `catalog[].efforts` in Chat providers. For `t3-connect`, check the selected environment and provider’s `models[].efforts` in T3 status. Offline validation checks the provider and level. The host checks model support before authorization or launch. A stale selection fails instead of silently falling back.
+
+For an existing compatible agent, preview the edit with the CLI and repeat it with the returned revision.
+
+```sh
+edit='{"op":"configure_agent","id":"writer","reasoningEffort":"high"}'
+factory design -w studio "$edit" --json
+factory design -w studio "$edit" --revision REVISION --json
+```
+
+Use the same edit in the `edits` array for MCP `factory_design`, HTTP `POST /api/v1/command` with action `design`, or SDK `workspace.design(edits)`. Apply with the preview revision. In `configure_agent`, use `"reasoningEffort":"default"` to clear the override. In Factory Chat, ask “Set Writer’s reasoning effort to high” and review the proposed change.
 
 ## Pi agents
 

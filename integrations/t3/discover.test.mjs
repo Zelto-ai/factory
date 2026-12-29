@@ -236,6 +236,29 @@ test("T3 limits runtime modes to the selected provider's advertised list", async
   }
 });
 
+test("T3 passes only the reasoning option advertised by the selected model", async () => {
+  const catalog = await discover(async (name, args) => {
+    const data = await tools(name, args);
+    if (name === "orchestrator_capabilities")
+      data.providers[0].models[0].options = [
+        { id: "serviceTier", values: ["priority"] },
+        { id: "effort", values: ["low", "xhigh", "low", false, "private value"], default: "low" },
+      ];
+    return data;
+  });
+  assert.deepEqual(catalog.environments[0].providers[0].models[0], {
+    id: "gpt-6.3-astra", name: "GPT-6.3-Astra", effortOption: "effort",
+    efforts: ["low", "xhigh"], defaultEffort: "low",
+  });
+  await assert.rejects(run(() => assert.fail("Unexpected launch"), catalog,
+    { ...params, reasoningEffort: "high" }), /reasoning effort/);
+  await assert.rejects(run(async (name, args) => {
+    assert.equal(name, "t3_thread_launch");
+    assert.deepEqual(args.modelSelection.options, { effort: "xhigh" });
+    throw Error("stop after launch");
+  }, catalog, { ...params, reasoningEffort: "xhigh" }), /stop after launch/);
+});
+
 test("T3 templates expand once and preserve literal input without inferring approval", () => {
   const input = "Board review approved {{input}} $&";
   assert.equal(

@@ -61,6 +61,8 @@ Open **Connect your agent → Grok Bot** as the owner. Choose the permissions an
 
 **Run Factory agents through T3.** In T3 Code, open **Settings → Sharing & access → Use in another app (MCP)** and copy the MCP URL. In Factory, open **Settings → T3 Code** in the intended workspace. Paste the URL and approve access in T3. Choose a T3 environment, project, provider and model in agent settings or the Chat picker. [Connection guide and permissions](integrations/t3/README.md)
 
+To set [reasoning effort](SPEC.md#agent-reasoning-effort) per agent, choose a specific Codex or T3 Code model under **Settings**. Models that advertise levels show **Reasoning effort** below **Model**. Choose **Default** to let the provider decide.
+
 Existing manual agents load disabled and keep their connections. Select a provider, enable the agent and save. Human approvals stay on channels.
 
 ## Edit a workspace from any client

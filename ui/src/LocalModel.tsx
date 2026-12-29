@@ -1,3 +1,4 @@
+import { ReasoningEffort } from './ReasoningEffort'
 import { Select } from './Select'
 import { useEffect, useState } from 'react'
 import { request, type Agent } from './api'
@@ -45,6 +46,8 @@ export function LocalModel({
   const connection = isConnection(providerId) ? providerId : undefined
   const orca = agent.provider === 'factory-orca'
   const field = orca ? 'Orca agent' : 'Model'
+  const model = host?.catalog?.find((entry) => entry.id === agent.model)
+  const supported = !agent.reasoningEffort || model?.efforts.includes(agent.reasoningEffort)
   const active = permission?.triggers.filter((t) => t.enabled) ?? []
   useEffect(() => {
     let current = true
@@ -138,7 +141,7 @@ export function LocalModel({
               <Select
                 label={field}
                 value={agent.model}
-                onChange={(model) => update({ model })}
+                onChange={(model) => update({ model, reasoningEffort: undefined })}
                 placeholder={agent.model || (orca ? 'Select an agent' : 'Select a model')}
                 options={(host?.models ?? []).map((value) => ({
                   value,
@@ -146,6 +149,12 @@ export function LocalModel({
                 }))}
               />
             </label>
+          )}
+          {agent.model === 'default' && host?.catalog?.some((entry) => entry.efforts.length) && (
+            <small>Choose a specific model to set reasoning effort.</small>
+          )}
+          {host !== undefined && (
+            <ReasoningEffort model={model} value={agent.reasoningEffort} update={update} />
           )}
           {host?.available && !host.models.includes(agent.model) && agent.model && (
             <small>This selection is unavailable. Choose a listed {field.toLowerCase()}.</small>
@@ -227,7 +236,7 @@ export function LocalModel({
               <button
                 className="primary"
                 type="button"
-                disabled={pending || !host?.available || !host.models.includes(agent.model)}
+                disabled={pending || !host?.available || !host.models.includes(agent.model) || !supported}
                 onClick={authorize}
               >
                 Authorize {name} for new tasks

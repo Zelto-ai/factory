@@ -195,7 +195,7 @@ async function connect() {
         expires: now() + Number(expires_in),
         since: now(),
       };
-      const catalog = await discover(await rpcClient(record));
+      const catalog = await discover(await rpcClient(record), "", params.efforts);
       replaceConnection(pending, { ...record, ...catalog });
       res.end("Factory is connected. Return to workspace settings.");
     } catch {
@@ -277,7 +277,7 @@ try {
       throw Error("T3 connection changed. Authorize this agent again.");
     const call = await rpcClient(record);
     if (params.operation === "refresh") {
-      const catalog = await discover(call);
+      const catalog = await discover(call, "", params.efforts);
       replaceConnection((current) => current?.token === record.token, { ...record, ...catalog });
       emit({ connected: true, url: record.url, ...catalog });
     } else if (params.operation === "run" || params.operation === "settle") {

@@ -17,7 +17,9 @@ Clones are independent in the same factory. They inherit settings and appearance
 Set either or both fields, or reset:true for mint Gable. Icons: gable, shift, ridge, pip, forge, bud, scout, tuck.
 For "make all agent icons different", return one set_agent_avatar per agent on the requested canvas, even when protected. Use design.agents.agents for current faces. Pick a different built-in face for each agent, changing their old faces where possible. Omit color to preserve it. Never substitute emojis. Above eight agents, explain the limit and offer distinct face and color combinations.
 {"op":"configure_agent","id":"writer","enabled":false,"autoSettle":true}
-Patch only requested fields: name, instructions, watches, outputs, agentRouting, provider, model, repo, environment, runtimeMode, autoSettle, enabled. Each supplied board list replaces that list. Use configure_agent for existing protected agent settings. Only use known workspace provider IDs, never commands. Changing provider clears old model and T3 identifiers. Use the exact catalog values for t3-connect (model is a JSON string containing [providerId,modelId], repo is project ID). Never invent credentials, repository, model, environment or provider IDs. Ask if missing. Only change permissions if explicitly requested. T3 runtimeMode is approval-required, auto-accept-edits, auto or full-access.
+Patch only requested fields: name, instructions, watches, outputs, agentRouting, provider, model, reasoningEffort, repo, environment, runtimeMode, autoSettle, enabled. Each supplied board list replaces that list. Use configure_agent for existing protected agent settings. Only use known workspace provider IDs, never commands. Changing provider clears old model and T3 identifiers. Use the exact catalog values for t3-connect (model is a JSON string containing [providerId,modelId], repo is project ID). Never invent credentials, repository, model, environment or provider IDs. Ask if missing. Only change permissions if explicitly requested. T3 runtimeMode is approval-required, auto-accept-edits, auto or full-access.
+{"op":"configure_agent","id":"writer","reasoningEffort":"high"}
+Set reasoningEffort only for an explicit factory-codex model (use codexEfforts by model ID when available) or t3-connect model (use t3Catalog efforts). Use "default" to remove the override. Changing model or provider resets effort unless supplied. This changes the agent, never the chat session. Remind the owner to reauthorize local Codex after saving.
 {"op":"create_trigger","agent":"writer","id":"weekdays","kind":"schedule","cron":"0 9 * * 1-5","timezone":"America/Los_Angeles","task":"Prepare a draft."}
 {"op":"create_trigger","board":"inbox","id":"incoming","kind":"webhook"}
 {"op":"update_trigger","id":"weekdays","enabled":true,"cron":"0 8 * * 1-5"}
@@ -55,6 +57,8 @@ pub(crate) enum AgentEdit {
         instructions: Option<String>,
         provider: Option<String>,
         model: Option<String>,
+        /// A supported model reasoning level. Use "default" to clear the override.
+        reasoning_effort: Option<String>,
         repo: Option<String>,
         environment: Option<String>,
         runtime_mode: Option<RuntimeMode>,
@@ -119,7 +123,7 @@ pub(crate) fn context(ws: &Workspace) -> Value {
                 return json!({"agents":identities,"truncated":true});
             }
             let (icon, color) = appearance(&f.layout["agentAvatars"][&a.id]);
-            identities.push(json!({"id":a.id,"icon":icon,"color":color,"runtimeMode":a.runtime_mode,"autoSettle":a.auto_settle}));
+            identities.push(json!({"id":a.id,"icon":icon,"color":color,"reasoningEffort":a.reasoning_effort,"runtimeMode":a.runtime_mode,"autoSettle":a.auto_settle}));
         }
     }
     json!({"agents":identities,"truncated":false})
@@ -324,6 +328,7 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
             instructions,
             provider,
             model,
+            reasoning_effort,
             repo,
             environment,
             runtime_mode,
@@ -373,6 +378,15 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
             if let Some(v) = environment {
                 a.environment = v;
             }
+            if before["model"] != a.model
+                || before["provider"] != a.provider
+                || (a.provider == "t3-connect" && before["environment"] != a.environment)
+            {
+                a.reasoning_effort = None;
+            }
+            if let Some(level) = reasoning_effort {
+                a.reasoning_effort = (level != "default").then_some(level);
+            }
             if let Some(v) = runtime_mode {
                 a.runtime_mode = v;
             }
@@ -400,6 +414,7 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
                 "instructions",
                 "provider",
                 "model",
+                "reasoningEffort",
                 "repo",
                 "environment",
                 "runtimeMode",
@@ -426,8 +441,18 @@ fn mutate(ws: &mut Workspace, edit: AgentEdit) -> Result<String, String> {
             if fields.contains(&"provider") {
                 summary.push_str(&format!(" · provider {}", a.provider));
             }
-            if a.provider == "factory-pi" && fields.contains(&"model") {
+            if matches!(
+                a.provider.as_str(),
+                "factory-codex" | "factory-pi" | "t3-connect"
+            ) && fields.contains(&"model")
+            {
                 summary.push_str(&format!(" · model {}", a.model));
+            }
+            if fields.contains(&"reasoningEffort") {
+                summary.push_str(&format!(
+                    " · reasoning {}",
+                    a.reasoning_effort.as_deref().unwrap_or("default")
+                ));
             }
             if fields.contains(&"runtimeMode") {
                 summary.push_str(&format!(" · permissions {}", json!(a.runtime_mode)));
@@ -641,11 +666,48 @@ mod tests {
     }
 
     #[test]
+    fn reasoning_requires_support_and_resets_on_model_change() {
+        let mut ws = sample();
+        let set = json!({"op":"configure_agent","id":"writer","reasoningEffort":"high"});
+        assert!(run(&mut ws, set.clone()).is_err());
+        for model in ["", "default"] {
+            let mut edit = set.clone();
+            edit["provider"] = json!("factory-codex");
+            edit["model"] = json!(model);
+            assert!(run(&mut ws, edit).is_err());
+        }
+        let change = |model: &str| json!({"op":"configure_agent","id":"writer","provider":"factory-codex","model":model});
+        run(&mut ws, change("gpt-a")).unwrap();
+        assert!(run(&mut ws, set).unwrap().contains("reasoning high"));
+        assert!(
+            run(
+                &mut ws,
+                json!({"op":"configure_agent","id":"writer","reasoningEffort":"unlisted"})
+            )
+            .is_err()
+        );
+        assert_eq!(
+            ws.agent("writer").unwrap().reasoning_effort.as_deref(),
+            Some("high")
+        );
+        assert!(
+            run(&mut ws, change("gpt-b"))
+                .unwrap()
+                .contains("reasoning default")
+        );
+        assert!(
+            json!(ws.agent("writer").unwrap())
+                .get("reasoningEffort")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn reviewed_configuration_also_works_for_live_agents() {
         let mut ws = sample();
         ws.factories[0].agents[0].provider = "configured-worker".into();
         let raw=json!({"answer":"Review provider change.","changes":[
-            {"op":"configure_agent","id":"writer","provider":"t3-connect","model":"[\"codex\",\"default\"]","repo":"project","environment":"mac","runtimeMode":"auto-accept-edits","autoSettle":false,"enabled":false,"agentRouting":true,"name":"Writer","instructions":"Summarize {{input}}","watches":[],"outputs":["specs"]},
+            {"op":"configure_agent","id":"writer","provider":"t3-connect","model":"[\"codex\",\"default\"]","repo":"project","environment":"mac","runtimeMode":"auto-accept-edits","reasoningEffort":"high","autoSettle":false,"enabled":false,"agentRouting":true,"name":"Writer","instructions":"Summarize {{input}}","watches":[],"outputs":["specs"]},
             {"op":"clone_agent","id":"writer","newId":"writer-2","name":"Writer 2"},
             {"op":"set_agent_avatar","id":"writer-2","icon":"bud"},
             {"op":"update_trigger","id":"morning","enabled":true}
@@ -662,6 +724,10 @@ mod tests {
         assert_eq!(a.repo, "project");
         assert_eq!(a.model, "[\"codex\",\"default\"]");
         assert_eq!(next.agent("writer-2").unwrap().provider, "t3-connect");
+        assert_eq!(
+            next.agent("writer-2").unwrap().reasoning_effort.as_deref(),
+            Some("high")
+        );
         assert_eq!(ws.agent("writer").unwrap().provider, "configured-worker");
         assert_eq!(context(&next)["agents"][1]["icon"], "bud");
         run(
@@ -672,6 +738,7 @@ mod tests {
         let a = next.agent("writer").unwrap();
         assert!(a.model.is_empty() && a.repo.is_empty() && a.environment.is_empty());
         assert_eq!(a.runtime_mode, RuntimeMode::ApprovalRequired);
+        assert_eq!(a.reasoning_effort, None);
     }
 
     #[test]

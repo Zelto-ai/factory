@@ -257,14 +257,18 @@ pub fn context(ws: &Workspace) -> Value {
     }
     'agents: for f in &ws.factories {
         for a in &f.agents {
-            let provider = if local(a) || a.provider == "factory-pi" {
+            let provider = if local(a)
+                || matches!(
+                    a.provider.as_str(),
+                    "factory-pi" | "factory-codex" | "t3-connect"
+                ) {
                 a.provider.as_str()
             } else {
                 "live"
             };
             if !push(
                 "agents",
-                json!({"id":a.id,"name":short(&a.name),"factory":f.id,"provider":provider,"model":(provider=="factory-pi").then_some(&a.model),
+                json!({"id":a.id,"name":short(&a.name),"factory":f.id,"provider":provider,"model":matches!(provider,"factory-pi" | "factory-codex" | "t3-connect").then(|| super::chat_context::excerpt(&a.model,256)), "reasoningEffort":a.reasoning_effort,
                 "watches":a.watches,"outputs":a.outputs,"agentRouting":a.agent_routing,"enabled":a.enabled,"protected":locked(a,&protected)}),
             ) {
                 break 'agents;

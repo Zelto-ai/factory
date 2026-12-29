@@ -64,6 +64,7 @@ test(
         assert.deepEqual(args.modelSelection, {
           instanceId: "codex",
           model: "model",
+          ...(!chatting ? { options: { reasoningEffort: "high" } } : {}),
         });
         assert.match(args.message, chatting ? /New podcast/ : /Article/);
         modes.push(args.runtimeMode);
@@ -115,7 +116,7 @@ test(
             supportedRuntimeModes: ["approval-required", "auto"],
             displayName: "Codex",
             canRunChildTask: true,
-            models: [{ id: "model", label: "Test model" }],
+            models: [{ id: "model", label: "Test model", options: [{ id: "reasoningEffort", values: ["low", "high", "unknown"] }] }],
           },
         ],
       }),
@@ -355,6 +356,7 @@ test(
     );
     const findEnv = (data, account) =>
       data.environments.find((e) => e.projects[0].name === titles[account]);
+    assert.deepEqual(findEnv(all, "team").providers[0].models[0].efforts, ["low", "high"]);
     const team = findEnv(all, "team").id;
     const laptop = findEnv(all, "laptop").id;
     assert.equal(new Set(["studio", team, laptop]).size, 3);
@@ -391,6 +393,7 @@ test(
               name: "Writer",
               provider: "t3-connect",
               repo: "project",
+              reasoningEffort: "high",
               environment: "studio",
               model: '["codex","model"]',
               outputs: ["output"],
@@ -446,11 +449,13 @@ test(
         }
       }
       if (restart) {
+        workspace.factories[0].agents[0].reasoningEffort = "low";
         workspace.factories[0].agents[0].runtimeMode = "auto";
         saveAgent(environment);
       }
       await cli("work", "-w", "content", "--limit", "1");
       if (restart) {
+        workspace.factories[0].agents[0].reasoningEffort = "high";
         delete workspace.factories[0].agents[0].runtimeMode;
         saveAgent(environment);
       }

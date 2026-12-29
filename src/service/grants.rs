@@ -268,7 +268,7 @@ impl Store {
             let reason = valid
                 .err()
                 .unwrap_or_else(|| if granted { String::new() } else { STALE.into() });
-            entries.push(json!({"agent":a.id,"provider":a.provider,"model":a.model,"runtimeMode":a.runtime_mode,
+            entries.push(json!({"agent":a.id,"provider":a.provider,"model":a.model,"reasoningEffort":a.reasoning_effort,"runtimeMode":a.runtime_mode,
                 "granted":granted,"reason":reason,"fingerprint":fingerprint,"triggers":triggers}));
         }
         Ok(json!({"agents":entries}))
@@ -495,6 +495,18 @@ impl Service {
             .is_some_and(|models| models.iter().any(|m| m == &worker.model))
         {
             return Err("Select a model available on this host.".into());
+        }
+        if let Some(level) = &worker.reasoning_effort
+            && !provider["catalog"].as_array().is_some_and(|models| {
+                models.iter().any(|m| {
+                    m["id"] == worker.model
+                        && m["efforts"]
+                            .as_array()
+                            .is_some_and(|levels| levels.iter().any(|v| v == level))
+                })
+            })
+        {
+            return Err(super::chat_provider::INVALID_EFFORT.into());
         }
         store.grant(ws, agent, fingerprint, confirm)?;
         store.list(ws)

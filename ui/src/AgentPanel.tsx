@@ -240,6 +240,7 @@ export function AgentPanel({ agent, trigger }: { agent: Agent; trigger?: string 
                 const reset = provider === 't3-connect' || t3.active
                 update({
                   provider,
+                  reasoningEffort: undefined,
                   ...(reset ? { environment: '', repo: '', runtimeMode: undefined } : {}),
                   ...(reset || local || isLocal(provider)
                     ? {

@@ -193,7 +193,13 @@ pub fn configured(path: &Path, workspace: &str, agent: &Agent) -> bool {
             && rows(&e["projects"]).iter().any(|p| p["id"] == agent.repo)
             && rows(&e["providers"]).iter().any(|p| {
                 p["id"] == provider
-                    && rows(&p["models"]).iter().any(|m| m["id"] == model)
+                    && rows(&p["models"]).iter().any(|m| {
+                        m["id"] == model
+                            && agent
+                                .reasoning_effort
+                                .as_ref()
+                                .is_none_or(|level| rows(&m["efforts"]).iter().any(|v| v == level))
+                    })
                     && p.get("supportedRuntimeModes")
                         .is_none_or(|modes| rows(modes).contains(&json!(agent.runtime_mode)))
             })
@@ -296,7 +302,7 @@ fn invoke(
     name: &str,
 ) -> Result<Value, String> {
     let mut child = command().spawn().map_err(|_| NODE)?;
-    let payload = json!({"file":path,"operation":operation,"url":url,"workspace":workspace,"connection":name});
+    let payload = json!({"file":path,"operation":operation,"url":url,"workspace":workspace,"connection":name,"efforts":crate::model::T3_EFFORTS});
     child
         .stdin
         .take()
@@ -372,16 +378,20 @@ pub async fn execute(
     let cfg = crate::model::Config::load(project)?;
     let ws = cfg.workspace(&task.workspace)?;
     let mut saved = ws.agent(&task.agent)?.clone();
-    // Changing the mode for future tasks must not strand an already launched
-    // supervised thread. Recovery can only wait and read the recorded run.
-    if task.reconnecting_to_t3() && agent.runtime_mode.supervised() {
-        saved.runtime_mode = agent.runtime_mode;
+    // Recovery only reads the recorded run. A level change cannot affect that launch.
+    let resume = task.reconnecting_to_t3();
+    if resume {
+        saved.reasoning_effort.clone_from(&agent.reasoning_effort);
+        if agent.runtime_mode.supervised() {
+            saved.runtime_mode = agent.runtime_mode;
+        }
     }
     saved.auto_settle = agent.auto_settle;
-    if !saved.enabled
-        || json!(saved) != json!(agent)
-        || !configured(project, &task.workspace, agent)
-    {
+    let unchanged = json!(saved) == json!(agent);
+    if resume {
+        saved.reasoning_effort = None;
+    }
+    if !saved.enabled || !unchanged || !configured(project, &task.workspace, &saved) {
         return Err("Check the saved T3 agent and workspace connection. Submit a new task.".into());
     }
     let (target, environment) = resolve(&file(project, &task.workspace)?, &agent.environment)?;
@@ -390,7 +400,7 @@ pub async fn execute(
     } else {
         connection_key(project, &task.workspace, agent)
     };
-    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":task.reconnecting_to_t3(),"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"environment":environment,"instructions":instructions,"routing":task.routing_prompt(),"input":input,"review":review_context(previous.unwrap_or(task)),"revision":previous.map(|source|json!({"previousOutput":source.result_context(),"feedback":task.feedback})),"created":task.created});
+    let payload = json!({"operation":"run","receipt":receipt(project, task)?,"resume":resume,"runtimeMode":agent.runtime_mode,"connectionKey":connection_key,"file":target,"workspace":task.workspace,"task":task.id,"attempt":task.attempt,"agent":task.agent,"repo":agent.repo,"model":agent.model,"reasoningEffort":agent.reasoning_effort,"environment":environment,"instructions":instructions,"routing":task.routing_prompt(),"input":input,"review":review_context(previous.unwrap_or(task)),"revision":previous.map(|source|json!({"previousOutput":source.result_context(),"feedback":task.feedback})),"created":task.created});
     let value = invoke_worker(payload).await?;
     let answer = value["answer"].as_str().ok_or("T3 returned no answer.")?;
     crate::engine::check_text(answer)?;
@@ -436,16 +446,17 @@ fn rows(value: &Value) -> &[Value] {
 // Expose selector IDs and labels only, never relay URLs, authorization state or project paths.
 pub(super) fn chat_catalog(project: &Path, workspace: &str, text: &str) -> Value {
     let lower = text.to_lowercase();
-    if ![
-        "t3",
-        "provider",
-        "model",
-        "repository",
-        "environment",
-        "repo ",
-    ]
-    .iter()
-    .any(|word| lower.contains(word))
+    if !super::chat_context::asks_about_reasoning(text)
+        && ![
+            "t3",
+            "provider",
+            "model",
+            "repository",
+            "environment",
+            "repo ",
+        ]
+        .iter()
+        .any(|word| lower.contains(word))
     {
         return Value::Null;
     }
@@ -474,7 +485,13 @@ pub(super) fn chat_catalog(project: &Path, workspace: &str, text: &str) -> Value
                         rows(&p["models"])
                             .iter()
                             .take(30)
-                            .map(label)
+                            .map(|m| {
+                                let mut model = label(m);
+                                if let Some(levels) = m.get("efforts") {
+                                    model["efforts"] = levels.clone();
+                                }
+                                model
+                            })
                             .collect::<Vec<_>>()
                     );
                     row

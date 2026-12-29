@@ -25,6 +25,7 @@ export type T3RuntimeMode = 'approval-required' | 'auto-accept-edits' | 'auto' |
 export interface Agent extends Named {
   autoSettle?: boolean
   runtimeMode?: T3RuntimeMode
+  reasoningEffort?: string
   instructions: string
   provider: string
   model: string

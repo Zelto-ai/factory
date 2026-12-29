@@ -9,6 +9,21 @@ use std::{
     path::Path,
 };
 
+pub(crate) const T3_EFFORTS: &[&str] = &[
+    "auto",
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "persistent",
+    "ultrathink",
+];
+pub(crate) const LOCAL_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default, JsonSchema)]
@@ -106,6 +121,13 @@ pub struct Agent {
     pub provider: String,
     #[serde(default)]
     pub model: String,
+    /// Reasoning level advertised by the selected Codex or T3 model. Omit for its default.
+    #[serde(
+        rename = "reasoningEffort",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reasoning_effort: Option<String>,
     #[serde(default)]
     pub repo: String,
     #[serde(default)]
@@ -157,6 +179,36 @@ fn yes() -> bool {
     true
 }
 
+impl Agent {
+    // Portable validation stays offline. The host checks the exact model catalog
+    // before authorizing or launching a worker.
+    fn validate_reasoning(&self) -> Result<(), String> {
+        let Some(level) = self.reasoning_effort.as_deref() else {
+            return Ok(());
+        };
+        let supported = match self.provider.as_str() {
+            "factory-codex" => {
+                !self.model.trim().is_empty()
+                    && self.model != "default"
+                    && LOCAL_EFFORTS.contains(&level)
+            }
+            "t3-connect" => {
+                T3_EFFORTS.contains(&level)
+                    && serde_json::from_str::<[String; 2]>(&self.model)
+                        .is_ok_and(|ids| ids.iter().all(|id| !id.trim().is_empty()))
+            }
+            _ => false,
+        };
+        if !supported {
+            return Err(format!(
+                "Choose a supported reasoning effort and an explicit Codex or T3 model for agent '{}', or omit reasoningEffort.",
+                self.id
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Default for Agent {
     fn default() -> Self {
         Self {
@@ -165,6 +217,7 @@ impl Default for Agent {
             instructions: String::new(),
             provider: mock(),
             model: String::new(),
+            reasoning_effort: None,
             repo: String::new(),
             environment: String::new(),
             runtime_mode: RuntimeMode::default(),
@@ -411,6 +464,7 @@ impl Workspace {
                         a.id
                     ));
                 }
+                a.validate_reasoning()?;
                 if !a.runtime_mode.supervised() && a.provider != "t3-connect" {
                     return Err(format!(
                         "Only T3 Code agents can select an elevated runtimeMode ('{}').",

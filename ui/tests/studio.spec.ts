@@ -1660,7 +1660,7 @@ test('T3 choices use the current workspace, clear stale selections and never acc
               name: id,
               projects: [{ id: id + '-project', name: id + ' project', path: '/test/' + id }],
               providers: [
-                { id: 'codex', name: 'Codex', models: [{ id: 'gpt-test', name: 'Test model' }] },
+                { id: 'codex', name: 'Codex', models: [{ id: 'gpt-test', name: 'Test model', efforts: ['low', 'xhigh'] }] },
                 { id: 'claude', name: 'Claude', models: [{ id: 'opus-test', name: 'Opus' }] },
               ],
             }))
@@ -1689,11 +1689,20 @@ test('T3 choices use the current workspace, clear stale selections and never acc
   await select('Repository').selectOption('local-project')
   await select('T3 provider').selectOption('codex')
   await select('Model').selectOption('gpt-test')
+  const effort = select('Reasoning effort')
+  await effort.click()
+  await expect(p.getByRole('option', { name: 'Extra high' })).toBeVisible()
+  await effort.press('Escape')
+  await expect(effort).toHaveText('Default')
+  await effort.press('End')
+  await effort.press('Enter')
+  await expect(effort).toHaveText('Extra high')
   await expect(save).toBeEnabled()
   await select('T3 provider').selectOption('claude')
   await expect(select('Model')).toHaveValue('')
   await expect(save).toBeDisabled()
   await select('Model').selectOption('opus-test')
+  await expect(effort).toHaveCount(0)
   await select('Environment').selectOption('team')
   await expect(select('Repository')).toHaveValue('')
   await expect(select('T3 provider')).toHaveValue('')
@@ -1894,7 +1903,7 @@ test('T3 uses the saved mode without a second Factory authorization', async ({ s
                 name: 'Studio Mac',
                 projects: [{ id: 'content', name: 'Content', path: '/projects/content' }],
                 providers: [
-                  { id: 'claude', name: 'Claude', models: [{ id: 'opus', name: 'Claude Opus 5.5' }] },
+                  { id: 'claude', name: 'Claude', models: [{ id: 'opus', name: 'Claude Opus 5.5', efforts: ['low', 'high'] }] },
                 ],
               },
             ],
@@ -1912,6 +1921,9 @@ test('T3 uses the saved mode without a second Factory authorization', async ({ s
   await p.getByLabel('Repository', { exact: true }).selectOption('content')
   await p.getByLabel('T3 provider', { exact: true }).selectOption('claude')
   await p.getByLabel('Model', { exact: true }).selectOption('opus')
+  const effort = p.getByRole('combobox', { name: 'Reasoning effort' })
+  await effort.click()
+  await p.getByRole('option', { name: 'High', exact: true }).click()
   const settle = p.getByRole('switch', { name: /Auto-settle T3 threads/ })
   await expect(settle).toBeChecked()
   await settle.click()
@@ -1924,6 +1936,7 @@ test('T3 uses the saved mode without a second Factory authorization', async ({ s
   await p.reload()
   await writer.click()
   await expect(mode).toHaveText('Full access')
+  await expect(effort).toHaveText('High')
   await expect(settle).not.toBeChecked()
   await expect(button(p, 'Authorize T3 Code for new tasks')).toHaveCount(0)
   await expect(button(p, 'Run once')).toBeEnabled()

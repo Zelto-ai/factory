@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ReasoningEffort } from './ReasoningEffort'
 import { Toggle } from './controls'
 import { ModePicker } from './PermissionPicker'
 import { LockKeyhole, PenLine, ShieldCheck, ShieldOff } from 'lucide-react'
@@ -117,7 +118,11 @@ export function useT3Agent(agent: Agent, owner: boolean) {
   const mode = agent.runtimeMode ?? 'approval-required'
   const supported = provider?.supportedRuntimeModes
   const compatible = !supported?.length || supported.includes(mode)
-  const ready = !!project && !!model && compatible
+  const ready =
+    !!project &&
+    !!model &&
+    compatible &&
+    (!agent.reasoningEffort || !!model.efforts?.includes(agent.reasoningEffort))
   return {
     active,
     target: { environment, project, provider, model, providerId, modelId },
@@ -146,7 +151,13 @@ export function useT3Agent(agent: Agent, owner: boolean) {
                   options={environments}
                   selected={environment}
                   onChange={(environment) =>
-                    update({ environment, runtimeMode: undefined, repo: '', model: '' })
+                    update({
+                      environment,
+                      runtimeMode: undefined,
+                      repo: '',
+                      model: '',
+                      reasoningEffort: undefined,
+                    })
                   }
                 />
                 <ChoiceField
@@ -159,14 +170,23 @@ export function useT3Agent(agent: Agent, owner: boolean) {
                   label="T3 provider"
                   options={environment?.providers ?? []}
                   selected={provider}
-                  onChange={(id) => update({ runtimeMode: undefined, model: JSON.stringify([id, '']) })}
+                  onChange={(id) =>
+                    update({
+                      runtimeMode: undefined,
+                      model: JSON.stringify([id, '']),
+                      reasoningEffort: undefined,
+                    })
+                  }
                 />
                 <ChoiceField
                   label="Model"
                   options={provider?.models ?? []}
                   selected={model}
-                  onChange={(id) => update({ model: JSON.stringify([providerId, id]) })}
+                  onChange={(id) =>
+                    update({ model: JSON.stringify([providerId, id]), reasoningEffort: undefined })
+                  }
                 />
+                <ReasoningEffort model={model} value={agent.reasoningEffort} update={update} />
                 <div className="t3-approval">
                   Approval mode
                   <ModePicker<T3RuntimeMode>

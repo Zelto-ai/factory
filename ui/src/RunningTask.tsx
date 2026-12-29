@@ -58,6 +58,7 @@ export function RunningTask({ task, agent }: { task: Task; agent: Agent }) {
   const rows = [
     ['Started', new Date(start * 1000).toLocaleTimeString()],
     [agent.provider === 'factory-orca' ? 'Orca agent' : 'Model', model],
+    ['Reasoning effort', agent.reasoningEffort],
     ['Approval', active ? runtimeModes[agent.runtimeMode ?? 'approval-required'].label : ''],
     ['Environment', target.environment?.name || agent.environment],
     ['Repository', target.project?.name || agent.repo],

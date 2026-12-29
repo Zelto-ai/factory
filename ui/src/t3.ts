@@ -26,7 +26,7 @@ export type T3Status = {
       id: string
       name: string
       supportedRuntimeModes?: string[]
-      models: { id: string; name: string }[]
+      models: { id: string; name: string; efforts?: string[]; defaultEffort?: string }[]
     }[]
   }[]
 }

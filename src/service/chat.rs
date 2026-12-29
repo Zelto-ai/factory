@@ -597,6 +597,14 @@ impl Service {
         } else {
             Permission::default()
         };
+        let codex_efforts = if let Send { text, .. } = &request
+            && super::chat_context::asks_about_reasoning(text)
+            && ws.agents().any(|a| a.provider == "factory-codex")
+        {
+            chat_provider::codex_efforts()
+        } else {
+            Value::Null
+        };
         let pi_models = if let Send { text, provider, .. } = &request
             && (provider == "pi"
                 || text
@@ -808,7 +816,7 @@ impl Service {
                             super::chat_control::GUIDE
                         )
                     },
-                    json!({"unixTime":current,"piModels":pi_models,"operations":chat_actions::context(self,ws,text)?,"t3Catalog":super::t3::chat_catalog(&self.path,workspace,text),"design":super::design::context(ws),"configuredProviders":self.workspace_providers(&base).as_array().unwrap().iter().filter(|p|p["workspace"]==workspace && p["connected"]==true).map(|p|&p["provider"]).collect::<Vec<_>>(),"workspace":chat_plan::context(ws),"agentEvidence":super::chat_context::evidence(&self.directory.join("tasks.sqlite3"),ws,text,&history)?,"metrics":super::metrics::values(&self.path,workspace)?,"history":history,"request":text})
+                    json!({"unixTime":current,"piModels":pi_models,"codexEfforts":codex_efforts,"operations":chat_actions::context(self,ws,text)?,"t3Catalog":super::t3::chat_catalog(&self.path,workspace,text),"design":super::design::context(ws),"configuredProviders":self.workspace_providers(&base).as_array().unwrap().iter().filter(|p|p["workspace"]==workspace && p["connected"]==true).map(|p|&p["provider"]).collect::<Vec<_>>(),"workspace":chat_plan::context(ws),"agentEvidence":super::chat_context::evidence(&self.directory.join("tasks.sqlite3"),ws,text,&history)?,"metrics":super::metrics::values(&self.path,workspace)?,"history":history,"request":text})
                 );
                 let turn = id();
                 tx.execute(

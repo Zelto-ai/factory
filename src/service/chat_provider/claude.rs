@@ -297,7 +297,7 @@ esac
                 expected
             );
         }
-        assert!(answer("claude", "default", "fixture prompt", &cancel).is_err());
+        assert!(answer("claude", "default", None, "fixture prompt", &cancel).is_err());
     }
 
     #[tokio::test]

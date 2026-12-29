@@ -6,6 +6,13 @@ use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
+pub(super) fn asks_about_reasoning(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    ["reasoning", "effort", "razonamiento", "esfuerzo"]
+        .iter()
+        .any(|word| lower.contains(word))
+}
+
 fn words(s: &str) -> String {
     format!(
         " {} ",
@@ -124,7 +131,7 @@ pub(super) fn evidence(
                 "error":excerpt(r.get::<_,Option<String>>(5)?.as_deref().unwrap_or(""),600)}))
         }).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
         let row = json!({"id":a.id,"name":excerpt(&a.name,128),"enabled":a.enabled,
-            "provider":excerpt(&a.provider,128),"model":excerpt(&a.model,256),"repo":excerpt(&a.repo,256),
+            "provider":excerpt(&a.provider,128),"model":excerpt(&a.model,256),"reasoningEffort":a.reasoning_effort,"repo":excerpt(&a.repo,256),
             "environment":excerpt(&a.environment,256),"runtimeMode":a.runtime_mode,"autoSettle":a.auto_settle,
             "instructions":excerpt(&a.instructions,8000),"recentRuns":runs});
         bytes += row.to_string().len();

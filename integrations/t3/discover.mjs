@@ -36,7 +36,25 @@ async function projects(call, environmentId) {
   throw Error("T3 project pagination did not finish. Refresh the connection.");
 }
 
-async function environment(call, id, name, search) {
+// Keep only the model's reasoning control, never arbitrary provider options.
+const effortKeys = ["reasoningEffort", "effort"];
+function reasoning(model, allowed) {
+  const option = Array.isArray(model.options) && model.options.find(
+    (o) => effortKeys.includes(o?.id) && Array.isArray(o.values),
+  );
+  if (!option) return {};
+  const efforts = [...new Set(option.values.filter((v) =>
+    typeof v === "string" && /^[a-z]{1,24}$/.test(v) && v !== "default" && (!allowed || allowed.includes(v)),
+  ))];
+  if (!efforts.length) return {};
+  return {
+    effortOption: option.id,
+    efforts,
+    ...(efforts.includes(option.default) ? { defaultEffort: option.default } : {}),
+  };
+}
+
+async function environment(call, id, name, search, allowed) {
   const [repos, capabilities] = await Promise.all([
     projects(call, id),
     call("orchestrator_capabilities", {
@@ -65,17 +83,18 @@ async function environment(call, id, name, search) {
         .map((m) => ({
           id: m.id,
           name: text(m.label) ? m.label : m.id,
+          ...reasoning(m, allowed),
         })),
     }))
     .filter((p) => p.models.length);
   return { id, name: text(name) ? name : id, projects: repos, providers };
 }
 
-export async function discover(call, search = "") {
+export async function discover(call, search = "", allowed) {
   const { environmentId, label } = await call("t3_environment_read", {});
   if (!text(environmentId))
     throw Error("T3 did not identify this environment.");
-  const environments = [await environment(call, environmentId, label, search)];
+  const environments = [await environment(call, environmentId, label, search, allowed)];
   // This optional tool is absent unless linked environments are enabled.
   let links;
   try {
@@ -93,7 +112,7 @@ export async function discover(call, search = "") {
         continue;
       try {
         environments.push(
-          await environment(call, link.environmentId, link.label, search),
+          await environment(call, link.environmentId, link.label, search, allowed),
         );
       } catch {
         // A linked machine may go offline after the availability check.
@@ -200,14 +219,25 @@ export async function run(call, catalog, params, checkpoint) {
     workspace,
   } = params;
   const env = catalog.environments.find((e) => e.id === environmentId);
-  const provider = env?.providers.find((p) =>
-    p.models.some((m) => JSON.stringify([p.id, m.id]) === model),
-  );
-  if (!provider || !env.projects.some((p) => p.id === projectId)) {
+  let ids;
+  try {
+    ids = JSON.parse(model);
+  } catch {
+    // Older definitions may still have a free-form model name.
+  }
+  const [providerId, modelId] = Array.isArray(ids) && ids.length === 2 ? ids : [];
+  const provider = env?.providers.find((p) => p.id === providerId);
+  const selected = provider?.models.find((m) => m.id === modelId);
+  if (!selected || !env.projects.some((p) => p.id === projectId)) {
     throw Error(
       "Select a current T3 environment, project and model in this workspace.",
     );
   }
+  const level = params.reasoningEffort;
+  if (level != null && !params.resume &&
+      (!effortKeys.includes(selected.effortOption) ||
+       !selected.efforts?.includes(level)))
+    throw Error("Choose a reasoning effort supported by this T3 model.");
   const runtimeMode = params.runtimeMode ?? "approval-required";
   if (
     !runtimeModes.includes(runtimeMode) ||
@@ -238,7 +268,8 @@ export async function run(call, catalog, params, checkpoint) {
         runtimeMode,
         modelSelection: {
           instanceId: provider.id,
-          model: JSON.parse(model)[1],
+          model: selected.id,
+          ...(level != null ? { options: { [selected.effortOption]: level } } : {}),
         },
         message,
       });

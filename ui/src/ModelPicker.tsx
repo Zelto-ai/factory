@@ -33,12 +33,18 @@ function modelName(provider: ChatProvider, model: string) {
   const name = provider.catalog?.find((m) => m.id === model)?.name || model
   return name.replace(/^gpt-/, 'GPT-')
 }
-const effortNames: Record<string, string> = {
+export const effortNames: Record<string, string> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',
   xhigh: 'Extra high',
   max: 'Max',
+  auto: 'Auto',
+  minimal: 'Minimal',
+  none: 'None',
+  ultra: 'Ultra',
+  persistent: 'Persistent',
+  ultrathink: 'Ultrathink',
 }
 export function ProviderIcon({ id }: { id: string }) {
   const src = chatProviderIcon(id)

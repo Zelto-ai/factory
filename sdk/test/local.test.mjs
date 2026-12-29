@@ -947,6 +947,26 @@ test("linked agent reports record zero and add only the measured delta", async (
   assert.deepEqual(Object.fromEntries(metrics.map(({ id, value }) => [id, value])), { clicks: 0, pages: 6 });
 });
 
+test("SDK previews, applies and resets agent reasoning over HTTP", async (t) => {
+  const client = await server(t);
+  const ws = client.workspace("test");
+  await ws.createFactory({ id: "press", name: "Press" });
+  await ws.createAgent("press", {
+    id: "writer", name: "Writer", provider: "factory-codex", model: "gpt-6.2-sol",
+  });
+  const saved = async () => (await client.state()).config.workspaces[0].factories[0].agents[0];
+  for (const level of ["high", "default"]) {
+    const edits = [{ op: "configure_agent", id: "writer", reasoningEffort: level }];
+    const draft = await ws.design(edits);
+    const expected = level === "default" ? undefined : level;
+    assert.equal(draft.preview.factories[0].agents[0].reasoningEffort, expected);
+    assert.notEqual((await saved()).reasoningEffort, expected);
+    await ws.design(edits, draft.revision);
+    assert.equal((await saved()).reasoningEffort, expected);
+  }
+  await assert.rejects(ws.design([{ op: "configure_agent", id: "writer", reasoningEffort: "invalid" }]));
+});
+
 test("design compiles, reviews and fences complete batches over HTTP", async (t) => {
   const client = await server(t);
   const ws = client.workspace("test");
@@ -1231,6 +1251,12 @@ test("remote full control acts as the owner across workspaces and preserves revi
   assert.equal((await call("approve", decision)).input, "Reviewed");
   assert.ok((await invoke("approve", decision)).result.isError);
   assert.equal((await ws.tasks("drafts")).length, 1);
+  const settings = [{ op: "configure_agent", id: "writer", provider: "factory-codex",
+    model: "gpt-6.2-sol", reasoningEffort: "high" }];
+  const preview = await call("design", { workspace, edits: settings });
+  assert.equal(preview.preview.factories[0].agents[0].reasoningEffort, "high");
+  await call("design", { workspace, edits: settings, revision: preview.revision });
+  assert.equal((await call("state")).config.workspaces[1].factories[0].agents[0].reasoningEffort, "high");
   // An entire definition with canvas metadata can exceed the routine transport limit.
   const base = (await call("state")).config;
   const config = structuredClone(base);

@@ -39,11 +39,12 @@ const test = base.extend<{
     if(process.argv[2]==='login'){console.error('Logged in using ChatGPT');process.exit(0)}
     const prompt=process.getBuiltinModule('fs').readFileSync(0,'utf8')
     if(prompt.startsWith('You are one workflow step.')){
+      if(prompt.includes('Plan an episode about tides') && !process.argv.includes('model_reasoning_effort="high"')) process.exit(1)
       console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Episode outline for review'}}))
       console.log(JSON.stringify({type:'turn.completed'}))
       process.exit(0)
     }
-    const {request,history,agentEvidence,workspace}=JSON.parse(prompt.trim().split('\\n').at(-1))
+    const {request,history,agentEvidence,workspace,codexEfforts}=JSON.parse(prompt.trim().split('\\n').at(-1))
     if(request==='Wait')setTimeout(()=>{},30000)
     else {
       const revise=request==='Revise'&&history.some(x=>x.draft)
@@ -129,6 +130,11 @@ const test = base.extend<{
           {op:'add_agent',factory:'support',id:'editor',name:'Pi editor',instructions:'Edit {{input}}',outputs:['specs']},
           {op:'configure_agent',id:'editor',provider:'factory-pi',model:'ollama/tiny:latest',enabled:true},
         ]
+      }
+      if(request==='Poné el razonamiento de writer en alto' && prompt.includes('reasoningEffort') &&
+          codexEfforts?.['gpt-6.2-sol']?.includes('high') &&
+          workspace.agents.some(a=>a.id==='writer' && a.provider==='factory-codex' && a.model==='gpt-6.2-sol' && a.reasoningEffort==='low')){
+        reply.changes=[{op:'configure_agent',id:'writer',reasoningEffort:'high'}]
       }
       if(request==='Remove gate')reply.changes=[{op:'set_board_review',id:'specs',review:false}]
       if(request==='Mixed')reply.changes.push({op:'rename',kind:'agent',id:'writer',name:'Mixed rename'})
@@ -586,6 +592,24 @@ test('stale proposal, wrong workspace and duplicate apply cannot write', async (
   expect((await chat('studio', { operation: 'read', thread })).ok()).toBe(false)
 })
 
+test('Chat previews and applies the requested reasoning effort to the named agent', async ({
+  home: { page: p, url },
+}) => {
+  const state = async () => (await (await p.request.get(url + '/api/v1/state')).json()).config
+  const base = await state()
+  const writer = (cfg: typeof base) => cfg.workspaces[0].factories[0].agents[0]
+  const config = structuredClone(base)
+  Object.assign(writer(config), { provider: 'factory-codex', model: 'gpt-6.2-sol', reasoningEffort: 'low' })
+  expect((await p.request.post(url + '/api/v1/command', { data: { action: 'save', base, config } })).ok()).toBe(true)
+  await p.reload()
+  await send(p, 'Poné el razonamiento de writer en alto')
+  await expect(p.locator('.chat-approval li')).toContainText('reasoning high')
+  expect(writer(await state()).reasoningEffort).toBe('low')
+  await button(p, 'Approve').click()
+  await expect(p.getByText('Changes applied', { exact: true })).toBeVisible()
+  expect(writer(await state())).toEqual({ ...writer(config), reasoningEffort: 'high' })
+})
+
 test('an owner can authorize a saved agent, review its text and revoke the model', async ({
   home: { page: p, url },
 }) => {
@@ -596,6 +620,23 @@ test('an owner can authorize a saved agent, review its text and revoke the model
   await producer.click()
   await expect(p.getByRole('combobox', { name: 'Provider' })).toHaveText('Choose provider')
   await selectChoice(p, 'Provider', 'Codex · ChatGPT')
+  const effort = p.getByRole('combobox', { name: 'Reasoning effort' })
+  await expect(effort).toHaveCount(0)
+  await selectChoice(p, 'Model', 'gpt-6.2-sol')
+  await expect(effort).toHaveText('Default (Low)')
+  await effort.click()
+  await expect(p.getByRole('option')).toHaveText(['Default (Low)', 'Low', 'High'])
+  await effort.press('End')
+  await effort.press('Escape')
+  await expect(effort).toHaveText('Default (Low)')
+  await effort.press('End')
+  await effort.press('Enter')
+  await expect(effort).toHaveText('High')
+  await selectChoice(p, 'Model', 'Codex default')
+  await expect(effort).toHaveCount(0)
+  await selectChoice(p, 'Model', 'gpt-6.2-sol')
+  await expect(effort).toHaveText('Default (Low)')
+  await selectChoice(p, 'Reasoning effort', 'High')
   await p.getByRole('switch', { name: 'Agent enabled' }).click()
   await expect(button(p, 'Authorize Codex for new tasks')).toHaveCount(0)
   await button(p, 'Save agent').click()
@@ -616,9 +657,16 @@ test('an owner can authorize a saved agent, review its text and revoke the model
   await button(p, /Episodes.*Needs review/).click({ timeout: 12000 })
   await expect(p.getByLabel('Review draft')).toHaveValue('Episode outline for review', { timeout: 12000 })
   await producer.click()
+  await expect(effort).toHaveText('High')
   await button(p, 'Revoke access').click()
   await expect(button(p, 'Run once')).toBeDisabled()
   expect((await grants()).granted).toBe(false)
+  await button(p, 'Authorize Codex for new tasks').click()
+  await expect(button(p, 'Run once')).toBeEnabled()
+  await selectChoice(p, 'Reasoning effort', 'Default (Low)')
+  await button(p, 'Save agent').click()
+  await expect(button(p, 'Authorize Codex for new tasks')).toBeEnabled()
+  expect((await grants()).reasoningEffort).toBeNull()
   await button(p, 'Authorize Codex for new tasks').click()
   await expect(button(p, 'Run once')).toBeEnabled()
   const instructions = p.getByLabel('Instructions')

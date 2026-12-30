@@ -327,26 +327,76 @@ fn servers_sharing_an_executable_take_turns_then_reuse_the_install() {
     );
 }
 
-#[test]
-fn keeps_three_backups() {
+/// Update a project that already holds these backup folders. Return the new
+/// backup and the other names left.
+fn backups_after_update(folders: &[&str], files: &[&str]) -> (String, Vec<String>) {
     let f = Fixture::new();
     let backups = f.app.directory.join("backups");
-    for at in 1..=5 {
-        fs::create_dir_all(backups.join(format!("100000000000{at}-old"))).unwrap();
+    for name in folders {
+        fs::create_dir_all(backups.join(name)).unwrap();
+    }
+    for name in files {
+        fs::write(backups.join(name), "mine").unwrap();
     }
     let staged = f
         .stage(&f.manifest(&script(NEXT, "exit 0")))
         .map_err(Failure::message)
         .unwrap();
     commit(staged, Some(f.app.project())).unwrap();
-    let mut left: Vec<_> = fs::read_dir(&backups)
+    let (mut new, mut left): (Vec<_>, Vec<_>) = fs::read_dir(&backups)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
+        .partition(|name| backups.join(name).join("factory.yaml").is_file());
+    assert_eq!(new.len(), 1, "the update must keep its own backup");
     left.sort();
-    assert_eq!(left.len(), BACKUPS);
-    assert_eq!(left[..2], ["1000000000004-old", "1000000000005-old"]);
-    assert!(left[2].ends_with(VERSION));
+    (new.remove(0), left)
+}
+
+#[test]
+fn keeps_three_backups() {
+    let (new, left) = backups_after_update(
+        &[
+            "1000000000001-0.1.0",
+            "1000000000002-0.2.0",
+            "1000000000003-0.3.0",
+            "1000000000004-0.4.0-beta.1",
+            "1000000000005-0.5.0",
+        ],
+        &[],
+    );
+    assert_eq!(left, ["1000000000004-0.4.0-beta.1", "1000000000005-0.5.0"]);
+    assert!(new.ends_with(VERSION));
+}
+
+#[test]
+fn pruning_backups_leaves_other_files_alone() {
+    let folders = [
+        "1000000000001-0.1.0",
+        "1000000000002-0.2.0",
+        "1000000000003-0.3.0",
+        "1000000000004-notes",
+        "20260101-1.0.0",
+        "before-migration",
+        "manual-20260101-120000",
+    ];
+    let files = ["1000000000000-0.0.1", "a.yaml", "b.yaml", "c.yaml"];
+    let (_, left) = backups_after_update(&folders, &files);
+    let mut expected: Vec<_> = folders[1..].iter().chain(&files).copied().collect();
+    expected.sort();
+    assert_eq!(left, expected);
+}
+
+#[test]
+fn keeps_the_new_backup_when_the_clock_went_back() {
+    let (_, left) = backups_after_update(
+        &[
+            "9000000000001-0.1.0",
+            "9000000000002-0.2.0",
+            "9000000000003-0.3.0",
+        ],
+        &[],
+    );
+    assert_eq!(left, ["9000000000002-0.2.0", "9000000000003-0.3.0"]);
 }
 
 #[tokio::test]

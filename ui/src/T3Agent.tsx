@@ -5,7 +5,8 @@ import { ModePicker } from './PermissionPicker'
 import { LockKeyhole, PenLine, ShieldCheck, ShieldOff } from 'lucide-react'
 import { request, type Agent, type T3RuntimeMode } from './api'
 import { useEditor } from './editor'
-import type { T3Status } from './t3'
+import { inSentence, Select } from './Select'
+import { byName, type T3Status } from './t3'
 
 export const runtimeModes = {
   'approval-required': {
@@ -37,11 +38,13 @@ function ChoiceField({
   options,
   selected,
   onChange,
+  searchable,
 }: {
   label: string
   options: Choice[]
   selected?: Choice
   onChange: (id: string) => void
+  searchable?: boolean
 }) {
   const seen = new Set<string>()
   const duplicates = new Set<string>()
@@ -52,22 +55,17 @@ function ChoiceField({
   return (
     <label>
       {label}
-      <select
-        aria-label={label}
-        disabled={!options.length}
+      <Select
+        label={label}
+        searchable={searchable}
+        placeholder={'Choose ' + inSentence(label)}
         value={selected?.id ?? ''}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option disabled value="">
-          Choose {label.toLowerCase()}
-        </option>
-        {options.map((option) => (
-          <option key={option.id} value={option.id} title={option.path ?? option.id}>
-            {option.name}
-            {duplicates.has(option.name) && ' · ' + (option.path || option.id)}
-          </option>
-        ))}
-      </select>
+        onChange={onChange}
+        options={options.map((option) => ({
+          value: option.id,
+          label: option.name + (duplicates.has(option.name) ? ' · ' + (option.path || option.id) : ''),
+        }))}
+      />
       {selected?.path && <small>{selected.path}</small>}
     </label>
   )
@@ -162,7 +160,10 @@ export function useT3Agent(agent: Agent, owner: boolean) {
                 />
                 <ChoiceField
                   label="Repository"
-                  options={environment?.projects ?? []}
+                  searchable
+                  options={[...(environment?.projects ?? [])].sort((a, b) =>
+                    byName.compare(a.name, b.name),
+                  )}
                   selected={project}
                   onChange={(repo) => update({ repo, runtimeMode: undefined })}
                 />

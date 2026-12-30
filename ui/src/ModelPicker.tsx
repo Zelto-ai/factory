@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { chatProviderIcon } from './providers'
-import { shortT3Model } from './t3'
+import { byName, shortT3Model } from './t3'
 import type { ChatProvider } from './chat-api'
 import './model-picker.css'
 
@@ -35,7 +35,6 @@ type Props = {
   refresh: () => void
 }
 type Row = { provider: ChatProvider; model: string; key: string; name: string }
-const byName = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 const keyOf = (provider: string, model: string) => JSON.stringify([provider, model])
 function modelName(provider: ChatProvider, model: string) {
   if (provider.id === 't3-connect') {

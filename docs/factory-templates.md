@@ -6,7 +6,7 @@ A template is a published copy of one factory inside a workspace. The original c
 
 1. Select **New factory → Template → Project maintenance**.
 2. Enter a name, a repository such as `org/web`, and one or more Sentry projects such as `org/web, org/frontend`. Use the organization and project slugs. Choose a daily time and an IANA time zone. The default is 21:00 in Montevideo.
-3. Choose a connected T3 project and model, or configure the workers later. Read the proposed instructions, channels and schedule under **Preview changes**. Select **Create factory**.
+3. Choose a connected T3 environment, project and model, or configure the workers later. Read the proposed instructions, channels and schedule under **Preview changes**. Select **Create factory**.
 4. Check that the selected T3 worker has the intended repository and Sentry access. Enable the agents and their schedules when ready. Existing connections and authorization rules apply.
 
 The first maintenance factory in the workspace is the source for future updates. Its local project settings stay separate. Creating a new factory leaves existing deployments and queues alone.

@@ -17,6 +17,9 @@ type Props = {
   searchable?: boolean
 }
 
+/** Lowercases a field label for use in a sentence, except names such as T3. */
+export const inSentence = (label: string) => label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())
+
 // Ignore case, accents and separators, so "clinic software" finds "clinic-software".
 const fold = (text: string) =>
   text
@@ -162,7 +165,7 @@ export function Select({
               <input
                 ref={input}
                 role="combobox"
-                aria-label={'Search ' + label.toLowerCase()}
+                aria-label={'Search ' + inSentence(label)}
                 aria-expanded={open}
                 aria-controls={id + '-list'}
                 aria-activedescendant={open ? activeId : undefined}

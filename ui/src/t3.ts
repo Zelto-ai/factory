@@ -31,6 +31,9 @@ export type T3Status = {
   }[]
 }
 
+/** Alphabetical order for project names, ignoring case and accents. */
+export const byName = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+
 export type T3Target = {
   key: string
   project: string

@@ -1,7 +1,19 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Modal } from './Modal'
-import { Check, ChevronDown, Cpu, Gauge, LockKeyhole, RefreshCw, Search, Star, X } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  Cpu,
+  ChevronRight,
+  Gauge,
+  LockKeyhole,
+  Plus,
+  RefreshCw,
+  Search,
+  Star,
+  X,
+} from 'lucide-react'
 import { chatProviderIcon } from './providers'
 import { shortT3Model } from './t3'
 import type { ChatProvider } from './chat-api'
@@ -9,6 +21,8 @@ import './model-picker.css'
 
 type Props = {
   providers: ChatProvider[]
+  /** Connections the user sets up outside the picker, such as in workspace settings. */
+  connections?: { id: string; name: string; connect: () => void }[]
   installCli: (provider: ChatProvider) => ReactNode
   provider?: ChatProvider
   model: string
@@ -102,7 +116,14 @@ function PickerDialog({
   ...props
 }: Props & { anchor: HTMLButtonElement; onDismiss: () => void }) {
   const { provider, model, effort, locked, storageKey, choose, refresh } = props
-  const providers = [...props.providers].sort((a, b) => providerRank(a.id) - providerRank(b.id))
+  const known = [...props.providers].sort((a, b) => providerRank(a.id) - providerRank(b.id))
+  // Until something is ready, every provider stays in the rail to guide setup.
+  // The current provider also stays so a conversation can explain what it needs.
+  const ready = known.some((p) => p.available)
+  const providers = ready ? known.filter((p) => p.available || p.id === provider?.id) : known
+  const connections = props.connections ?? []
+  const additional = known.filter((p) => !providers.includes(p) && !connections.some((c) => c.id === p.id))
+  const canAdd = ready && additional.length + connections.length > 0
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const list = useId()
@@ -115,7 +136,8 @@ function PickerDialog({
   const all = providers.flatMap((p) =>
     p.models.map((m) => ({ provider: p, model: m, name: modelName(p, m), key: keyOf(p.id, m) })),
   )
-  const selected = providers.find((p) => p.id === tab)
+  const selected = known.find((p) => p.id === tab)
+  const adding = canAdd && (tab === 'add' || additional.some((p) => p.id === tab))
   const targets = selected?.targets
   const [repository, setRepository] = useState(provider?.targets?.get(model)?.key ?? '')
   const projects = new Map<string, string>()
@@ -174,7 +196,7 @@ function PickerDialog({
       const mobile = width < 560
       const size = Math.min(mobile ? width - 16 : expanded && width >= 680 ? 612 : 438, width - 16)
       // Include Favorites and every provider when the viewport has room.
-      const railHeight = 40 * (providers.length + 1) + 16
+      const railHeight = 40 * (providers.length + 1 + Number(canAdd)) + 16
       const h = Math.min(Math.max(mobile ? 444 : 388, railHeight + 90), height - 20)
       el.style.width = size + 'px'
       el.style.height = h + 'px'
@@ -194,7 +216,7 @@ function PickerDialog({
       window.removeEventListener('resize', position)
       window.visualViewport?.removeEventListener('resize', position)
     }
-  }, [anchor, expanded, providers.length])
+  }, [anchor, expanded, providers.length, canAdd])
   useLayoutEffect(() => {
     dialog.current?.querySelector('nav [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
   }, [tab, searching])
@@ -307,11 +329,26 @@ function PickerDialog({
                 <i className={blocked(p) ? 'locked' : p.available ? 'ready' : ''} />
               </button>
             ))}
+            {canAdd && (
+              <button
+                type="button"
+                title="Add connection"
+                aria-label="Add connection"
+                aria-pressed={adding}
+                onClick={() => changeTab('add')}
+              >
+                <Plus />
+              </button>
+            )}
           </nav>
         )}
         <div className="model-results">
           <div className="model-group">
-            <strong>{searching ? 'Search results' : selected?.name || 'Favorites'}</strong>
+            <strong>
+              {searching
+                ? 'Search results'
+                : selected?.name || (tab === 'add' ? 'Add connection' : 'Favorites')}
+            </strong>
             {!searching &&
               selected &&
               (blocked(selected) ? (
@@ -337,71 +374,95 @@ function PickerDialog({
               ))}
             </select>
           )}
-          <div
-            id={list}
-            role={unavailable ? 'group' : 'listbox'}
-            aria-label="Models"
-            className="model-list"
-          >
-            {unavailable ? (
-              <div className="model-empty">
-                {blocked(selected) ? (
-                  <p>
-                    Start a new chat to use {selected.name}. This conversation stays with {provider?.name}.
-                  </p>
-                ) : (
-                  <>
-                    <p>{selected.detail}</p>
-                    {props.installCli(selected)}
-                  </>
-                )}
-              </div>
-            ) : rows.length ? (
-              rows.map((row, i) => (
-                <div
-                  key={row.key}
-                  className="model-row"
-                  data-cursor={index === i}
-                  onPointerMove={(e) => {
-                    if (e.pointerType === 'mouse') point(row.key)
+          {tab === 'add' && !searching ? (
+            <div className="model-list" role="group" aria-label="Available connections">
+              {[
+                ...additional.map((p) => ({ id: p.id, name: p.name, connect: () => changeTab(p.id) })),
+                ...connections,
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="model-connection"
+                  onClick={() => {
+                    if (connections.some((c) => c.id === item.id)) onDismiss()
+                    item.connect()
                   }}
                 >
-                  <button
-                    type="button"
-                    id={list + '-' + i}
-                    title={row.provider.id === 't3-connect' ? row.name : row.model}
-                    role="option"
-                    aria-selected={current === row.key}
-                    disabled={!row.provider.available}
-                    onClick={() => pick(row)}
-                  >
-                    {(searching || tab === 'stars') && <ProviderIcon id={row.provider.id} />}
-                    <span>
-                      {!searching && currentProject && targets?.has(row.model)
-                        ? targets.get(row.model)!.model + ' · ' + targets.get(row.model)!.provider
-                        : row.name}
-                    </span>
-                    {!row.provider.available ? (
-                      <small>Unavailable</small>
-                    ) : (
-                      row.key === current && <Check />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="model-star"
-                    aria-pressed={stars.includes(row.key)}
-                    aria-label={'Favorite ' + row.name}
-                    onClick={() => toggle(row.key)}
-                  >
-                    <Star />
-                  </button>
+                  <ProviderIcon id={item.id} />
+                  <span>{item.name}</span>
+                  <ChevronRight />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div
+              id={list}
+              role={unavailable ? 'group' : 'listbox'}
+              aria-label="Models"
+              className="model-list"
+            >
+              {unavailable ? (
+                <div className="model-empty">
+                  {blocked(selected) ? (
+                    <p>
+                      Start a new chat to use {selected.name}. This conversation stays with {provider?.name}
+                      .
+                    </p>
+                  ) : (
+                    <>
+                      <p>{selected.detail}</p>
+                      {props.installCli(selected)}
+                    </>
+                  )}
                 </div>
-              ))
-            ) : (
-              <p className="model-empty">{empty}</p>
-            )}
-          </div>
+              ) : rows.length ? (
+                rows.map((row, i) => (
+                  <div
+                    key={row.key}
+                    className="model-row"
+                    data-cursor={index === i}
+                    onPointerMove={(e) => {
+                      if (e.pointerType === 'mouse') point(row.key)
+                    }}
+                  >
+                    <button
+                      type="button"
+                      id={list + '-' + i}
+                      title={row.provider.id === 't3-connect' ? row.name : row.model}
+                      role="option"
+                      aria-selected={current === row.key}
+                      disabled={!row.provider.available}
+                      onClick={() => pick(row)}
+                    >
+                      {(searching || tab === 'stars') && <ProviderIcon id={row.provider.id} />}
+                      <span>
+                        {!searching && currentProject && targets?.has(row.model)
+                          ? targets.get(row.model)!.model + ' · ' + targets.get(row.model)!.provider
+                          : row.name}
+                      </span>
+                      {!row.provider.available ? (
+                        <small>Unavailable</small>
+                      ) : (
+                        row.key === current && <Check />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="model-star"
+                      aria-pressed={stars.includes(row.key)}
+                      aria-label={'Favorite ' + row.name}
+                      onClick={() => toggle(row.key)}
+                    >
+                      <Star />
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <p className="model-empty">{empty}</p>
+              )}
+            </div>
+          )}
         </div>
       </div>
       {provider && expanded && (

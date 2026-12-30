@@ -567,6 +567,35 @@ fn stage(
     })
 }
 
+/// When Factory made this backup. `None` for anything else in the folder.
+fn backup_time(entry: &fs::DirEntry) -> Option<u64> {
+    let name = entry.file_name();
+    let (time, version) = name.to_str()?.split_once('-')?;
+    let millis = time.len() == 13 && time.bytes().all(|b| b.is_ascii_digit());
+    if !millis || Version::parse(version).is_err() || !entry.file_type().ok()?.is_dir() {
+        return None;
+    }
+    time.parse().ok()
+}
+
+/// Keep the new backup and the latest earlier ones. The new one is not always
+/// the latest by name, because the clock can go back.
+fn prune(backups: &Path, new: &Path) -> Result<(), String> {
+    let mut old: Vec<_> = fs::read_dir(backups)
+        .map_err(err)?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            Some((backup_time(&entry)?, entry.path()))
+        })
+        .filter(|(_, path)| path != new)
+        .collect();
+    old.sort();
+    for (_, path) in old.iter().rev().skip(BACKUPS - 1) {
+        let _ = fs::remove_dir_all(path);
+    }
+    Ok(())
+}
+
 /// Keep the old executable and data, then put the new executable in place.
 fn commit(staged: Staged, project: Option<(&Path, &Path)>) -> Result<File, String> {
     if let Some((config, directory)) = project {
@@ -580,14 +609,7 @@ fn commit(staged: Staged, project: Option<(&Path, &Path)>) -> Result<File, Strin
             let _ = fs::remove_dir_all(target);
             return Err(error);
         }
-        let mut old: Vec<_> = fs::read_dir(&backups)
-            .map_err(err)?
-            .filter_map(|entry| Some(entry.ok()?.path()))
-            .collect();
-        old.sort();
-        for path in old.iter().rev().skip(BACKUPS) {
-            let _ = fs::remove_dir_all(path);
-        }
+        prune(&backups, &target)?;
     }
     if staged.file.is_some() {
         install_copy(&staged.exe, &previous(&staged.exe))?;

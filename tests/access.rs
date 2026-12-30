@@ -631,6 +631,27 @@ fn host_cli_installation_is_owner_only_and_never_accepts_an_install_command() {
     }
 }
 
+#[test]
+fn storage_mode_is_owner_only_and_validated() {
+    let (_dir, app) = project();
+    let set = json!({"action":"storage","request":{"operation":"mode","mode":"raspberry"}});
+    for role in ["admin", "editor", "viewer"] {
+        denied(call(&app, &member(role), set.clone()));
+        denied(call(
+            &app,
+            &member(role),
+            json!({"action":"storage","request":{"operation":"status"}}),
+        ));
+    }
+    for invalid in [
+        json!({"action":"storage","request":{"operation":"mode","mode":"off"}}),
+        json!({"action":"storage","request":{"operation":"mode"}}),
+        json!({"action":"storage","workspace":"studio","request":{"operation":"status"}}),
+    ] {
+        assert!(serde_json::from_value::<Action>(invalid).is_err());
+    }
+}
+
 #[tokio::test]
 async fn metric_permissions_and_live_expansion_follow_the_workspace() {
     let (_dir, app) = project();

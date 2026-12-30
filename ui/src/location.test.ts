@@ -78,6 +78,7 @@ test('workspace pages only carry their own parameters', () => {
     't3',
     'codex',
     'updates',
+    'storage',
     'cursor',
     'orca',
     'hermes',

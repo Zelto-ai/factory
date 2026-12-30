@@ -1,4 +1,7 @@
-use super::{BoardProvider, Config, Result, Status, Task, TaskSource};
+use super::{
+    BUSY, BoardProvider, Config, Result, Status, Task, TaskSource,
+    durability::{Confirm, prepare},
+};
 use crate::service::metrics;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params, types::Type};
 use std::{
@@ -10,7 +13,8 @@ use std::{
 
 // Active workers renew periodically. A stopped worker cannot publish
 // after its lease, and a lost external command needs an explicit retry.
-const LEASE_SECS: i64 = 150;
+pub(super) const LEASE: Duration = Duration::from_secs(150);
+const LEASE_SECS: i64 = LEASE.as_secs() as i64;
 
 pub struct SqliteBoard {
     db: Mutex<Connection>,
@@ -18,6 +22,9 @@ pub struct SqliteBoard {
 }
 
 fn storage(error: rusqlite::Error) -> String {
+    if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) {
+        return BUSY.into();
+    }
     format!("Board storage: {error}")
 }
 
@@ -146,7 +153,16 @@ impl SqliteBoard {
         &self,
         f: impl FnOnce(&mut rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
     ) -> Result<T> {
+        self.write_with(Confirm::Later, f)
+    }
+
+    fn write_with<T>(
+        &self,
+        confirm: Confirm,
+        f: impl FnOnce(&mut rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T> {
         let mut db = self.connection()?;
+        prepare(&db, confirm).map_err(storage)?;
         let mut tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
@@ -313,9 +329,10 @@ impl BoardProvider for SqliteBoard {
         } else {
             "DELETE FROM paused_workspaces WHERE workspace=?1"
         };
-        self.connection()?
-            .execute(sql, [workspace])
-            .map_err(storage)?;
+        let db = self.connection()?;
+        // A power cut must not restart work that someone just stopped.
+        prepare(&db, Confirm::Now).map_err(storage)?;
+        db.execute(sql, [workspace]).map_err(storage)?;
         Ok(())
     }
 
@@ -328,7 +345,9 @@ impl BoardProvider for SqliteBoard {
         config: &Config,
         can_resume: &dyn Fn(&Task) -> bool,
     ) -> Result<Option<Task>> {
-        self.write(|db| {
+        // Work starts as soon as this returns. The claim must already be on
+        // disk, or a power cut would queue the task again and run it twice.
+        self.write_with(Confirm::Now, |db| {
             let task = if let Some(resumed) = expire(db, config, can_resume)? {
                 resumed
             } else if let Some(queued) = next(db, config)? {
@@ -345,7 +364,9 @@ impl BoardProvider for SqliteBoard {
     }
 
     fn renew(&self, task: &Task) -> Result<()> {
-        let count=self.connection()?.execute(
+        let db = self.connection()?;
+        prepare(&db, Confirm::Later).map_err(storage)?;
+        let count=db.execute(
             "UPDATE factory_tasks SET lease_until=unixepoch()+?1
              WHERE workspace=?2 AND id=?3 AND version=?4 AND status='running' AND lease_until>unixepoch()",
              params![LEASE_SECS,task.workspace,task.id, i64::try_from(task.version).map_err(|_| "Invalid task version.")?]

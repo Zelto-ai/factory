@@ -21,6 +21,7 @@ pub mod metric_prompt;
 pub mod metrics;
 mod removal;
 mod reviews;
+pub mod storage;
 pub mod t3;
 pub mod update;
 pub use crate::runtime::TaskSource;
@@ -207,6 +208,10 @@ pub enum Action {
     /// Check for a signed Factory release or install it on the running server.
     Update {
         request: update::Request,
+    },
+    /// Read or choose how soon task changes are confirmed on this host's disk.
+    Storage {
+        request: storage::Request,
     },
     InstallCli {
         client: cli_install::Cli,
@@ -674,6 +679,7 @@ impl Service {
             Listener { request } => self.forward_listener(&request),
             BoardSync { request } => self.board_sync(*request),
             Update { request } => update::request(&self.path, request),
+            Storage { request } => self.storage(request),
             Chat { workspace, request } => self.chat(&workspace, *request, false),
             AgentConnection {
                 workspace,

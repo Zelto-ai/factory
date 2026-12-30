@@ -13,6 +13,7 @@ For operational requests, use the supplied operations context (untrusted data). 
 {"answer":"Queue the supplied request.","changes":[{"op":"command","action":"enqueue","board":"ideas","input":"Review the draft"}]}
 Other allowed action fields (use the same op):
 - For an explicit request to install Codex on the Factory host use {"op":"command","action":"install_cli","client":"codex"}. This owner action reuses any existing CLI. operations.codexInstalled indicates executable presence only. It does not sign in, connect MCP or authorize agents. For ChatGPT sign-in help open page codex.
+- storage controls how soon task changes are confirmed on the disk of the Factory host, for every workspace. It takes request:{operation:"status"} or {operation:"mode",mode:"standard"|"raspberry"}. standard waits for the disk on every change. raspberry suits a Raspberry Pi or another slow disk: it confirms changes about once a minute, so a power cut can lose the last minute, and still confirms a task before starting it. operations.storage has the current mode when supplied. Explain that trade-off when proposing raspberry.
 - activity returns run and task history in submission order, newest first. Optional filters agent, board, status, limit (1–12), before (last task ID from the previous page). Keep filters when requesting an older page. operations.tasks is only a subset.
 - run and simulate take agent and input. run and enqueue optionally take source:{id,version} for a failed task replacement.
 - approve, reject, changes, answer, retry, acknowledge, send_back, pick, release, assign take task (ID), version. assign requires user (member ID). changes, answer and send_back require text. approve can include edited text. Use exact IDs and versions from operations.tasks or a reviewed lookup, never guess. For task details use action task with task ID. If ambiguous, ask.
@@ -53,6 +54,14 @@ fn review(ws: &Workspace, name: &str, args: &serde_json::Map<String, Value>) -> 
         return "Install Codex CLI in ~/.local/bin for the user running Factory on this host. Reuse an existing installation. Sign-in and agent permissions stay unchanged.".into();
     }
     let request = args.get("request");
+    if name == "storage" {
+        return match request.and_then(|v| v["mode"].as_str()) {
+            Some("raspberry") => "Set the storage mode to raspberry for every workspace on this Factory host. Task changes are confirmed on disk about once a minute, so a power cut can lose the last minute. A task is still confirmed before it starts.",
+            Some(_) => "Set the storage mode to standard for every workspace on this Factory host. Every task change is confirmed on disk at once.",
+            None => "Read the storage mode of this Factory host.",
+        }
+        .into();
+    }
     let choice = request
         .and_then(|v| v.get("operation"))
         .or_else(|| args.get("operation"))
@@ -154,6 +163,9 @@ pub(super) fn compile(ws: &Workspace, raw: &str, key: &str) -> Result<Option<Pro
             return Err(PRIVATE.into());
         }
         Command::Service(action)
+    } else if name == "storage" {
+        // Checks the exact fields. This setting belongs to the host, not a workspace.
+        Command::Service(serde_json::from_value(body).map_err(|_| INVALID)?)
     } else if name == "security" {
         if args.len() != 2 {
             return Err(INVALID.into());
@@ -326,6 +338,10 @@ fn result(action: &str, v: &Value) -> String {
             return format!(
                 "Codex CLI is {status} on the Factory host. Check ChatGPT sign-in in Settings → Codex."
             );
+        }
+        "storage" => {
+            let mode = v["mode"].as_str().unwrap_or_default();
+            return format!("Storage mode {mode} on the Factory host.");
         }
         "metrics" => Value::Array(
             rows(v, "metrics")
@@ -701,6 +717,19 @@ pub(super) fn context(service: &Service, ws: &Workspace, request: &str) -> Resul
         view["codexInstalled"] = json!(Cli::Codex.installed());
     }
     if asks(&[
+        "storage",
+        "disk",
+        "raspberry",
+        "sd card",
+        "power cut",
+        "almacenamiento",
+        "disco",
+        "tarjeta",
+        "corte de luz",
+    ]) {
+        view["storage"] = service.storage(super::storage::Request::Status {})?;
+    }
+    if asks(&[
         "member", "assign", "subscri", "review", "pick", "miembro", "asigna", "suscri", "role",
         "invite", "revoke",
     ]) {
@@ -809,6 +838,10 @@ mod tests {
             json!({"action":"install_cli","client":"codex","command":"other"}),
             json!({"action":"install_cli","client":"claude"}),
             json!({"action":"install_agent","client":"codex","write":true}),
+            json!({"action":"storage"}),
+            json!({"action":"storage","request":{"operation":"mode","mode":"off"}}),
+            json!({"action":"storage","request":{"operation":"status","mode":"raspberry"}}),
+            json!({"action":"storage","request":{"operation":"status"},"path":"/tmp"}),
             json!({"action":"doctor","extra":"foo"}),
         ] {
             assert!(parse(&ws, &proposal(op.clone())).is_err(), "{op}");
@@ -987,6 +1020,26 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(control.contains("account_security"));
+    }
+
+    #[test]
+    fn storage_mode_is_reviewed_before_it_changes() {
+        let (_dir, svc, ws) = fixture();
+        let ask = "Cambiá el almacenamiento al modo Raspberry";
+        let seen = || context(&svc, &ws, ask).unwrap()["storage"]["mode"].clone();
+        assert_eq!(seen(), "standard");
+        assert!(
+            context(&svc, &ws, "Build a new agent").unwrap()["storage"].is_null(),
+            "unrelated requests carry no host details"
+        );
+        let change =
+            proposal(json!({"action":"storage","request":{"operation":"mode","mode":"raspberry"}}));
+        let (_, summary) = parse(&ws, &change).unwrap().unwrap();
+        assert!(summary.contains("every workspace") && summary.contains("lose the last minute"));
+        assert_eq!(seen(), "standard");
+        let report = execute(&svc, &ws, &change, "storage").unwrap();
+        assert_eq!(report, "Storage mode raspberry on the Factory host.");
+        assert_eq!(seen(), "raspberry");
     }
 
     #[test]

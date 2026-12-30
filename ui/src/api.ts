@@ -229,6 +229,10 @@ type Command =
   | { action: 'mcp_access'; workspace: string; request: McpAccessRequest }
   | { action: 'connection' }
   | {
+      action: 'storage'
+      request: { operation: 'status' } | { operation: 'mode'; mode: 'standard' | 'raspberry' }
+    }
+  | {
       action: 'update'
       request: { operation: 'status' | 'check' | 'install' } | { operation: 'mode'; mode: string }
     }

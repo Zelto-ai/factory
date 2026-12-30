@@ -1,6 +1,7 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Modal } from './Modal'
+import { Select } from './Select'
 import {
   Check,
   ChevronDown,
@@ -15,7 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { chatProviderIcon } from './providers'
-import { shortT3Model } from './t3'
+import { byName, shortT3Model } from './t3'
 import type { ChatProvider } from './chat-api'
 import './model-picker.css'
 
@@ -140,9 +141,13 @@ function PickerDialog({
   const adding = canAdd && (tab === 'add' || additional.some((p) => p.id === tab))
   const targets = selected?.targets
   const [repository, setRepository] = useState(provider?.targets?.get(model)?.key ?? '')
-  const projects = new Map<string, string>()
-  targets?.forEach((t) => projects.set(t.key, t.project + ' · ' + t.environment))
-  const currentProject = projects.has(repository) ? repository : projects.keys().next().value
+  const locations = [...new Map([...(targets?.values() ?? [])].map((t) => [t.key, t])).values()]
+  const location = locations.find((t) => t.key === repository) ?? locations[0]
+  const environments = new Map(locations.map((t) => [t.environmentId, t.environment]))
+  const projectsIn = (environment: string) =>
+    locations
+      .filter((t) => t.environmentId === environment)
+      .sort((a, b) => byName.compare(a.project, b.project))
   const blocked = (p: ChatProvider) => locked && p.id !== provider?.id
   const scoped = all.filter((row) => !blocked(row.provider))
   const searching = !!search.trim()
@@ -155,8 +160,7 @@ function PickerDialog({
         ? scoped.filter((row) => stars.includes(row.key))
         : scoped.filter(
             (row) =>
-              row.provider.id === tab &&
-              (!currentProject || targets?.get(row.model)?.key === currentProject),
+              row.provider.id === tab && (!location || targets?.get(row.model)?.key === location.key),
           )
   const index = Math.max(
     0,
@@ -360,19 +364,36 @@ function PickerDialog({
                 <small>{providerLabel(selected)}</small>
               ))}
           </div>
-          {!searching && currentProject && selected && !blocked(selected) && (
-            <select
-              className="model-project"
-              aria-label="T3 repository and environment"
-              value={currentProject}
-              onChange={(e) => setRepository(e.target.value)}
-            >
-              {[...projects].map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
+          {!searching && location && selected && !blocked(selected) && (
+            <div className="model-target">
+              <label>
+                Environment
+                <Select
+                  label="Environment"
+                  value={location.environmentId}
+                  options={[...environments].map(([value, label]) => ({ value, label }))}
+                  onChange={(id) => {
+                    // Keep the project when the other environment has one with the same name.
+                    const next = projectsIn(id)
+                    const same = next.find((t) => byName.compare(t.project, location.project) === 0)
+                    setRepository((same ?? next[0]).key)
+                  }}
+                />
+              </label>
+              <label>
+                Project
+                <Select
+                  label="Project"
+                  searchable
+                  value={location.key}
+                  options={projectsIn(location.environmentId).map((t) => ({
+                    value: t.key,
+                    label: t.project,
+                  }))}
+                  onChange={setRepository}
+                />
+              </label>
+            </div>
           )}
           {tab === 'add' && !searching ? (
             <div className="model-list" role="group" aria-label="Available connections">
@@ -437,7 +458,7 @@ function PickerDialog({
                     >
                       {(searching || tab === 'stars') && <ProviderIcon id={row.provider.id} />}
                       <span>
-                        {!searching && currentProject && targets?.has(row.model)
+                        {!searching && location && targets?.has(row.model)
                           ? targets.get(row.model)!.model + ' · ' + targets.get(row.model)!.provider
                           : row.name}
                       </span>

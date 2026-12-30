@@ -7,7 +7,7 @@ import { Inspector, Submit } from './controls'
 import { Select } from './Select'
 import { ModelPicker } from './ModelPicker'
 import { uniqueId } from './graph'
-import type { T3Status } from './t3'
+import { byName, type T3Status } from './t3'
 import type { ChatProvider } from './chat-api'
 import './factory-templates.css'
 
@@ -122,7 +122,8 @@ export function TemplateEditor({
   const [time, setTime] = useState(maintenance ? '21:00' : '')
   const [timezone, setTimezone] = useState(maintenance ? 'America/Montevideo' : '')
   const [catalog, setCatalog] = useState<T3Status>()
-  const [target, selectTarget] = useState('')
+  const [environmentId, selectEnvironment] = useState('')
+  const [projectId, selectProject] = useState('')
   const [model, selectModel] = useState('')
   const [revision, reload] = useState(0)
   const [error, fail] = useState('')
@@ -143,16 +144,9 @@ export function TemplateEditor({
       })
     return () => controller.abort()
   }, [workspace.id, user.owner, template, revision])
-  const targets =
-    catalog?.environments?.flatMap((e) =>
-      e.projects.map((p) => ({
-        value: JSON.stringify([e.id, p.id]),
-        label: p.name + ' · ' + e.name,
-        env: e,
-        project: p.id,
-      })),
-    ) ?? []
-  const selected = targets.find((t) => t.value === target)
+  const environments = catalog?.environments?.filter((e) => e.projects.length) ?? []
+  const environment = environments.find((e) => e.id === environmentId)
+  const project = environment?.projects.find((p) => p.id === projectId)
   const provider: ChatProvider = {
     id: 't3-connect',
     name: 'T3 Code',
@@ -161,24 +155,31 @@ export function TemplateEditor({
     models: [],
     targets: new Map(),
   }
-  for (const p of selected?.env.providers ?? [])
-    for (const m of p.models) {
-      const key = JSON.stringify([p.id, m.id])
-      provider.models.push(key)
-      provider.targets!.set(key, {
-        key: target,
-        project: selected!.label,
-        environment: selected!.env.name,
-        provider: p.name,
-        model: m.name,
-      })
-    }
+  if (environment && project)
+    for (const p of environment.providers)
+      for (const m of p.models) {
+        const key = JSON.stringify([p.id, m.id])
+        provider.models.push(key)
+        provider.targets!.set(key, {
+          key: JSON.stringify([environment.id, project.id]),
+          project: project.name,
+          environmentId: environment.id,
+          environment: environment.name,
+          provider: p.name,
+          model: m.name,
+        })
+      }
   useEffect(() => {
     dirty(
-      !!review || !!customId || !!target || !!sentry || !!repository || name !== (initial ?? factory.name),
+      !!review ||
+        !!customId ||
+        !!environmentId ||
+        !!sentry ||
+        !!repository ||
+        name !== (initial ?? factory.name),
     )
     return () => dirty(false)
-  }, [dirty, review, customId, target, sentry, repository, name, initial, factory.name])
+  }, [dirty, review, customId, environmentId, sentry, repository, name, initial, factory.name])
   async function submit() {
     const edit = update
       ? { op: 'update_factory_template', template: update }
@@ -192,8 +193,8 @@ export function TemplateEditor({
             sentry: sentry.trim() || undefined,
             time: time || undefined,
             timezone: timezone.trim() || undefined,
-            environment: selected?.env.id,
-            project: selected?.project,
+            environment: environment?.id,
+            project: project?.id,
             model: model || undefined,
           }
         : { op: 'save_factory_template', factory: factory.id, id, name: name.trim() }
@@ -339,26 +340,50 @@ export function TemplateEditor({
                         </label>
                       </>
                     )}
-                    {targets.length > 0 ? (
-                      <label>
-                        T3 project
-                        <Select
-                          label="T3 project"
-                          value={target}
-                          onChange={(v) => {
-                            selectTarget(v)
-                            selectModel('')
-                          }}
-                          options={[{ value: '', label: 'Configure later' }, ...targets]}
-                        />
-                      </label>
+                    {environments.length > 0 ? (
+                      <>
+                        <label>
+                          T3 environment
+                          <Select
+                            label="T3 environment"
+                            value={environmentId}
+                            onChange={(id) => {
+                              selectEnvironment(id)
+                              selectProject('')
+                              selectModel('')
+                            }}
+                            options={[
+                              { value: '', label: 'Configure later' },
+                              ...environments.map((e) => ({ value: e.id, label: e.name })),
+                            ]}
+                          />
+                        </label>
+                        {environment && (
+                          <label>
+                            T3 project
+                            <Select
+                              label="T3 project"
+                              searchable
+                              placeholder="Choose a project"
+                              value={projectId}
+                              onChange={(id) => {
+                                selectProject(id)
+                                selectModel('')
+                              }}
+                              options={environment.projects
+                                .map((p) => ({ value: p.id, label: p.name }))
+                                .sort((a, b) => byName.compare(a.label, b.label))}
+                            />
+                          </label>
+                        )}
+                      </>
                     ) : (
                       <small>
                         Connect T3 Code in workspace settings to choose a project. You can configure workers
                         later.
                       </small>
                     )}
-                    {selected && (
+                    {project && (
                       <ModelPicker
                         providers={[provider]}
                         provider={model ? provider : undefined}
@@ -402,7 +427,8 @@ export function TemplateEditor({
           <Submit
             busy={loading}
             disabled={
-              !update && (!name.trim() || (!!target && (!selected || !provider.models.includes(model))))
+              !update &&
+              (!name.trim() || (!!environmentId && (!project || !provider.models.includes(model))))
             }
           >
             {review ? (

@@ -51,6 +51,10 @@ async function taskHistory(p: Page) {
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' })
 const inspector = (page: Page) => page.getByRole('complementary')
+async function choose(page: Page, field: string, name: string) {
+  await page.getByRole('combobox', { name: field, exact: true }).click()
+  await page.getByRole('option', { name, exact: true }).click()
+}
 
 test('a hidden editor loads the first snapshot before the window is shown', async ({ studio: p }) => {
   await p.addInitScript(() => Object.defineProperty(document, 'hidden', { value: true }))
@@ -1658,7 +1662,12 @@ test('T3 choices use the current workspace, clear stale selections and never acc
           ? ['local', 'team'].map((id) => ({
               id,
               name: id,
-              projects: [{ id: id + '-project', name: id + ' project', path: '/test/' + id }],
+              projects: [
+                { id: id + '-web', name: 'web', path: '/test/' + id + '/web' },
+                { id: id + '-project', name: id + ' project', path: '/test/' + id },
+                { id: id + '-api', name: 'API', path: '/test/' + id + '/api' },
+                { id: id + '-old-api', name: 'API', path: '/test/' + id + '/old' },
+              ],
               providers: [
                 { id: 'codex', name: 'Codex', models: [{ id: 'gpt-test', name: 'Test model', efforts: ['low', 'xhigh'] }] },
                 { id: 'claude', name: 'Claude', models: [{ id: 'opus-test', name: 'Opus' }] },
@@ -1685,10 +1694,21 @@ test('T3 choices use the current workspace, clear stale selections and never acc
   await expect(button(p, 'T3 connection settings')).toBeVisible()
   await expect(save).toBeDisabled()
   await expect(p.getByRole('textbox', { name: 'Repository' })).toHaveCount(0)
-  await select('Environment').selectOption('local')
-  await select('Repository').selectOption('local-project')
-  await select('T3 provider').selectOption('codex')
-  await select('Model').selectOption('gpt-test')
+  await expect(select('Repository')).toBeDisabled()
+  await choose(p, 'Environment', 'local')
+  await select('Repository').click()
+  await expect(p.getByRole('listbox', { name: 'Repository' }).getByRole('option')).toHaveText([
+    'API · /test/local/api',
+    'API · /test/local/old',
+    'local project',
+    'web',
+  ])
+  await select('Search repository').fill('LOCAL-pro')
+  await select('Search repository').press('Enter')
+  await expect(select('Repository')).toHaveText('local project')
+  await expect(p.getByText('/test/local', { exact: true })).toBeVisible()
+  await choose(p, 'T3 provider', 'Codex')
+  await choose(p, 'Model', 'Test model')
   const effort = select('Reasoning effort')
   await effort.click()
   await expect(p.getByRole('option', { name: 'Extra high' })).toBeVisible()
@@ -1698,14 +1718,14 @@ test('T3 choices use the current workspace, clear stale selections and never acc
   await effort.press('Enter')
   await expect(effort).toHaveText('Extra high')
   await expect(save).toBeEnabled()
-  await select('T3 provider').selectOption('claude')
-  await expect(select('Model')).toHaveValue('')
+  await choose(p, 'T3 provider', 'Claude')
+  await expect(select('Model')).toHaveText('Choose model')
   await expect(save).toBeDisabled()
-  await select('Model').selectOption('opus-test')
+  await choose(p, 'Model', 'Opus')
   await expect(effort).toHaveCount(0)
-  await select('Environment').selectOption('team')
-  await expect(select('Repository')).toHaveValue('')
-  await expect(select('T3 provider')).toHaveValue('')
+  await choose(p, 'Environment', 'team')
+  await expect(select('Repository')).toHaveText('Choose repository')
+  await expect(select('T3 provider')).toHaveText('Choose T3 provider')
   await expect(select('Model')).toBeDisabled()
   await expect(save).toBeDisabled()
   expect(seen).toEqual(['studio/status', 'studio/status', 'studio/status'])
@@ -1776,7 +1796,8 @@ test('workspace T3 settings approve, refresh, disconnect and scope the Chat pick
   await expect.poll(() => refreshed).toBe(true)
   await button(p, 'Chat').click()
   await button(p, /Choose model, GPT test/).click()
-  await p.getByLabel('T3 repository and environment').selectOption({ label: 'Tool · Local Mac' })
+  await p.getByRole('combobox', { name: 'Project', exact: true }).click()
+  await p.getByRole('option', { name: 'Tool', exact: true }).click()
   await p.getByRole('option', { name: 'GPT test · Codex' }).click()
   await expect(button(p, /Choose model, GPT test · Codex · Tool/)).toBeVisible()
   await button(p, 'Settings').click()
@@ -1784,6 +1805,116 @@ test('workspace T3 settings approve, refresh, disconnect and scope the Chat pick
   p.once('dialog', (d) => d.accept())
   await button(p, 'Disconnect').click()
   await expect(p.getByLabel('MCP URL')).toBeVisible()
+})
+
+test('the T3 model picker chooses an environment and a searchable, sorted project', async ({
+  studio: p,
+}) => {
+  const provider = { id: 'codex', name: 'Codex', models: [{ id: 'gpt', name: 'GPT test' }] }
+  const environment = (id: string, name: string, projects: string[]) => ({
+    id,
+    name,
+    projects: projects.map((name) => ({ id: name, name, path: '/test/' + name })),
+    providers: [provider],
+  })
+  const environments = [
+    environment('air', 'MacBook Air', ['web-tools', 'Lenas', 'clinic-software', 'Administros']),
+    environment('pro', 'MacBook Pro', ['website', 'administros', 'Clínica']),
+    environment('lab', 'Lab', Array.from({ length: 12 }, (_, i) => 'app ' + (12 - i))),
+  ]
+  const models = environments.flatMap((env) =>
+    env.projects.map((project) => JSON.stringify([env.id, project.id, 'codex', 'gpt'])),
+  )
+  await p.route('**/api/v1/command', async (route) => {
+    const { action, request } = route.request().postDataJSON()
+    if (action === 'chat' && request.operation === 'providers')
+      return route.fulfill({
+        json: {
+          providers: [{ id: 't3-connect', name: 'T3 Code', available: true, models, detail: 'Connected' }],
+        },
+      })
+    if (action === 't3') return route.fulfill({ json: { connected: true, environments } })
+    return route.fallback()
+  })
+  await button(p, 'Chat').click()
+  await button(p, /Choose model, GPT test/).click()
+  const dialog = p.getByRole('dialog', { name: 'Choose a model' })
+  const select = (name: string) => dialog.getByRole('combobox', { name, exact: true })
+  const search = select('Search project')
+  const options = dialog.getByRole('listbox', { name: 'Project' }).getByRole('option')
+  await expect(select('Environment')).toHaveText('MacBook Air')
+  await expect(select('Project')).toHaveText('web-tools')
+
+  // Both fields fit inside the picker, which clips its contents.
+  for (const width of [1440, 320]) {
+    await p.setViewportSize({ width, height: 900 })
+    await expect
+      .poll(() =>
+        dialog.evaluate((el) => {
+          const bounds = el.getBoundingClientRect()
+          return [...el.querySelectorAll('.factory-select')].map((field) => {
+            const rect = field.getBoundingClientRect()
+            return bounds.left >= 0 && rect.left > bounds.left && rect.right < bounds.right
+          })
+        }),
+      )
+      .toEqual([true, true])
+  }
+  await p.setViewportSize({ width: 1440, height: 900 })
+
+  await select('Project').click()
+  await expect(search).toBeFocused()
+  await expect(options).toHaveText(['Administros', 'clinic-software', 'Lenas', 'web-tools'])
+  await search.fill('nothing')
+  await expect(options).toHaveCount(0)
+  await expect(dialog.getByText('No matches')).toBeVisible()
+  await search.press('Escape')
+  await expect(search).toBeHidden()
+  await expect(select('Project')).toBeFocused()
+  await expect(select('Project')).toHaveText('web-tools')
+
+  // Typing on the closed field starts a search. Separators are optional.
+  await select('Project').press('c')
+  await expect(search).toHaveValue('c')
+  await search.fill('Clinic soft')
+  await expect(options).toHaveText(['clinic-software'])
+  await search.press('Enter')
+  await expect(select('Project')).toHaveText('clinic-software')
+  await select('Project').press('Enter')
+  await expect(search).toHaveValue('')
+  await search.press('ArrowUp')
+  await search.press('Enter')
+  await expect(select('Project')).toHaveText('Administros')
+
+  // Another environment keeps a project of the same name, or starts at its first.
+  await select('Environment').click()
+  await dialog.getByRole('option', { name: 'MacBook Pro' }).click()
+  await expect(select('Project')).toHaveText('administros')
+  await select('Project').click()
+  await search.fill('clinica')
+  await options.click()
+  await expect(select('Project')).toHaveText('Clínica')
+
+  // A list that opens above the field stays there when filtering shortens it.
+  await p.setViewportSize({ width: 390, height: 780 })
+  await select('Environment').click()
+  await dialog.getByRole('option', { name: 'Lab' }).click()
+  await expect(select('Project')).toHaveText('app 1')
+  await select('Project').click()
+  const field = (await select('Project').boundingBox())!
+  await expect.poll(async () => (await search.boundingBox())!.y).toBeLessThan(field.y)
+  await search.fill('app 12')
+  await expect(options).toHaveText(['app 12'])
+  expect((await search.boundingBox())!.y).toBeLessThan(field.y)
+  await search.press('Escape')
+  await p.setViewportSize({ width: 1440, height: 900 })
+
+  await select('Environment').press('Home')
+  await select('Environment').press('Enter')
+  await expect(select('Environment')).toHaveText('MacBook Air')
+  await expect(select('Project')).toHaveText('Administros')
+  await dialog.getByRole('option', { name: 'GPT test · Codex' }).click()
+  await expect(button(p, /Choose model, GPT test · Codex · Administros · MacBook Air/)).toBeVisible()
 })
 
 test('Runs opens only this agent’s tasks', async ({ studio: p }) => {
@@ -1874,8 +2005,8 @@ test('workspace T3 connections remain independent across approvals, refresh and 
     .click()
   await p.getByRole('combobox', { name: 'Provider', exact: true }).click()
   await p.getByRole('option', { name: 'T3 Code', exact: true }).click()
-  await p.getByLabel('Environment', { exact: true }).selectOption({ label: 'Studio 2 · Mac' })
-  await p.getByLabel('Repository', { exact: true }).selectOption('web')
+  await choose(p, 'Environment', 'Studio 2 · Mac')
+  await choose(p, 'Repository', 'Web')
   await expect(p.getByText('/test/Studio 2')).toBeVisible()
   p.once('dialog', (d) => d.accept())
   await button(p, 'T3 connection settings').click()
@@ -1917,10 +2048,10 @@ test('T3 uses the saved mode without a second Factory authorization', async ({ s
   await writer.click()
   await p.getByRole('combobox', { name: 'Provider', exact: true }).click()
   await p.getByRole('option', { name: 'T3 Code', exact: true }).click()
-  await p.getByLabel('Environment', { exact: true }).selectOption('mac')
-  await p.getByLabel('Repository', { exact: true }).selectOption('content')
-  await p.getByLabel('T3 provider', { exact: true }).selectOption('claude')
-  await p.getByLabel('Model', { exact: true }).selectOption('opus')
+  await choose(p, 'Environment', 'Studio Mac')
+  await choose(p, 'Repository', 'Content')
+  await choose(p, 'T3 provider', 'Claude')
+  await choose(p, 'Model', 'Claude Opus 5.5')
   const effort = p.getByRole('combobox', { name: 'Reasoning effort' })
   await effort.click()
   await p.getByRole('option', { name: 'High', exact: true }).click()
@@ -2857,7 +2988,11 @@ test('maintenance binds the selected T3 project and model in preview', async ({ 
       json: {
         connected: true,
         environments: [{
-          id:'local',name:'Mac',projects:[{id:'web',name:'Web',path:'/test/web'}],
+          id:'local',name:'Mac',projects:[
+            {id:'web',name:'Web',path:'/test/web'},
+            {id:'docs',name:'Docs',path:'/test/docs'},
+            {id:'api',name:'api',path:'/test/api'},
+          ],
           providers:[{id:'codex',name:'Codex',models:[{id:'test',name:'Test model'}]}],
         }],
       },
@@ -2869,15 +3004,27 @@ test('maintenance binds the selected T3 project and model in preview', async ({ 
   await p.getByRole('textbox',{name:'Name',exact:true}).fill('Web')
   await p.getByLabel('Repository',{exact:true}).fill('org/web')
   await p.getByLabel('Sentry projects',{exact:true}).fill('org/web')
-  const picker=p.getByRole('combobox',{name:'T3 project'})
-  await picker.click()
-  await expect(p.getByRole('option',{name:'Web · Mac'})).toBeVisible()
+  const environment = p.getByRole('combobox', { name: 'T3 environment' })
+  const project = p.getByRole('combobox', { name: 'T3 project' })
+  await expect(environment).toHaveText('Configure later')
+  await expect(project).toHaveCount(0)
+  await environment.click()
   await p.keyboard.press('Escape')
-  await expect(picker).toContainText('Configure later')
-  await picker.click()
-  await p.keyboard.press('End')
+  await expect(environment).toHaveText('Configure later')
+  await environment.press('End')
+  await environment.press('Enter')
+  await expect(environment).toHaveText('Mac')
+  await expect(project).toHaveText('Choose a project')
+  await expect(button(p, 'Preview changes')).toBeDisabled()
+  await project.click()
+  await expect(p.getByRole('listbox', { name: 'T3 project' }).getByRole('option')).toHaveText([
+    'api',
+    'Docs',
+    'Web',
+  ])
+  await p.getByRole('combobox', { name: 'Search T3 project' }).fill('we')
   await p.keyboard.press('Enter')
-  await expect(picker).toContainText('Web · Mac')
+  await expect(project).toHaveText('Web')
   await button(p,/Choose model/).click()
   await p.getByRole('dialog').getByText(/Test model/).first().click()
   await button(p,'Preview changes').click()

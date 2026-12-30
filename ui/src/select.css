@@ -75,3 +75,49 @@ button.factory-select > svg:last-child {
   margin-left: auto;
   color: var(--accent);
 }
+.factory-options.searchable {
+  padding: 0;
+  overflow: hidden;
+}
+.factory-options.searchable:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.factory-options-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 0 11px;
+  border-bottom: 1px solid var(--edge);
+  color: var(--muted);
+}
+.factory-options-search svg {
+  width: 15px;
+  height: 15px;
+}
+.factory-options-search input,
+.factory-options-search input:focus-visible {
+  flex: 1;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  color: var(--ink);
+}
+.factory-options-list {
+  min-height: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.factory-options-list:empty {
+  display: none;
+}
+.factory-options-empty {
+  padding: 10px 13px;
+  color: var(--soft);
+}

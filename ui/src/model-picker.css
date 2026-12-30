@@ -389,13 +389,18 @@
   }
 }
 
-.model-project {
-  margin: 4px 12px 8px;
-  border-radius: 6px;
-  padding: 6px 8px;
-  font-size: 13px;
+.model-target {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 2px 12px 8px;
+}
+.model-target label {
   min-width: 0;
-  background: var(--field);
+  font-size: 11px;
+  color: var(--muted);
+}
+.model-target button.factory-select {
+  margin-top: 3px;
   color: var(--ink);
-  border: 1px solid var(--edge);
 }

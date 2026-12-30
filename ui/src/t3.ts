@@ -34,6 +34,7 @@ export type T3Status = {
 export type T3Target = {
   key: string
   project: string
+  environmentId: string
   environment: string
   provider: string
   model: string
@@ -61,6 +62,7 @@ export async function withT3Targets(workspace: string, providers: ChatProvider[]
         for (const model of provider.models) {
           targets.set(JSON.stringify([env.id, project.id, provider.id, model.id]), {
             key: JSON.stringify([env.id, project.id]),
+            environmentId: env.id,
             environment: env.name,
             project: project.name,
             provider: provider.name,

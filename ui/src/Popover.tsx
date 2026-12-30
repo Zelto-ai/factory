@@ -98,9 +98,11 @@ export function usePopoverPosition<Surface extends HTMLElement>(
     items?: number
   },
 ) {
+  const side = useRef<'above' | 'below'>(undefined)
   useLayoutEffect(() => {
     const button = trigger.current
     const menu = surface.current
+    if (!open) side.current = undefined
     if (!open || !button || !menu) return
     if (disabled || button.matches(':disabled')) {
       menu.hidePopover()
@@ -121,7 +123,14 @@ export function usePopoverPosition<Surface extends HTMLElement>(
       menu.style.left = Math.max(left, Math.min(rect.left, right - size)) + 'px'
       menu.style.maxHeight = Math.max(0, Math.min(maxHeight, bottom - top, Math.max(above, below))) + 'px'
       const height = menu.offsetHeight
-      const useAbove = prefersAbove ? height <= above || above >= below : height > below && above > below
+      // Stay on the same side while it fits, so filtering a list does not move it across the trigger.
+      const fits = side.current && height <= (side.current === 'above' ? above : below)
+      const useAbove = fits
+        ? side.current === 'above'
+        : prefersAbove
+          ? height <= above || above >= below
+          : height > below && above > below
+      side.current = useAbove ? 'above' : 'below'
       const y = useAbove ? rect.top - height - gap : rect.bottom + gap
       menu.style.top = Math.max(top, Math.min(y, bottom - height)) + 'px'
     }

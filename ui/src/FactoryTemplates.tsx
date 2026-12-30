@@ -148,6 +148,7 @@ export function TemplateEditor({
       e.projects.map((p) => ({
         value: JSON.stringify([e.id, p.id]),
         label: p.name + ' · ' + e.name,
+        name: p.name,
         env: e,
         project: p.id,
       })),
@@ -167,7 +168,8 @@ export function TemplateEditor({
       provider.models.push(key)
       provider.targets!.set(key, {
         key: target,
-        project: selected!.label,
+        project: selected!.name,
+        environmentId: selected!.env.id,
         environment: selected!.env.name,
         provider: p.name,
         model: m.name,

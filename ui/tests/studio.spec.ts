@@ -1776,7 +1776,8 @@ test('workspace T3 settings approve, refresh, disconnect and scope the Chat pick
   await expect.poll(() => refreshed).toBe(true)
   await button(p, 'Chat').click()
   await button(p, /Choose model, GPT test/).click()
-  await p.getByLabel('T3 repository and environment').selectOption({ label: 'Tool · Local Mac' })
+  await p.getByRole('combobox', { name: 'Project', exact: true }).click()
+  await p.getByRole('option', { name: 'Tool', exact: true }).click()
   await p.getByRole('option', { name: 'GPT test · Codex' }).click()
   await expect(button(p, /Choose model, GPT test · Codex · Tool/)).toBeVisible()
   await button(p, 'Settings').click()
@@ -1784,6 +1785,116 @@ test('workspace T3 settings approve, refresh, disconnect and scope the Chat pick
   p.once('dialog', (d) => d.accept())
   await button(p, 'Disconnect').click()
   await expect(p.getByLabel('MCP URL')).toBeVisible()
+})
+
+test('the T3 model picker chooses an environment and a searchable, sorted project', async ({
+  studio: p,
+}) => {
+  const provider = { id: 'codex', name: 'Codex', models: [{ id: 'gpt', name: 'GPT test' }] }
+  const environment = (id: string, name: string, projects: string[]) => ({
+    id,
+    name,
+    projects: projects.map((name) => ({ id: name, name, path: '/test/' + name })),
+    providers: [provider],
+  })
+  const environments = [
+    environment('air', 'MacBook Air', ['web-tools', 'Lenas', 'clinic-software', 'Administros']),
+    environment('pro', 'MacBook Pro', ['website', 'administros', 'Clínica']),
+    environment('lab', 'Lab', Array.from({ length: 12 }, (_, i) => 'app ' + (12 - i))),
+  ]
+  const models = environments.flatMap((env) =>
+    env.projects.map((project) => JSON.stringify([env.id, project.id, 'codex', 'gpt'])),
+  )
+  await p.route('**/api/v1/command', async (route) => {
+    const { action, request } = route.request().postDataJSON()
+    if (action === 'chat' && request.operation === 'providers')
+      return route.fulfill({
+        json: {
+          providers: [{ id: 't3-connect', name: 'T3 Code', available: true, models, detail: 'Connected' }],
+        },
+      })
+    if (action === 't3') return route.fulfill({ json: { connected: true, environments } })
+    return route.fallback()
+  })
+  await button(p, 'Chat').click()
+  await button(p, /Choose model, GPT test/).click()
+  const dialog = p.getByRole('dialog', { name: 'Choose a model' })
+  const select = (name: string) => dialog.getByRole('combobox', { name, exact: true })
+  const search = select('Search project')
+  const options = dialog.getByRole('listbox', { name: 'Project' }).getByRole('option')
+  await expect(select('Environment')).toHaveText('MacBook Air')
+  await expect(select('Project')).toHaveText('web-tools')
+
+  // Both fields fit inside the picker, which clips its contents.
+  for (const width of [1440, 320]) {
+    await p.setViewportSize({ width, height: 900 })
+    await expect
+      .poll(() =>
+        dialog.evaluate((el) => {
+          const bounds = el.getBoundingClientRect()
+          return [...el.querySelectorAll('.factory-select')].map((field) => {
+            const rect = field.getBoundingClientRect()
+            return bounds.left >= 0 && rect.left > bounds.left && rect.right < bounds.right
+          })
+        }),
+      )
+      .toEqual([true, true])
+  }
+  await p.setViewportSize({ width: 1440, height: 900 })
+
+  await select('Project').click()
+  await expect(search).toBeFocused()
+  await expect(options).toHaveText(['Administros', 'clinic-software', 'Lenas', 'web-tools'])
+  await search.fill('nothing')
+  await expect(options).toHaveCount(0)
+  await expect(dialog.getByText('No matches')).toBeVisible()
+  await search.press('Escape')
+  await expect(search).toBeHidden()
+  await expect(select('Project')).toBeFocused()
+  await expect(select('Project')).toHaveText('web-tools')
+
+  // Typing on the closed field starts a search. Separators are optional.
+  await select('Project').press('c')
+  await expect(search).toHaveValue('c')
+  await search.fill('Clinic soft')
+  await expect(options).toHaveText(['clinic-software'])
+  await search.press('Enter')
+  await expect(select('Project')).toHaveText('clinic-software')
+  await select('Project').press('Enter')
+  await expect(search).toHaveValue('')
+  await search.press('ArrowUp')
+  await search.press('Enter')
+  await expect(select('Project')).toHaveText('Administros')
+
+  // Another environment keeps a project of the same name, or starts at its first.
+  await select('Environment').click()
+  await dialog.getByRole('option', { name: 'MacBook Pro' }).click()
+  await expect(select('Project')).toHaveText('administros')
+  await select('Project').click()
+  await search.fill('clinica')
+  await options.click()
+  await expect(select('Project')).toHaveText('Clínica')
+
+  // A list that opens above the field stays there when filtering shortens it.
+  await p.setViewportSize({ width: 390, height: 780 })
+  await select('Environment').click()
+  await dialog.getByRole('option', { name: 'Lab' }).click()
+  await expect(select('Project')).toHaveText('app 1')
+  await select('Project').click()
+  const field = (await select('Project').boundingBox())!
+  await expect.poll(async () => (await search.boundingBox())!.y).toBeLessThan(field.y)
+  await search.fill('app 12')
+  await expect(options).toHaveText(['app 12'])
+  expect((await search.boundingBox())!.y).toBeLessThan(field.y)
+  await search.press('Escape')
+  await p.setViewportSize({ width: 1440, height: 900 })
+
+  await select('Environment').press('Home')
+  await select('Environment').press('Enter')
+  await expect(select('Environment')).toHaveText('MacBook Air')
+  await expect(select('Project')).toHaveText('Administros')
+  await dialog.getByRole('option', { name: 'GPT test · Codex' }).click()
+  await expect(button(p, /Choose model, GPT test · Codex · Administros · MacBook Air/)).toBeVisible()
 })
 
 test('Runs opens only this agent’s tasks', async ({ studio: p }) => {

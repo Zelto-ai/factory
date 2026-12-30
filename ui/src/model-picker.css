@@ -205,6 +205,26 @@
   color: var(--gold);
   fill: var(--gold);
 }
+.model-menu .model-connection {
+  width: 100%;
+  min-height: 40px;
+  justify-content: start;
+  gap: 10px;
+  color: var(--ink);
+  font-weight: 460;
+}
+.model-connection img,
+.model-connection svg {
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+}
+.model-connection svg:last-child {
+  width: 15px;
+  height: 15px;
+  margin-left: auto;
+  color: var(--muted);
+}
 .model-empty {
   padding: 10px;
   color: var(--soft);

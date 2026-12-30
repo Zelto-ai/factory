@@ -20,7 +20,7 @@ import {
   Workflow,
   X,
 } from 'lucide-react'
-import { isConnection, connectionNames } from './providers'
+import { connectionIds, connectionNames, isConnection } from './providers'
 import { withT3Targets, shortT3Model } from './t3'
 import { useAuth } from './Auth'
 import { useEditor } from './editor'
@@ -398,6 +398,12 @@ function OwnerChat({
   const [threadChoice, setThreadChoice] = useState<{ id: string; model: string; effort?: string }>()
   // Existing threads keep their provider even when it is hidden from new chats.
   const providers = allProviders?.filter((p) => !isConnection(p.id) || (p.connected && p.available))
+  const connections = [
+    { id: 't3-connect', name: 'T3 Code', page: 't3' as const },
+    ...connectionIds.map((id) => ({ id, name: connectionNames[id], page: id })),
+  ]
+    .filter((c) => !providers?.some((p) => p.id === c.id && p.available))
+    .map(({ id, name, page }) => ({ id, name, connect: () => openSettings(page) }))
   const pinned = turns[0]?.provider
   const disconnected =
     isConnection(pinned) && allProviders && !providers?.some((p) => p.id === pinned) ? pinned : undefined
@@ -825,6 +831,7 @@ function OwnerChat({
                   />
                   <ModelPicker
                     providers={providers ?? []}
+                    connections={connections}
                     installCli={installCli}
                     provider={provider}
                     model={model}

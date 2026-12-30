@@ -494,6 +494,7 @@ test('Chat starts at home, revises before apply and opens the new canvas', async
   await expect(button(p, 'Approve')).toBeVisible()
   await expect(p).toHaveURL(/thread=/)
   await p.getByRole('button', { name: /Choose model/ }).click()
+  await button(p, 'Add connection').click()
   await button(p, 'Ollama').click()
   await expect(p.getByText(/This conversation stays with Codex/)).toBeVisible()
   await p.keyboard.press('Escape')
@@ -727,6 +728,7 @@ test('the phone picker fits short screens, handles unavailable providers and key
   const trigger = p.getByRole('button', { name: /Choose model/ })
   await trigger.click()
   const search = p.getByRole('combobox', { name: 'Search models' })
+  await button(p, 'Add connection').click()
   await button(p, 'Ollama').click()
   await expect(p.getByText(/FACTORY_OLLAMA=1/)).toBeVisible()
   await search.fill('no matches here')
@@ -746,6 +748,39 @@ test('the phone picker fits short screens, handles unavailable providers and key
     .toBe(true)
   await button(p, 'Close model picker').click()
   await expect(dialog).toHaveCount(0)
+})
+
+test('the model picker lists enabled connections and adds the rest from one button', async ({
+  home: { page: p },
+}) => {
+  await p.getByRole('button', { name: /Choose model/ }).click()
+  const dialog = p.getByRole('dialog', { name: 'Choose a model' })
+  const rail = dialog.getByRole('navigation', { name: 'Providers' }).getByRole('button')
+  const names = () => rail.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
+  expect(await names()).toEqual(['Favorites', 'Codex', 'Add connection'])
+  const add = button(p, 'Add connection')
+  await add.click()
+  await expect(add).toHaveAttribute('aria-pressed', 'true')
+  const more = dialog.getByRole('group', { name: 'Available connections' })
+  await expect(more.getByRole('button')).toHaveText([
+    'Claude Code',
+    'Ollama',
+    'Antigravity',
+    'Grok',
+    'OpenRouter',
+    'T3 Code',
+    'Pi',
+    'Cursor',
+    'Orca',
+    'Hermes',
+  ])
+  await more.getByRole('button', { name: 'Claude Code' }).click()
+  await expect(button(p, 'Install Claude Code CLI')).toBeVisible()
+  await expect(add).toHaveAttribute('aria-pressed', 'true')
+  await add.click()
+  await more.getByRole('button', { name: 'T3 Code' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(p).toHaveURL(/page=t3/)
 })
 
 test('the keyboard shortcut opens the model picker without sending or losing a draft', async ({

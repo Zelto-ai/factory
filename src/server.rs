@@ -12,7 +12,7 @@ use axum::{
 };
 use factory::{
     service::{
-        Action, Service, StateRead, now,
+        Action, Service, StateRead, now, storage,
         update::{self, Launch},
     },
     triggers::{self, Delivery},
@@ -87,6 +87,7 @@ async fn command(
             | Action::Listener { .. }
             | Action::BoardSync { .. }
             | Action::Update { .. }
+            | Action::Storage { .. }
             | Action::Messages { .. }
             | Action::Discussion { .. }
             | Action::Channels { .. }
@@ -252,7 +253,7 @@ async fn worker(app: Shared) {
 async fn persist_activity(app: Shared, mut stop: tokio::sync::oneshot::Receiver<()>) {
     loop {
         let closing = tokio::select! {
-            _ = sleep(Duration::from_secs(60)) => false,
+            _ = sleep(storage::INTERVAL) => false,
             _ = &mut stop => true,
         };
         let service = app.clone();
@@ -261,6 +262,13 @@ async fn persist_activity(app: Shared, mut stop: tokio::sync::oneshot::Receiver<
             Ok(Ok(()))
         ) {
             eprintln!("Could not save MCP activity timestamps.");
+        }
+        let service = app.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || service.flush_storage()).await,
+            Ok(Ok(()))
+        ) {
+            eprintln!("Could not confirm recent task changes on disk.");
         }
         if closing {
             break;

@@ -222,7 +222,7 @@ def check(exe, cwd, env, read_only):
                 assert not call("state")["paused"]
                 print("Read-only MCP  →  15 tools, writes blocked", flush=True)
                 return
-            assert len(tools) == 51
+            assert len(tools) == 52
             assert [t["name"] for t in tools] == sorted(t["name"] for t in tools)
             assert not next(t for t in tools if t["name"] == "factory_design")["annotations"]["readOnlyHint"]
             assert "clone_agent" in json.dumps(call("design", workspace="studio")["schema"])
@@ -336,6 +336,13 @@ def check(exe, cwd, env, read_only):
                 result = subprocess.run([exe, "--json", "-w", "qa", *args], cwd=cwd, env=env,
                                         capture_output=True, check=True, timeout=10)
                 return json.loads(result.stdout)
+
+            assert call("storage", request={"operation": "status"})["mode"] == "standard"
+            storage = call("storage", request={"operation": "mode", "mode": "raspberry"})
+            assert storage == {"mode": "raspberry", "confirmSeconds": 60}
+            assert cli("storage") == storage
+            assert cli("storage", "mode", "standard") == call("storage", request={"operation": "status"})
+            print("Storage mode   →  MCP and CLI share one setting", flush=True)
 
             access = call("mcp_access", workspace="qa", request={"operation": "create"})
             assert abs(access["keys"][0]["expires"] - time.time() - 30 * 86400) < 10

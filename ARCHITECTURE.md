@@ -25,6 +25,10 @@ A board is a queue. Several eligible agents may watch it, but only one wins a ta
 
 A release build replaces its own executable and restarts with exec, so it needs no service manager. Trust comes from a public key compiled into the build. Finish running work first and never interrupt it. Workers hold a shared gate while they claim and run a task. An update takes that gate exclusively. Migrations must leave data readable by the previous release, because a rollback and older CLI or MCP processes use the same files. [Updates](docs/updates.md) lists the contracts between versions.
 
+## Durability
+
+Every connection that writes to the task database reads the project's storage mode first, because SQLite keeps this setting per connection. In the default mode each commit waits for the disk. The Raspberry mode lets ordinary commits return early, and the server confirms them about once a minute with a passive checkpoint that does not block writers. Claims, pauses and mode changes wait for the disk in both modes. A claim must reach the disk before its work starts, or a power cut could run the task twice. Workers repeat a renewal or a finished result while the store is busy. [Storage modes](docs/storage.md) describes what a power cut can lose.
+
 ## Validation path
 
 Use the sample support and engineering factories to test handoffs. Repeat delivery, restart during review, request changes, approve an edited spec and confirm the destination receives the approved text exactly once. Test the same board names in different workspaces. Use a disposable local provider before connecting external services.

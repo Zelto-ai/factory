@@ -14,7 +14,7 @@ The following instructions are for the standalone CLI and server.
 
 Releases support Apple Silicon Macs and Linux with glibc on x86-64 or ARM64. They include the editor and [update themselves](https://github.com/Zelto-ai/factory/blob/main/docs/updates.md). Use the [GitHub CLI](https://cli.github.com) to download the latest one into a new directory.
 
-On a Raspberry Pi 4 or 5, use a 64-bit operating system such as Raspberry Pi OS (64-bit) based on Debian 13. The Linux ARM64 archive is named `factory-vVERSION-aarch64-unknown-linux-gnu.tar.gz`. Releases through `v0.1.0-preview.2` shipped without this archive.
+On a Raspberry Pi 4 or 5 that stores its project on an SD card, turn on the [Raspberry storage mode](https://github.com/Zelto-ai/factory/blob/main/docs/storage.md). Use a 64-bit operating system such as Raspberry Pi OS (64-bit) based on Debian 13. The Linux ARM64 archive is named `factory-vVERSION-aarch64-unknown-linux-gnu.tar.gz`. Releases through `v0.1.0-preview.2` shipped without this archive.
 
 ```sh
 (

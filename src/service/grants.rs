@@ -3,7 +3,7 @@
 use super::{Service, chat_provider::agents};
 use crate::{
     model::{Agent, Config, Destination, Workspace},
-    runtime::{Status, Task},
+    runtime::{Status, Task, durability},
 };
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -298,6 +298,9 @@ impl Store {
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| STORAGE)?;
+        // The cutoff file is confirmed at once. A power cut must not drop tasks
+        // it counts, or new work would reuse their numbers and be refused.
+        durability::flush(&self.db).map_err(|_| STORAGE)?;
         let through = tx
             .query_row(
                 "SELECT coalesce(max(rowid),0) FROM factory_tasks",
@@ -572,6 +575,31 @@ mod tests {
         assert!(review.agent.is_empty());
         rt.decide(&review.workspace, &review.id, "approve", "", review.version)
             .unwrap();
+    }
+
+    #[test]
+    fn the_cutoff_only_counts_tasks_already_confirmed_on_disk() {
+        use crate::runtime::StorageMode;
+        let (_root, store, cfg, rt, _board) = fixture();
+        durability::set_mode(
+            &mut Connection::open(&store.db).unwrap(),
+            StorageMode::Raspberry,
+        )
+        .unwrap();
+        let ws = &cfg.workspaces[0];
+        rt.enqueue(ws, &ws.boards[0].id, "UNCONFIRMED", None)
+            .unwrap();
+        // A checkpoint syncs the log before it copies a change to the main file.
+        let confirmed = || {
+            fs::read(&store.db)
+                .unwrap()
+                .windows(11)
+                .any(|bytes| bytes == b"UNCONFIRMED")
+        };
+        assert!(!confirmed());
+        let fingerprint = store.profile(ws, ws.agent("writer").unwrap()).0;
+        store.grant(ws, "writer", &fingerprint, true).unwrap();
+        assert!(confirmed());
     }
 
     #[test]

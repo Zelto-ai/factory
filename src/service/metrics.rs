@@ -1,4 +1,5 @@
 //! Workspace measurements stay on the host. A canvas placement is only a view.
+use crate::runtime::durability::{Confirm, prepare};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -159,6 +160,9 @@ pub(super) fn execute(project: &Path, workspace: &str, request: MetricRequest) -
     let Some(mut db) = open(project, change.is_some())? else {
         return Ok(json!({"metrics":[]}));
     };
+    if change.is_some() {
+        prepare(&db, Confirm::Later).map_err(storage)?;
+    }
     let tx = db
         .transaction_with_behavior(if change.is_some() {
             TransactionBehavior::Immediate

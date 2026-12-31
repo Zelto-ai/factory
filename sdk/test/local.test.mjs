@@ -306,6 +306,11 @@ test(
     assert.equal(update.mode, "notify");
     assert.equal(update.version, (await owner.state()).version);
     assert.equal((await owner.updates()).available, false);
+    assert.deepEqual(await owner.storage(), { mode: "standard", confirmSeconds: 0 });
+    const storage = await owner.storage({ operation: "mode", mode: "raspberry" });
+    assert.deepEqual(storage, { mode: "raspberry", confirmSeconds: 60 });
+    assert.deepEqual(await owner.storage(), storage);
+    await assert.rejects(owner.storage({ operation: "mode", mode: "off" }));
     // Invalid local input must fail before adapter setup or network access.
     await assert.rejects(owner.listener(start), /input board/);
     assert.ok(initial.user.owner);
@@ -1207,11 +1212,12 @@ test("remote full control acts as the owner across workspaces and preserves revi
   })).json();
   assert.match(init.result.instructions, /every workspace/);
   const tools = (await (await rpc("tools/list")).json()).result.tools.map((t) => t.name);
-  assert.equal(tools.length, 49);
+  assert.equal(tools.length, 50);
   assert.ok(!tools.includes("factory_mcp_access"));
   assert.ok(!tools.includes("factory_security"));
   assert.ok((await invoke("mcp_access", { workspace: "test", request: { operation: "create_full_control" } })).error);
   assert.equal((await fetch(baseUrl + "/api/v1/state", { headers: { Authorization: "Bearer " + key.token } })).status, 401);
+  assert.equal((await call("storage", { request: { operation: "status" } })).mode, "standard");
   assert.equal((await call("profile")).id, user.id);
   assert.deepEqual((await call("state")).config.workspaces.map((w) => w.id), ["test", "other"]);
   const workspace = "other";

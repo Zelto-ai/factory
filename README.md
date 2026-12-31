@@ -173,6 +173,7 @@ Open **Activity** to search workspace tasks and review a handoff. Use **Doctor**
 | Sync Linear, Slack, Jira and GitHub | [Vercel Board setup](docs/board-sync.md) · [Optional deployed adapters](integrations/vercel-board/deploy/README.md) |
 | Start one T3 thread per task in an approved worktree | [Opt-in T3 host adapter](integrations/t3/README.md) |
 | Keep the server up to date or publish a release | [Automatic updates](docs/updates.md) |
+| Run on a Raspberry Pi or another slow disk | [Storage modes](docs/storage.md) |
 | Reopen an earlier factory.json pipeline | [Original editor](docs/legacy.md) via `factory legacy` |
 
 Factory is a local operator tool. Workspaces isolate routing inside one trusted project. A caller with access to the control API can manage every workspace. Keep the API private. Local task history is plaintext in `.factory/` and should stay out of Git. Review commands and credentials before connecting real workers.

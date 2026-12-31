@@ -187,6 +187,11 @@ enum Command {
         #[command(subcommand)]
         request: Option<update::Request>,
     },
+    /// Choose how soon task changes reach the disk. Use raspberry on a slow SD card
+    Storage {
+        #[command(subcommand)]
+        request: Option<factory::service::storage::Request>,
+    },
     /// Check that this executable can open a project. Used before an update.
     #[command(hide = true)]
     Preflight,
@@ -722,6 +727,17 @@ async fn execute(cli: &Cli) -> Output {
         Command::Update { request } => {
             let request = request.clone().unwrap_or(update::Request::Install {});
             return self::release::execute(&cli.config, request);
+        }
+        Command::Storage { request } => {
+            use factory::service::storage::Request;
+            let request = request.clone().unwrap_or(Request::Status {});
+            let value = Service::execute_at(&cli.config, Action::Storage { request })?;
+            let text = if value["mode"] == "raspberry" {
+                "Storage mode raspberry. Task changes are confirmed on disk about once a minute, so a power cut can lose the last minute. A task is still confirmed before it starts."
+            } else {
+                "Storage mode standard. Every task change is confirmed on disk at once."
+            };
+            return Ok((value, text.into()));
         }
         Command::Preflight => {
             return Ok((Service::open(&cli.config)?.preflight()?, "Ready.".into()));

@@ -279,6 +279,17 @@ await client.updates({ operation: "mode", mode: "notify" })
 
 See [automatic updates](../docs/updates.md) for modes, rollback and builds that cannot update.
 
+## Choose the storage mode
+
+Use the installation owner session. On a Raspberry Pi or another slow disk, `raspberry` confirms task changes on disk about once a minute. A power cut can lose that minute, but a task never starts twice.
+
+```ts
+await client.storage({ operation: "mode", mode: "raspberry" })
+const { mode, confirmSeconds } = await client.storage()
+```
+
+See [storage modes](../docs/storage.md) for what each mode protects.
+
 ## Track metrics on the canvas
 
 Use `metrics()` for workspace data and `setMetricWidget()` for a reusable view of that data. Each measurement needs a stable event key. Repeating the same request with the same key is safe. `record` sets the value and optionally accepts `createOnly: true`. `increment` adds a delta, defaulting to one.

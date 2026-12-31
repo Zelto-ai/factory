@@ -11,6 +11,7 @@ import {
   Clapperboard,
   Headphones,
   FileJson,
+  HardDrive,
   Settings2,
   Users,
   X,
@@ -26,6 +27,7 @@ import { LogoPicker, WorkspaceLogo } from './WorkspaceLogo'
 import { CodexSettings } from './CodexSettings'
 import { T3Settings } from './T3Settings'
 import { Updates } from './Updates'
+import { Storage } from './Storage'
 import { DefinitionPanel } from './DefinitionPanel'
 import { WorkspaceTeam } from './WorkspaceTeam'
 import './workspace-page.css'
@@ -64,9 +66,10 @@ export function WorkspacePage({
   const definition = mode === 'definition'
   const t3 = mode === 't3'
   const updates = mode === 'updates'
+  const storage = mode === 'storage'
   const connection = isConnection(mode)
   const codex = mode === 'codex'
-  const ownerOnly = connection || t3 || updates || codex
+  const ownerOnly = connection || t3 || updates || storage || codex
   const settings = ownerOnly || mode === 'settings' || mode === 'members' || definition
   const [base, setBase] = useState(snapshot.config)
   const original = base.workspaces.find((w) => w.id === workspace.id) ?? workspace
@@ -222,6 +225,11 @@ export function WorkspacePage({
                   <ArrowUpCircle /> Updates
                 </button>
               )}
+              {user.owner && (
+                <button aria-current={storage ? 'page' : undefined} onClick={() => openSettings('storage')}>
+                  <HardDrive /> Storage
+                </button>
+              )}
               <button
                 aria-current={definition ? 'page' : undefined}
                 onClick={() => openSettings('definition')}
@@ -257,6 +265,8 @@ export function WorkspacePage({
           <T3Settings key={workspace.id} />
         ) : updates ? (
           <Updates />
+        ) : storage ? (
+          <Storage />
         ) : definition ? (
           <DefinitionPanel />
         ) : (

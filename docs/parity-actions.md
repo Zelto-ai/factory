@@ -17,6 +17,7 @@ Ask “Record 12 leads”, “Show the last five runs of the Spec writer” or �
 | Remote MCP | Open [Grok Bot](remote-mcp.md#connect-grok-bot) or [T3 setup](remote-mcp.md) to issue or revoke a project-wide Full control key or a workspace routine key and check tool discovery. Preview and save a paused routine through a reviewed workspace edit. |
 | Sign-in methods | Show the owner's passkeys and authenticator status, and rename a passkey. Chat opens [Sign-in and security](accounts.md#passkeys-and-authenticator-apps) to add or remove one. |
 | Codex | Install the verified Codex CLI for the user running Factory, or reuse an existing installation. Check sign-in separately in **Settings → Codex**. |
+| Storage | Read or change the [storage mode](storage.md) of the Factory host. |
 | Workspace | Pause, resume or run Doctor. Inspect, connect or disconnect configured Cursor, Orca and Hermes clients. Check, refresh or disconnect an existing named T3 connection. Revoke an agent grant. |
 
 Sign in, create invitation links, authorize host access and create new T3 connections in the corresponding trusted controls. Chat cannot supply executable paths or connection URLs. It does not receive invitation tokens, credentials, attachment bytes or the full private provider response.

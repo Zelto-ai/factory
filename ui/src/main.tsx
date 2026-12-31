@@ -50,6 +50,7 @@ const captions: Partial<Record<NonNullable<Selection['page']>, string>> = {
   t3: 'Settings',
   codex: 'Settings',
   updates: 'Settings',
+  storage: 'Settings',
   cursor: 'Settings',
   orca: 'Settings',
   pi: 'Settings',
@@ -92,7 +93,8 @@ function Studio({ store, snapshot }: { store: ReturnType<typeof useFactory>; sna
     isConnection(selection.page) ||
     selection.page === 't3' ||
     selection.page === 'codex' ||
-    selection.page === 'updates'
+    selection.page === 'updates' ||
+    selection.page === 'storage'
       ? selection.page
       : undefined
   const fullPage = report || settings

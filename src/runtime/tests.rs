@@ -1465,3 +1465,81 @@ fn maintenance_pairs_cards_deduplicates_and_closes_only_the_verified_issue() {
     scan(&rt);
     assert_eq!(cards(&rt).len(), 2);
 }
+
+/// A store that another process keeps locked for the first calls.
+struct Locked {
+    busy: u32,
+    calls: std::sync::Mutex<u32>,
+}
+
+impl Locked {
+    fn new(busy: u32) -> (Arc<Self>, Runtime) {
+        let board = Arc::new(Self {
+            busy,
+            calls: Default::default(),
+        });
+        (board.clone(), Runtime::with_provider(board))
+    }
+    fn call(&self) -> Result<()> {
+        let mut calls = self.calls.lock().unwrap();
+        *calls += 1;
+        if *calls <= self.busy {
+            Err(BUSY.into())
+        } else {
+            Ok(())
+        }
+    }
+    fn calls(&self) -> u32 {
+        *self.calls.lock().unwrap()
+    }
+}
+
+impl BoardProvider for Locked {
+    fn submit(&self, _: Task, _: Option<&str>) -> Result<Task> {
+        unimplemented!()
+    }
+    fn tasks(&self) -> Result<Vec<Task>> {
+        unimplemented!()
+    }
+    fn task(&self, _: &str, _: &str) -> Result<Task> {
+        unimplemented!()
+    }
+    fn paused(&self) -> Result<Vec<String>> {
+        unimplemented!()
+    }
+    fn set_paused(&self, _: &str, _: bool) -> Result<()> {
+        unimplemented!()
+    }
+    fn claim(&self, _: &Config) -> Result<Option<Task>> {
+        unimplemented!()
+    }
+    fn renew(&self, _: &Task) -> Result<()> {
+        self.call()
+    }
+    fn settle(&self, task: Task) -> Result<Task> {
+        self.call().map(|()| task)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_locked_store_delays_renewals_and_results_without_losing_them() {
+    let task = Task::new("one", "Work");
+    let work = async {
+        tokio::time::sleep(Duration::from_secs(100)).await;
+        Ok("Done".to_owned())
+    };
+    // Renewals at 45, 46, 47 and then 92 seconds.
+    let (board, runtime) = Locked::new(2);
+    assert_eq!(runtime.hold_claim(&task, work).await.unwrap(), "Done");
+    assert_eq!(board.calls(), 4);
+
+    let (board, runtime) = Locked::new(3);
+    runtime.settle_claim(task.clone()).await.unwrap();
+    assert_eq!(board.calls(), 4);
+
+    // An expired claim can no longer publish, so do not wait forever.
+    let (_, runtime) = Locked::new(u32::MAX);
+    let started = tokio::time::Instant::now();
+    assert_eq!(runtime.settle_claim(task).await.unwrap_err(), BUSY);
+    assert_eq!(started.elapsed(), sqlite::LEASE);
+}

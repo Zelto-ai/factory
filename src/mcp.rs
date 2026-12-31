@@ -96,6 +96,9 @@ fn description(name: &str) -> &'static str {
         "update" => {
             "Read the Factory version and update status, check for a signed release, install it or set automatic updates to auto, notify or off. Installing finishes running tasks and restarts the server for every workspace. Obtain explicit approval before installing or changing the mode."
         }
+        "storage" => {
+            "Read or choose how soon task changes are confirmed on the Factory host's disk, for every workspace. standard waits for the disk on every change. raspberry suits a Raspberry Pi or another slow disk: it confirms changes about once a minute, so a power cut can lose the last minute, but it still confirms a task before starting it. Obtain explicit approval before changing the mode."
+        }
         "chat" => {
             "List and read private builder chats, discover providers, send a request, apply an exact proposal, cancel or delete. Send permission defaults to ask_first. Use plan_only for advice, auto_accept_edits for renames only, or auto_apply for eligible validated changes. Sending uses the selected host provider or connected agent and may incur charges or invoke tools. Obtain explicit approval before sending, applying or deleting."
         }
@@ -333,7 +336,7 @@ pub async fn start(service: Service, read_only: bool) -> Result<(), String> {
 #[test]
 fn unique_tools_cover_all_actions() {
     let all = tools(false);
-    assert_eq!(all.len(), 51);
+    assert_eq!(all.len(), 52);
     let security = all
         .iter()
         .find(|tool| tool.name == "factory_security")
@@ -384,6 +387,12 @@ fn unique_tools_cover_all_actions() {
     assert!(all.iter().any(|tool| tool.name == "factory_t3"));
     assert!(!tools(true).iter().any(|tool| tool.name == "factory_t3"));
     assert!(!tools(true).iter().any(|tool| tool.name == "factory_update"));
+    assert!(all.iter().any(|tool| tool.name == "factory_storage"));
+    assert!(
+        !tools(true)
+            .iter()
+            .any(|tool| tool.name == "factory_storage")
+    );
     assert_eq!(tools(true).len(), 15);
     for tool in all {
         assert_eq!(tool.input_schema["type"], "object");

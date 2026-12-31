@@ -77,6 +77,10 @@ const test = base.extend<{
         reply.answer='Review the host installation.'
         reply.changes=[{op:'command',action:'install_cli',client:'codex'}]
       }
+      if(request==='Factory corre en una Raspberry con tarjeta SD. Usá el almacenamiento óptimo' && prompt.includes('operations.storage') && prompt.includes('"storage":{"confirmSeconds":0,"mode":"standard"}')){
+        reply.answer='Confirma los cambios cada minuto. Un corte de luz puede perder el último minuto.'
+        reply.changes=[{op:'command',action:'storage',request:{operation:'mode',mode:'raspberry'}}]
+      }
       if(request==='Record 12 leads' && prompt.includes('op "command"')){
         reply.answer='Record the supplied value.'
         reply.changes=[{op:'command',action:'metrics',request:{operation:'record',id:'leads',value:12}}]
@@ -316,6 +320,19 @@ test('live actions and compound design changes require exact review', async ({
   await expect(list).toBeHidden()
   expect(readFileSync(file, 'utf8')).toContain('Second writer')
   expect(readFileSync(file, 'utf8')).toContain('display: kpi')
+})
+
+test('Chat changes the storage mode only after approval, even with Auto-apply', async ({
+  home: { page: p, cwd },
+}) => {
+  const mode = () => JSON.parse(execFileSync(binary, ['storage', '--json'], { cwd, encoding: 'utf8' })).mode
+  await choosePermission(p, 'Auto-apply')
+  await send(p, 'Factory corre en una Raspberry con tarjeta SD. Usá el almacenamiento óptimo')
+  await expect(p.locator('.chat-approval li')).toContainText('a power cut can lose the last minute')
+  expect(mode()).toBe('standard')
+  await button(p, 'Approve').click()
+  await expect(p.getByText('Storage mode raspberry on the Factory host.')).toBeVisible()
+  expect(mode()).toBe('raspberry')
 })
 
 test('Chat reviews and saves a paused weekday routine for an existing agent', async ({

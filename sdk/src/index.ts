@@ -34,6 +34,7 @@ import type {
   FactoryInput,
   ListenerRequest,
   UpdateRequest,
+  StorageRequest,
   AuthenticatorSetup,
   MessageQuery,
   PasskeyAssertion,
@@ -538,6 +539,11 @@ export class Factory {
    */
   updates(request: UpdateRequest = { operation: "status" }, signal?: AbortSignal) {
     return this.command({ action: "update", request }, signal);
+  }
+
+  /** Owner only. Read or choose how soon task changes are confirmed on the host's disk. */
+  storage(request: StorageRequest = { operation: "status" }, signal?: AbortSignal) {
+    return this.command({ action: "storage", request }, signal);
   }
 
   boardSync(request: BoardRequest) {

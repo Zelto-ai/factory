@@ -2,7 +2,9 @@
 //! claim, never a database lock, while it waits for an external process.
 pub(crate) mod artifacts;
 pub use artifacts::Artifact;
+pub(crate) mod durability;
 mod maintenance;
+pub use durability::StorageMode;
 mod measurements;
 mod routing;
 pub use measurements::MetricLink;
@@ -15,11 +17,22 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
-use std::{collections::BTreeSet, path::Path, sync::Arc, time::SystemTime};
+use std::{
+    collections::BTreeSet,
+    path::Path,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 pub use crate::model::render as simulate;
 pub use sqlite::SqliteBoard;
 type Result<T> = std::result::Result<T, String>;
+
+/// Another writer held the store for too long and nothing was saved. Workers
+/// try the same call again instead of losing a claim or a finished result.
+pub const BUSY: &str = "Board storage: database is locked";
+const BUSY_PAUSE: Duration = Duration::from_secs(1);
+const RENEW: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -108,6 +121,7 @@ pub struct Task {
 /// the version before returning. Settling version N requires a live claim or
 /// human decision on version N-1, and publishes all successors atomically with
 /// completion. A remote provider can use blocked child tasks released on commit.
+/// Return exactly [`BUSY`] when a call saved nothing and is safe to repeat.
 pub trait BoardProvider: Send + Sync {
     /// Optional opaque token covering all visible task and pause changes,
     /// including commits by other clients. Never reuse after reopening a store.
@@ -658,7 +672,7 @@ impl Runtime {
         {
             task.fail(error);
         }
-        let committed = self.boards.settle(task)?;
+        let committed = self.settle_claim(task).await?;
         // Thread housekeeping must never fail or replay a committed handoff.
         if committed.status == Status::Completed
             && let Some(agent) = &committed.snapshot
@@ -671,7 +685,7 @@ impl Runtime {
             && let Some(project) = &self.project
             && !matches!(
                 tokio::time::timeout(
-                    std::time::Duration::from_secs(8),
+                    Duration::from_secs(8),
                     crate::service::t3::settle_thread(project, &committed, agent)
                 )
                 .await,
@@ -684,6 +698,20 @@ impl Runtime {
             );
         }
         Ok(true)
+    }
+
+    /// The work is done, so a busy store must not discard its result. Repeat
+    /// only while the claim can still be live. The store checks it every time.
+    async fn settle_claim(&self, task: Task) -> Result<Task> {
+        let started = tokio::time::Instant::now();
+        loop {
+            match self.boards.settle(task.clone()) {
+                Err(error) if error == BUSY && started.elapsed() < sqlite::LEASE => {
+                    tokio::time::sleep(BUSY_PAUSE).await;
+                }
+                result => return result,
+            }
+        }
     }
 
     async fn execute_claim(&self, task: &Task, sessions: &Sessions) -> Result<String> {
@@ -700,12 +728,28 @@ impl Runtime {
             }
             Some(source)
         };
-        let work = execute(task, sessions, self.project.as_deref(), previous.as_ref());
+        self.hold_claim(
+            task,
+            execute(task, sessions, self.project.as_deref(), previous.as_ref()),
+        )
+        .await
+    }
+
+    async fn hold_claim(
+        &self,
+        task: &Task,
+        work: impl Future<Output = Result<String>>,
+    ) -> Result<String> {
         tokio::pin!(work);
+        let mut pause = RENEW;
         loop {
             tokio::select! {
                 result=&mut work=>return result,
-                _=tokio::time::sleep(std::time::Duration::from_secs(45))=>self.boards.renew(task)?,
+                _=tokio::time::sleep(pause)=>pause = match self.boards.renew(task) {
+                    // Several attempts fit before the claim expires.
+                    Err(error) if error == BUSY => BUSY_PAUSE,
+                    renewed => { renewed?; RENEW }
+                },
             }
         }
     }

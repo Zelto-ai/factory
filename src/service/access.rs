@@ -324,6 +324,7 @@ impl Service {
             | Chat { .. }
             | BoardSync { .. }
             | Update { .. }
+            | Storage { .. }
             | Listener { .. }
             | InstallCli { .. }
             | InstallAgent { .. } => {

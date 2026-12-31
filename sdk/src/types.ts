@@ -391,6 +391,17 @@ export interface UpdateStatus {
   last?: { from: string; to: string; at: number; ok: boolean; error?: string };
 }
 
+/** `raspberry` suits an SD card or another slow disk. A power cut can lose the last minute. */
+export type StorageMode = "standard" | "raspberry";
+export type StorageRequest =
+  | { operation: "status" }
+  | { operation: "mode"; mode: StorageMode };
+export interface StorageStatus {
+  mode: StorageMode;
+  /** How long a task change can wait for the disk. A task is always confirmed before it starts. */
+  confirmSeconds: number;
+}
+
 export interface WorkspaceReport {
   workspace: string;
   checks: {
@@ -730,6 +741,7 @@ export type Command =
   | { action: "listener"; request: ListenerRequest }
   | {action:"board_sync";request:BoardRequest}
   | { action: "update"; request: UpdateRequest }
+  | { action: "storage"; request: StorageRequest }
   | ({ action: "messages"; workspace: string; board: string } & MessageQuery)
   | { action: "metrics"; workspace: string; request: MetricRequest }
   | { action: "discussion"; workspace: string; request: DiscussionRequest }
@@ -788,6 +800,7 @@ interface Results {
   chat: ChatState;
   board_sync: BoardResult;
   update: UpdateStatus;
+  storage: StorageStatus;
   listener: ListenerResult;
   install_cli: { client: "codex" | "claude"; installed: boolean; path: string };
   install_agent: { name: string; skill: string; verified: boolean; registered: boolean; server: { command: string; args: string[] } };
